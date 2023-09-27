@@ -1,0 +1,99 @@
+pub mod offset_allocator;
+pub mod dedicated_allocator;
+
+pub use offset_allocator::*;
+pub use dedicated_allocator::*;
+
+type Alignment = u32;
+
+#[derive(Debug)]
+pub enum SubAllocation {
+    Offset(OffsetAllocation),
+    Dedicated,
+    Invalid,
+}
+
+#[derive(Debug)]
+pub enum SubAllocator {
+    Offset(OffsetAllocator, Alignment),
+    Dedicated(DedicatedAllocator),
+}
+
+impl SubAllocation {
+    pub fn is_valid(&self) -> bool {
+        match self {
+            Self::Invalid => false,
+            _             => true,
+        }
+    }
+}
+
+impl From<Option<OffsetAllocation>> for SubAllocation {
+    fn from(allocation: Option<OffsetAllocation>) -> Self {
+        match allocation {
+            Some(allocation) => SubAllocation::Offset(allocation),
+            None             => SubAllocation::Invalid,
+        }
+    }
+}
+
+impl From<Option<DedicatedAllocation>> for SubAllocation {
+    fn from(allocation: Option<DedicatedAllocation>) -> Self {
+        match allocation {
+            Some(_) => SubAllocation::Dedicated,
+            None    => SubAllocation::Invalid,
+        }
+    }
+}
+
+impl Default for SubAllocation {
+    fn default() -> Self {
+        Self::Offset(OffsetAllocation::default())
+    }
+}
+
+impl SubAllocator {
+    pub fn new(
+        size:      u32,
+        alignment: u32,
+        dedicated: bool,
+    ) -> Self {
+        if dedicated {
+            Self::Dedicated(DedicatedAllocator::new(size))
+        } else {
+            Self::Offset(OffsetAllocator::new(size, 1024 * 1024), alignment)
+        }
+    }
+
+    pub fn allocate(
+        &mut self,
+        size: u32,
+    ) -> SubAllocation {
+        match self {
+            Self::Offset(offset, alignment) => {
+                // This probably won't overflow
+                let aligned_size = (size + *alignment - 1) / *alignment;
+                offset.allocate(aligned_size).into()
+            },
+            Self::Dedicated(dedicated) => dedicated.allocate(size).into(),
+        }
+    }
+
+    pub fn free(
+        &mut self,
+        allocation: SubAllocation,
+    ) {
+        match (self, allocation) {
+            (SubAllocator::Offset(allocator, _), SubAllocation::Offset(allocation)) => allocator.free(allocation),
+            (SubAllocator::Dedicated(allocator), SubAllocation::Dedicated)          => allocator.free(),
+            _ => { },
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Self::Offset(offset, _)    => offset.is_empty(),
+            Self::Dedicated(dedicated) => dedicated.is_empty(),
+        }
+    }
+}

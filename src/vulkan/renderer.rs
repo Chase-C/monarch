@@ -1,0 +1,521 @@
+use ash::vk;
+use ash::extensions::{
+    ext::DebugUtils,
+    khr::{Surface, Swapchain},
+};
+//use gpu_allocator::vulkan::*;
+use raw_window_handle::{HasRawDisplayHandle, HasRawWindowHandle};
+use std::borrow::Cow;
+use std::error::Error;
+use std::ffi::{CStr, CString};
+use std::os::raw::c_char;
+use std::sync::Arc;
+
+use crate::allocate::allocator::{AllocatorCreateDesc, Allocator};
+use crate::device::{DeviceDetails, DeviceId};
+use crate::renderer::{MonarchRenderer, RendererCreateDesc};
+use crate::surface::SurfaceDetails;
+use crate::swapchain::SwapchainCreateDesc;
+use crate::types;
+
+use super::allocate::VulkanAllocator;
+use super::device::{VulkanDevice, QueueLayout};
+use super::surface::VulkanSurface;
+use super::swapchain::VulkanSwapchain;
+
+pub struct VulkanRenderer {
+    pub entry:    ash::Entry,
+    pub instance: ash::Instance,
+
+    pub debug_utils_loader: DebugUtils,
+    pub debug_callback:     vk::DebugUtilsMessengerEXT,
+}
+
+pub struct Texture {
+    device: Arc<VulkanDevice>,
+
+    pub texture_image:        vk::Image,
+    pub texture_image_memory: vk::DeviceMemory,
+    pub texture_image_view:   vk::ImageView,
+}
+
+impl VulkanRenderer {
+    fn create(
+        create_desc: RendererCreateDesc,
+    ) -> Result<Self, Box<dyn Error>> {
+        let app_name    = CString::new(create_desc.application_name)?;
+        let engine_name = CString::new("Monarch")?;
+
+        let app_info = vk::ApplicationInfo::builder()
+            .application_name(&app_name)
+            .application_version(create_desc.application_version)
+            .engine_name(&engine_name)
+            .engine_version(0)
+            .api_version(vk::make_api_version(0, 1, 0, 0))
+            .build();
+
+        let layer_names = if create_desc.enable_validation {
+            vec![ CString::new("VK_LAYER_KHRONOS_validation")? ]
+        } else {
+            Vec::new()
+        };
+
+        let layers_names_raw: Vec<*const c_char> = layer_names
+            .iter()
+            .map(|raw_name| raw_name.as_ptr())
+            .collect();
+
+        let mut extension_names = create_desc.raw_display_handle
+            .map_or(Vec::new(), |handle| {
+                ash_window::enumerate_required_extensions(handle)
+                    .unwrap()
+                    .to_vec()
+            });
+
+        extension_names.push(DebugUtils::name().as_ptr());
+        //#[cfg(any(target_os = "macos", target_os = "ios"))]
+        //{
+        //    extension_names.push(KhrPortabilityEnumerationFn::name().as_ptr());
+        //    // Enabling this extension is a requirement when using `VK_KHR_portability_subset`
+        //    extension_names.push(KhrGetPhysicalDeviceProperties2Fn::name().as_ptr());
+        //}
+
+        let create_flags = if cfg!(any(target_os = "macos", target_os = "ios")) {
+            vk::InstanceCreateFlags::ENUMERATE_PORTABILITY_KHR
+        } else {
+            vk::InstanceCreateFlags::default()
+        };
+
+        let create_info = vk::InstanceCreateInfo::builder()
+            .application_info(&app_info)
+            .enabled_layer_names(&layers_names_raw)
+            .enabled_extension_names(&extension_names)
+            .flags(create_flags)
+            .build();
+
+        let entry    = ash::Entry::linked();
+        let instance = unsafe { entry.create_instance(&create_info, None)? };
+
+        let debug_info = vk::DebugUtilsMessengerCreateInfoEXT::builder()
+            .message_severity(
+                vk::DebugUtilsMessageSeverityFlagsEXT::ERROR
+                | vk::DebugUtilsMessageSeverityFlagsEXT::WARNING
+                | vk::DebugUtilsMessageSeverityFlagsEXT::INFO,
+            )
+            .message_type(
+                vk::DebugUtilsMessageTypeFlagsEXT::GENERAL
+                | vk::DebugUtilsMessageTypeFlagsEXT::VALIDATION
+                | vk::DebugUtilsMessageTypeFlagsEXT::PERFORMANCE,
+            )
+            .pfn_user_callback(Some(vulkan_debug_callback))
+            .build();
+
+        let debug_utils_loader = DebugUtils::new(&entry, &instance);
+        let debug_callback = unsafe {
+            debug_utils_loader
+                .create_debug_utils_messenger(&debug_info, None)
+                .unwrap()
+        };
+
+        Ok(Self {
+            entry,
+            instance,
+            debug_utils_loader,
+            debug_callback,
+        })
+    }
+}
+
+impl MonarchRenderer for VulkanRenderer {
+    type Device    = VulkanDevice;
+    type Surface   = VulkanSurface;
+    type Swapchain = VulkanSwapchain;
+
+    fn create_surface<W: HasRawWindowHandle + HasRawDisplayHandle>(
+        self: &Arc<Self>,
+        window_handle: &W,
+    ) -> Result<Arc<Self::Surface>, Box<dyn Error>> {
+        let surface = unsafe {
+            ash_window::create_surface(
+                &self.entry,
+                &self.instance,
+                window_handle.raw_display_handle(),
+                window_handle.raw_window_handle(),
+                None,
+            ).unwrap()
+        };
+
+        Ok(Arc::new(VulkanSurface {
+            renderer:       self.clone(),
+            surface_loader: Surface::new(&self.entry, &self.instance),
+            surface,
+        }))
+    }
+
+    fn enumerate_devices(
+        self:    &Arc<Self>,
+        surface: Option<&Self::Surface>,
+    ) -> Result<Vec<DeviceDetails>, Box<dyn Error>> {
+        let physical_devices = unsafe {
+            self.instance
+                .enumerate_physical_devices()
+                .expect("Physical device error")
+        };
+
+        let details = physical_devices
+            .iter()
+            .map(|device| unsafe {
+                let device_properties = unsafe { self.instance.get_physical_device_properties(*device) };
+                let device_features   = unsafe { self.instance.get_physical_device_features(*device) };
+                let queue_families    = unsafe { self.instance.get_physical_device_queue_family_properties(*device) };
+                let supports_surface  = surface.map(|surface| {
+                    queue_families.iter().enumerate().any(|(idx, queue)| {
+                        surface.surface_loader.get_physical_device_surface_support(
+                            *device,
+                            idx as u32,
+                            surface.surface,
+                        ).unwrap()
+                    })
+                });
+
+                let device_name: String = device_properties.device_name
+                    .iter()
+                    .map(|&c| c as u8 as char)
+                    .take_while(|&c| c != '\0')
+                    .collect();
+
+                DeviceDetails {
+                    device_name,
+                    device_type: device_properties.device_type.into(),
+                    device_id:   device_properties.device_id,
+                    vendor_id:   device_properties.vendor_id,
+
+                    supports_surface,
+                    supports_graphics:       queue_families.iter().any(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS)),
+                    supports_compute:        queue_families.iter().any(|q| q.queue_flags.contains(vk::QueueFlags::COMPUTE)),
+                    supports_transfer:       queue_families.iter().any(|q| q.queue_flags.contains(vk::QueueFlags::TRANSFER)),
+                    supports_sparse_binding: queue_families.iter().any(|q| q.queue_flags.contains(vk::QueueFlags::SPARSE_BINDING)),
+
+                    multi_viewport:      device_features.multi_viewport      != 0,
+                    tessellation_shader: device_features.tessellation_shader != 0,
+                    geometry_shader:     device_features.geometry_shader     != 0,
+                }
+            }).collect();
+
+        Ok(details)
+    }
+
+    fn create_device(
+        self:      &Arc<Self>,
+        device_id: DeviceId,
+    ) -> Result<Arc<Self::Device>, Box<dyn Error>> {
+        let physical_devices = unsafe {
+            self.instance
+                .enumerate_physical_devices()
+                .expect("Physical device error")
+        };
+
+        let physical_device = physical_devices
+            .iter()
+            .find(|device| unsafe {
+                let properties = self.instance.get_physical_device_properties(**device);
+                properties.device_id == device_id
+            })
+            .expect(&("Could not find device with id ".to_string() + &device_id.to_string()));
+
+        let mut graphics_info  = None;
+        let mut compute_info   = None;
+        let mut transfer_info  = None;
+        let mut queue_families = Vec::new();
+
+        unsafe {
+            self.instance
+                .get_physical_device_queue_family_properties(*physical_device)
+                .iter()
+                .enumerate()
+                .for_each(|(index, info)| {
+                    queue_families.push(0 as u32);
+
+                    let graphics = info.queue_flags.contains(vk::QueueFlags::GRAPHICS);
+                    let compute  = info.queue_flags.contains(vk::QueueFlags::COMPUTE);
+                    let transfer = info.queue_flags.contains(vk::QueueFlags::TRANSFER);
+                    let count    = info.queue_count;
+
+                    let specificity = graphics as u32 + compute as u32 + transfer as u32;
+
+                    if graphics && graphics_info.is_none() {
+                        graphics_info = Some((index, count, specificity));
+                    }
+
+                    if compute && compute_info.map_or(true, |(_, _, s)| s > specificity) {
+                        compute_info = Some((index, count, specificity));
+                    }
+
+                    if transfer && transfer_info.map_or(true, |(_, _, s)| s > specificity) {
+                        transfer_info = Some((index, count, specificity));
+                    }
+                });
+        }
+
+        if graphics_info.is_none() { return Err("Could not find graphics queue".into()); }
+        if compute_info.is_none()  { return Err("Could not find compute queue".into()); }
+        if transfer_info.is_none() { return Err("Could not find transfer queue".into()); }
+
+        let graphics_queue_family = graphics_info.unwrap().0;
+        let compute_queue_family  = compute_info.unwrap().0;
+        let transfer_queue_family = transfer_info.unwrap().0;
+
+        let graphics_queue_index = queue_families[graphics_queue_family];
+        queue_families[graphics_queue_family] += 1;
+
+        let compute_queue_index = queue_families[compute_queue_family];
+        queue_families[compute_queue_family] += 1;
+
+        let transfer_queue_index = queue_families[transfer_queue_family];
+        queue_families[transfer_queue_family] += 1;
+
+        let queues: Vec<_> = queue_families.iter()
+            .enumerate()
+            .filter(|(_, uses)| { **uses > 0 })
+            .map(|(idx, uses)| {
+                let priorities: Vec<f32> = std::iter::repeat(1.0f32).take(*uses as _).collect();
+                vk::DeviceQueueCreateInfo::builder()
+                    .queue_family_index(idx as _)
+                    .queue_priorities(&priorities)
+                    .build()
+            }).collect();
+
+        let device_extension_names_raw = [
+            Swapchain::name().as_ptr(),
+            // #[cfg(any(target_os = "macos", target_os = "ios"))]
+            // KhrPortabilitySubsetFn::name().as_ptr(),
+        ];
+
+        let features = vk::PhysicalDeviceFeatures::builder()
+            .shader_clip_distance(true)
+            .build();
+
+        let device_create_info = vk::DeviceCreateInfo::builder()
+            .queue_create_infos(&queues)
+            .enabled_extension_names(&device_extension_names_raw)
+            .enabled_features(&features)
+            .build();
+
+        let device = unsafe {
+            self.instance
+                .create_device(*physical_device, &device_create_info, None)
+                .unwrap()
+        };
+
+        let memory_properties = unsafe {
+            self.instance.get_physical_device_memory_properties(*physical_device)
+        };
+
+        let allocator = Allocator::new(AllocatorCreateDesc {
+            device: VulkanAllocator::new(
+                self.instance.clone(),
+                device.clone(),
+                *physical_device,
+            ),
+            buffer_device_address: false,
+            allocation_sizes: Default::default(),
+        });
+
+        let graphics_queue = unsafe { device.get_device_queue(graphics_queue_family as _, graphics_queue_index) };
+        let compute_queue  = unsafe { device.get_device_queue(compute_queue_family  as _, compute_queue_index) };
+        let transfer_queue = unsafe { device.get_device_queue(transfer_queue_family as _, transfer_queue_index) };
+
+        Ok(Arc::new(VulkanDevice {
+            renderer: self.clone(),
+            device,
+            physical_device: *physical_device,
+            memory_properties,
+            allocator,
+            queue_layout: QueueLayout {
+                graphics_queue,
+                compute_queue,
+                transfer_queue,
+                graphics_family_index: graphics_queue_family as _,
+                compute_family_index:  compute_queue_family  as _,
+                transfer_family_index: transfer_queue_family as _,
+            },
+            objects: Default::default(),
+        }))
+    }
+
+    fn get_surface_capabilities(
+        self:    &Arc<Self>,
+        surface: &Self::Surface,
+        device:  &Self::Device,
+    ) -> Result<SurfaceDetails, Box<dyn Error>> {
+        let surface_formats = unsafe {
+            surface.surface_loader.get_physical_device_surface_formats(device.physical_device, surface.surface)?
+        };
+
+        let surface_capabilities = unsafe {
+            surface.surface_loader.get_physical_device_surface_capabilities(device.physical_device, surface.surface)?
+        };
+        
+        let present_modes = unsafe {
+            surface.surface_loader.get_physical_device_surface_present_modes(device.physical_device, surface.surface)?
+        };
+
+        let mut usages = Vec::new();
+        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) {
+            usages.push(types::ImageUsage::Color);
+        }
+        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT) {
+            usages.push(types::ImageUsage::DepthStencil);
+        }
+        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::SAMPLED) {
+            usages.push(types::ImageUsage::Sampled);
+        }
+        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::STORAGE) {
+            usages.push(types::ImageUsage::Storage);
+        }
+        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::TRANSFER_SRC) {
+            usages.push(types::ImageUsage::TransferSrc);
+        }                                                      
+        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::TRANSFER_DST) {
+            usages.push(types::ImageUsage::TransferDst);
+        }
+        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::TRANSIENT_ATTACHMENT) {
+            usages.push(types::ImageUsage::Transient);
+        }
+        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::INPUT_ATTACHMENT) {
+            usages.push(types::ImageUsage::Input);
+        }
+
+        Ok(SurfaceDetails {
+            supported_formats: surface_formats.iter().map(|format| format.format.into()).collect(),
+            supported_usages:  usages,
+            present_modes:     present_modes.iter().map(|mode| (*mode).into()).collect(),
+            min_image_count:   surface_capabilities.min_image_count,
+            max_image_count:   surface_capabilities.max_image_count,
+            min_extent:        surface_capabilities.min_image_extent.into(),
+            max_extent:        surface_capabilities.max_image_extent.into(),
+            current_extent:    surface_capabilities.current_extent.into(),
+        })
+    }
+
+    fn create_swapchain(
+        self:        &Arc<Self>,
+        create_desc: SwapchainCreateDesc<Self::Device, Self::Surface, Self::Swapchain>
+    ) -> Result<Arc<Self::Swapchain>, Box<dyn Error>> {
+        let surface_formats = unsafe {
+            create_desc.surface.surface_loader.get_physical_device_surface_formats(
+                create_desc.device.physical_device,
+                create_desc.surface.surface,
+            )?
+        };
+
+        let selected_format = surface_formats.iter().find(|format| {
+            format.format == create_desc.format.into()
+        }).expect("Could not find suitable surface format");
+
+        let swapchain_loader = Swapchain::new(&self.instance, &create_desc.device.device);
+        let swapchain_builder = vk::SwapchainCreateInfoKHR::builder()
+            .surface(create_desc.surface.surface)
+            .min_image_count(create_desc.image_count)
+            .image_color_space(selected_format.color_space)
+            .image_format(create_desc.format.into())
+            .image_extent(create_desc.extent.into())
+            .image_usage(create_desc.usage.into())
+            .image_sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .pre_transform(vk::SurfaceTransformFlagsKHR::IDENTITY)
+            .composite_alpha(vk::CompositeAlphaFlagsKHR::OPAQUE)
+            .present_mode(create_desc.present_mode.into())
+            .clipped(true)
+            .image_array_layers(1);
+
+        let swapchain_create_info = if let Some(old_swapchain) = &create_desc.old_swapchain {
+            swapchain_builder.old_swapchain(old_swapchain.swapchain)
+        } else {
+            swapchain_builder
+        }.build();
+
+        let swapchain = unsafe {
+            swapchain_loader.create_swapchain(&swapchain_create_info, None).unwrap()
+        };
+
+        let present_images = unsafe { swapchain_loader.get_swapchain_images(swapchain).unwrap() };
+        let present_image_views: Vec<vk::ImageView> = present_images
+            .iter()
+            .map(|&image| {
+                let create_view_info = vk::ImageViewCreateInfo::builder()
+                    .view_type(vk::ImageViewType::TYPE_2D)
+                    .format(create_desc.format.into())
+                    .components(vk::ComponentMapping {
+                        r: vk::ComponentSwizzle::R,
+                        g: vk::ComponentSwizzle::G,
+                        b: vk::ComponentSwizzle::B,
+                        a: vk::ComponentSwizzle::A,
+                    })
+                .subresource_range(vk::ImageSubresourceRange {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    base_mip_level: 0,
+                    level_count: 1,
+                    base_array_layer: 0,
+                    layer_count: 1,
+                })
+                .image(image)
+                .build();
+
+                unsafe {
+                    create_desc.device.device.create_image_view(&create_view_info, None).unwrap()
+                }
+            }).collect();
+
+        Ok(Arc::new(VulkanSwapchain {
+            device:  create_desc.device,
+            surface: create_desc.surface,
+            swapchain_loader,
+            swapchain,
+            present_images,
+            present_image_views,
+        }))
+    }
+}
+
+impl Drop for VulkanRenderer {
+    fn drop(&mut self) {
+        unsafe {
+            self.debug_utils_loader
+                .destroy_debug_utils_messenger(self.debug_callback, None);
+            self.instance.destroy_instance(None);
+        }
+    }
+}
+
+unsafe extern "system" fn vulkan_debug_callback(
+    message_severity: vk::DebugUtilsMessageSeverityFlagsEXT,
+    message_type: vk::DebugUtilsMessageTypeFlagsEXT,
+    p_callback_data: *const vk::DebugUtilsMessengerCallbackDataEXT,
+    _user_data: *mut std::os::raw::c_void,
+) -> vk::Bool32 {
+    let callback_data = *p_callback_data;
+    let message_id_number: i32 = callback_data.message_id_number as i32;
+
+    let message_id_name = if callback_data.p_message_id_name.is_null() {
+        Cow::from("")
+    } else {
+        CStr::from_ptr(callback_data.p_message_id_name).to_string_lossy()
+    };
+
+    let message = if callback_data.p_message.is_null() {
+        Cow::from("")
+    } else {
+        CStr::from_ptr(callback_data.p_message).to_string_lossy()
+    };
+
+    println!(
+        "[{:?}] ({:?} - {} [{}]): {}\n",
+        message_severity,
+        message_type,
+        message_id_name,
+        &message_id_number.to_string(),
+        message,
+    );
+
+    vk::FALSE
+}

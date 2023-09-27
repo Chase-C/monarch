@@ -1,0 +1,18 @@
+[package]
+name = "monarch"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+array-init = "2.1.0"
+ash = { version = "0.37.2", features = [ "linked" ] }
+ash-window = "0.12.0"
+backtrace = "0.3.67"
+bitflags = "2.2.1"
+log = "0.4.17"
+presser = "0.3.1"
+raw-window-handle = "0.5.2"
+slotmap = "1.0.6"
+structopt = "0.3.26"
+thiserror = "1.0.40"
+winit = "0.28.6"
