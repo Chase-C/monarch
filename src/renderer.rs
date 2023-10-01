@@ -1,6 +1,9 @@
-use std::{error::Error, sync::Arc};
-
-use raw_window_handle::{RawDisplayHandle, HasRawDisplayHandle, HasRawWindowHandle};
+use std::{ error::Error, sync::Arc };
+use raw_window_handle::{
+    RawDisplayHandle,
+    HasRawDisplayHandle,
+    HasRawWindowHandle,
+};
 
 use crate::{
     device::{ DeviceDetails, DeviceId, MonarchDevice },

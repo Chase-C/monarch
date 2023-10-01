@@ -9,6 +9,7 @@
 // use std::mem;
 // use std::mem::align_of;
 
+use monarch::vulkan::backend::VulkanBackend;
 use winit::{
     // event::{ElementState, Event, KeyboardInput, VirtualKeyCode, WindowEvent},
     event_loop::EventLoop,
@@ -44,6 +45,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_resizable(false)
         .build(&event_loop)
         .unwrap();
+
+    let monarch = monarch::monarch::Monarch::new(VulkanBackend);
+    let renderer = monarch.backend::
 
     Ok(())
 }
