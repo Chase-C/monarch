@@ -51,7 +51,7 @@ impl VulkanRenderer {
             .application_version(create_desc.application_version)
             .engine_name(&engine_name)
             .engine_version(0)
-            .api_version(vk::make_api_version(0, 1, 0, 0))
+            .api_version(vk::make_api_version(0, 1, 3, 0))
             .build();
 
         let layer_names = if create_desc.enable_validation {

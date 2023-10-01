@@ -58,6 +58,10 @@ impl Resource for Shader { }
 pub struct BindGroup;
 impl Resource for BindGroup { }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BindGroupLayout;
+impl Resource for BindGroupLayout { }
+
 /*
  * Other types
  */
@@ -73,6 +77,14 @@ pub struct Extent3D {
     pub width:  u32,
     pub height: u32,
     pub depth:  u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Rgba<T> {
+    pub r: T,
+    pub g: T,
+    pub b: T,
+    pub a: T,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -171,7 +183,7 @@ pub struct ColorTarget {
     pub load_op:     LoadOp,
     pub store_op:    StoreOp,
     pub next_usage:  TextureLayout,
-    pub clear_color: [ f32; 4 ],
+    pub clear_color: Rgba<f32>,
     pub texture:     Handle<Texture>,
 }
 
@@ -181,7 +193,7 @@ impl Default for ColorTarget {
             load_op:     LoadOp::Clear,
             store_op:    StoreOp::Store,
             next_usage:  TextureLayout::RenderTarget,
-            clear_color: [ 0.0; 4 ],
+            clear_color: Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
             texture:     Default::default(),
         }
     }
@@ -215,35 +227,41 @@ impl Default for DepthTarget {
 
 pub struct SubpassDesc {
     pub depth_target:  bool,
+    pub depth_input:   bool,
     pub color_targets: Vec<usize>,
+    pub color_inputs:  Vec<usize>,
 }
 
 impl Default for SubpassDesc {
     fn default() -> Self {
         Self {
             depth_target:  false,
+            depth_input:   false,
             color_targets: Vec::new(),
+            color_inputs:  Vec::new(),
         }
     }
 }
 
 pub struct RenderPassLayoutDesc {
-    pub depth_target_format: Option<ImageFormat>,
-    pub subpasses:           Vec<SubpassDesc>,
+    pub depth_target_format:  Option<ImageFormat>,
+    pub color_target_formats: Vec<ImageFormat>,
+    pub subpasses:            Vec<SubpassDesc>,
 }
 
 impl Default for RenderPassLayoutDesc {
     fn default() -> Self {
         Self {
-            depth_target_format: None,
-            subpasses:           Vec::new(),
+            depth_target_format:  None,
+            color_target_formats: Vec::new(),
+            subpasses:            Vec::new(),
         }
     }
 }
 
 pub struct RenderPassDesc {
     pub debug_name:    Option<String>,
-    pub dimensions:    [ u32; 3 ],
+    pub dimensions:    Extent3D,
     pub layout:        Handle<RenderPassLayout>,
     pub depth_target:  DepthTarget,
     pub color_targets: Vec<ColorTarget>,
@@ -253,7 +271,7 @@ impl Default for RenderPassDesc {
     fn default() -> Self {
         Self {
             debug_name:    None,
-            dimensions:    [ 0; 3 ],
+            dimensions:    Extent3D { width: 0, height: 0, depth: 1 },
             layout:        Default::default(),
             depth_target:  DepthTarget::default(),
             color_targets: vec![ ColorTarget::default() ],
@@ -329,6 +347,173 @@ pub struct TextureUploadDesc {
     pub byte_offset: usize,
 }
 
+
+pub enum VertexInputRate {
+    Vertex,
+    Instance,
+}
+
+pub enum PrimitiveTopology {
+    PointList,
+    LineList,
+    LineStrip,
+    TriangleList,
+    TriangleStrip,
+    TriangleFan,
+}
+
+pub enum FrontFace {
+    Clockwise,
+    CounterClockwise,
+}
+
+pub enum PolygonMode {
+    Fill,
+    Line,
+    Point,
+}
+
+pub enum StencilOp {
+    Keep,
+    Zero,
+    Replace,
+    IncrementAndClamp,
+    DecrementAndClamp,
+    Invert,
+    IncrementAndWrap,
+    DecrementAndWrap,
+}
+
+pub enum BlendFactor {
+    Zero,
+    One,
+    SrcColor,
+    OneMinusSrcColor,
+    DstColor,
+    OneMinusDstColor,
+    SrcAlpha,
+    OneMinusSrcAlpha,
+    DstAlpha,
+    OneMinusDstAlpha,
+    ConstantColor,
+    OneMinusConstantColor,
+    ConstantAlpha,
+    OneMinusConstantAlpha,
+    SrcAlphaSaturate,
+    Src1Color,
+    OneMinusSrc1Color,
+    Src1Alpha,
+    OneMinusSrc1Alpha,
+}
+
+pub enum BlendOp {
+    Add,
+    Subtract,
+    ReverseSubtract,
+    Min,
+    Max,
+}
+
+pub enum LogicOp {
+    Clear,
+    And,
+    AndReverse,
+    Copy,
+    AndInverted,
+    NoOp,
+    Xor,
+    Or,
+    Nor,
+    Equivalent,
+    Invert,
+    OrReverse,
+    CopyInverted,
+    OrInverted,
+    Nand,
+    Set,
+}
+
+pub struct BufferAttributes {
+    pub offset: u32,
+    pub format: ImageFormat,
+}
+
+pub struct BufferBinding {
+    pub stride:     u32,
+    pub attributes: Vec<BufferAttributes>,
+    pub input_rate: VertexInputRate,
+}
+
+pub struct DepthBias {
+    pub constant_factor: f32,
+    pub clamp:           f32,
+    pub slope_factor:    f32,
+}
+
+pub struct DepthBounds {
+    pub min: f32,
+    pub max: f32,
+}
+
+pub struct DepthTest {
+    pub compare: CompareOp,
+    pub write:   bool,
+    pub bounds:  Option<DepthBounds>,
+    pub bias:    Option<DepthBias>,
+    pub clamp:   bool,
+}
+
+pub struct StencilOpDesc {
+    pub compare:      CompareOp,
+    pub fail:         StencilOp,
+    pub pass:         StencilOp,
+    pub depth_fail:   StencilOp,
+    pub compare_mask: u32,
+    pub write_mask:   u32,
+    pub reference:    u32,
+}
+
+pub struct StencilTest {
+    pub front: StencilOpDesc,
+    pub back:  StencilOpDesc,
+}
+
+pub struct BlendAttachment {
+    pub src_color_factor: BlendFactor,
+    pub dst_color_factor: BlendFactor,
+    pub color_op:         BlendOp,
+    pub src_alpha_factor: BlendFactor,
+    pub dst_alpha_factor: BlendFactor,
+    pub alpha_op:         BlendOp,
+    pub color_write_mask: u8,
+}
+
+pub enum BlendState {
+    None,
+    Blend {
+        attachments:    Vec<Option<BlendAttachment>>,
+        constant_color: Option<Rgba<f32>>,
+    },
+    Logic {
+        operation: LogicOp,
+    },
+}
+
+pub struct GraphicsStateDesc {
+    pub depth_test:                Option<DepthTest>,
+    pub stencil_test:              Option<StencilTest>,
+    pub blend_state:               BlendState,
+    pub primitive_topology:        PrimitiveTopology,
+    pub enable_cull:               bool,
+    pub front_face:                FrontFace,
+    pub line_width:                f32,
+    pub polygon_mode:              PolygonMode,
+    pub buffer_bindings:           Vec<BufferBinding>,
+    pub color_attachment_formats:  Vec<ImageFormat>,
+    pub depth_attachment_format:   Option<ImageFormat>,
+    pub stencil_attachment_format: Option<ImageFormat>,
+}
+
 pub struct ShaderEntry {
     pub byte_code:   Vec<u8>,
     pub entry_point: String,
@@ -338,4 +523,7 @@ pub struct ShaderDesc {
     pub debug_name:      Option<String>,
     pub vertex_shader:   ShaderEntry,
     pub fragment_shader: ShaderEntry,
+    pub bind_groups:     Vec<Handle<BindGroupLayout>>,
+    pub dynamic_buffers: Vec<Handle<Buffer>>,
+    pub graphics_state:  GraphicsStateDesc,
 }

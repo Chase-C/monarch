@@ -17,3 +17,7 @@ pub struct VkBuffer {
     pub size:       u64,
     pub mapped_ptr: *mut u8,
 }
+
+pub struct VkShader {
+    pub pipeline: vk::Pipeline,
+}

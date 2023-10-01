@@ -22,6 +22,15 @@ impl From<types::Extent2D> for vk::Extent2D {
     }
 }
 
+impl From<types::Extent2D> for vk::Rect2D {
+    fn from(extent: types::Extent2D) -> Self {
+        Self {
+            offset: vk::Offset2D { x: 0, y: 0 },
+            extent: vk::Extent2D { width: extent.width, height: extent.height },
+        }
+    }
+}
+
 impl From<vk::Extent3D> for types::Extent3D {
     fn from(extent: vk::Extent3D) -> Self {
         Self {
@@ -245,6 +254,137 @@ impl From<types::WrapMode> for vk::SamplerAddressMode {
             types::WrapMode::ClampToEdge         => vk::SamplerAddressMode::CLAMP_TO_EDGE,
             types::WrapMode::MirroredClampToEdge => vk::SamplerAddressMode::MIRROR_CLAMP_TO_EDGE,
             types::WrapMode::ClampToBorder       => vk::SamplerAddressMode::CLAMP_TO_BORDER,
+        }
+    }
+}
+
+impl From<types::VertexInputRate> for vk::VertexInputRate {
+    fn from(input_rate: types::VertexInputRate) -> Self {
+        match input_rate {
+            types::VertexInputRate::Vertex   => vk::VertexInputRate::VERTEX,
+            types::VertexInputRate::Instance => vk::VertexInputRate::INSTANCE,
+        }
+    }
+}
+
+impl From<types::PrimitiveTopology> for vk::PrimitiveTopology {
+    fn from(topology: types::PrimitiveTopology) -> Self {
+        match topology {
+            types::PrimitiveTopology::PointList     => vk::PrimitiveTopology::POINT_LIST,
+            types::PrimitiveTopology::LineList      => vk::PrimitiveTopology::LINE_LIST,
+            types::PrimitiveTopology::LineStrip     => vk::PrimitiveTopology::LINE_STRIP,
+            types::PrimitiveTopology::TriangleList  => vk::PrimitiveTopology::TRIANGLE_LIST,
+            types::PrimitiveTopology::TriangleStrip => vk::PrimitiveTopology::TRIANGLE_STRIP,
+            types::PrimitiveTopology::TriangleFan   => vk::PrimitiveTopology::TRIANGLE_FAN,
+        }
+    }
+}
+
+impl From<types::FrontFace> for vk::FrontFace {
+    fn from(front_face: types::FrontFace) -> Self {
+        match front_face {
+            types::FrontFace::Clockwise        => vk::FrontFace::CLOCKWISE,
+            types::FrontFace::CounterClockwise => vk::FrontFace::COUNTER_CLOCKWISE,
+        }
+    }
+}
+
+impl From<types::PolygonMode> for vk::PolygonMode {
+    fn from(polygon_mode: types::PolygonMode) -> Self {
+        match polygon_mode {
+            types::PolygonMode::Fill  => vk::PolygonMode::FILL,
+            types::PolygonMode::Line  => vk::PolygonMode::LINE,
+            types::PolygonMode::Point => vk::PolygonMode::POINT,
+        }
+    }
+}
+
+impl From<types::StencilOp> for vk::StencilOp {
+    fn from(stencil_op: types::StencilOp) -> Self {
+        match stencil_op {
+            types::StencilOp::Keep              => vk::StencilOp::KEEP,
+            types::StencilOp::Zero              => vk::StencilOp::ZERO,
+            types::StencilOp::Replace           => vk::StencilOp::REPLACE,
+            types::StencilOp::IncrementAndClamp => vk::StencilOp::INCREMENT_AND_CLAMP,
+            types::StencilOp::DecrementAndClamp => vk::StencilOp::DECREMENT_AND_CLAMP,
+            types::StencilOp::Invert            => vk::StencilOp::INVERT,
+            types::StencilOp::IncrementAndWrap  => vk::StencilOp::INCREMENT_AND_WRAP,
+            types::StencilOp::DecrementAndWrap  => vk::StencilOp::DECREMENT_AND_WRAP,
+        }
+    }
+}
+
+impl From<types::StencilOpDesc> for vk::StencilOpState {
+    fn from(stencil_op_desc: types::StencilOpDesc) -> Self {
+        Self {
+            fail_op:       stencil_op_desc.fail.into(),
+            pass_op:       stencil_op_desc.pass.into(),
+            depth_fail_op: stencil_op_desc.depth_fail.into(),
+            compare_op:    stencil_op_desc.compare.into(),
+            compare_mask:  stencil_op_desc.compare_mask,
+            write_mask:    stencil_op_desc.write_mask,
+            reference:     stencil_op_desc.reference,
+        }
+    }
+}
+
+impl From<types::BlendFactor> for vk::BlendFactor {
+    fn from(blend_factor: types::BlendFactor) -> Self {
+        match blend_factor {
+            types::BlendFactor::Zero                  => vk::BlendFactor::ZERO,
+            types::BlendFactor::One                   => vk::BlendFactor::ONE,
+            types::BlendFactor::SrcColor              => vk::BlendFactor::SRC_COLOR,
+            types::BlendFactor::OneMinusSrcColor      => vk::BlendFactor::ONE_MINUS_SRC_COLOR,
+            types::BlendFactor::DstColor              => vk::BlendFactor::DST_COLOR,
+            types::BlendFactor::OneMinusDstColor      => vk::BlendFactor::ONE_MINUS_DST_COLOR,
+            types::BlendFactor::SrcAlpha              => vk::BlendFactor::SRC_ALPHA,
+            types::BlendFactor::OneMinusSrcAlpha      => vk::BlendFactor::ONE_MINUS_SRC_ALPHA,
+            types::BlendFactor::DstAlpha              => vk::BlendFactor::DST_ALPHA,
+            types::BlendFactor::OneMinusDstAlpha      => vk::BlendFactor::ONE_MINUS_DST_ALPHA,
+            types::BlendFactor::ConstantColor         => vk::BlendFactor::CONSTANT_COLOR,
+            types::BlendFactor::OneMinusConstantColor => vk::BlendFactor::ONE_MINUS_CONSTANT_COLOR,
+            types::BlendFactor::ConstantAlpha         => vk::BlendFactor::CONSTANT_ALPHA,
+            types::BlendFactor::OneMinusConstantAlpha => vk::BlendFactor::ONE_MINUS_CONSTANT_ALPHA,
+            types::BlendFactor::SrcAlphaSaturate      => vk::BlendFactor::SRC_ALPHA_SATURATE,
+            types::BlendFactor::Src1Color             => vk::BlendFactor::SRC1_COLOR,
+            types::BlendFactor::OneMinusSrc1Color     => vk::BlendFactor::ONE_MINUS_SRC1_COLOR,
+            types::BlendFactor::Src1Alpha             => vk::BlendFactor::SRC1_ALPHA,
+            types::BlendFactor::OneMinusSrc1Alpha     => vk::BlendFactor::ONE_MINUS_SRC1_ALPHA,
+        }
+    }
+}
+
+impl From<types::BlendOp> for vk::BlendOp {
+    fn from(blend_op: types::BlendOp) -> Self {
+        match blend_op {
+            types::BlendOp::Add             => vk::BlendOp::ADD,
+            types::BlendOp::Subtract        => vk::BlendOp::SUBTRACT,
+            types::BlendOp::ReverseSubtract => vk::BlendOp::REVERSE_SUBTRACT,
+            types::BlendOp::Min             => vk::BlendOp::MIN,
+            types::BlendOp::Max             => vk::BlendOp::MAX,
+        }
+    }
+}
+
+impl From<types::LogicOp> for vk::LogicOp {
+    fn from(logic_op: types::LogicOp) -> Self {
+        match logic_op {
+            types::LogicOp::Clear        => vk::LogicOp::CLEAR,
+            types::LogicOp::And          => vk::LogicOp::AND,
+            types::LogicOp::AndReverse   => vk::LogicOp::AND_REVERSE,
+            types::LogicOp::Copy         => vk::LogicOp::COPY,
+            types::LogicOp::AndInverted  => vk::LogicOp::AND_INVERTED,
+            types::LogicOp::NoOp         => vk::LogicOp::NO_OP,
+            types::LogicOp::Xor          => vk::LogicOp::XOR,
+            types::LogicOp::Or           => vk::LogicOp::OR,
+            types::LogicOp::Nor          => vk::LogicOp::NOR,
+            types::LogicOp::Equivalent   => vk::LogicOp::EQUIVALENT,
+            types::LogicOp::Invert       => vk::LogicOp::INVERT,
+            types::LogicOp::OrReverse    => vk::LogicOp::OR_REVERSE,
+            types::LogicOp::CopyInverted => vk::LogicOp::COPY_INVERTED,
+            types::LogicOp::OrInverted   => vk::LogicOp::OR_INVERTED,
+            types::LogicOp::Nand         => vk::LogicOp::NAND,
+            types::LogicOp::Set          => vk::LogicOp::SET,
         }
     }
 }
