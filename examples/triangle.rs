@@ -9,7 +9,16 @@
 // use std::mem;
 // use std::mem::align_of;
 
-use monarch::vulkan::backend::VulkanBackend;
+use std::mem::size_of;
+
+use monarch::{
+    device::DeviceType,
+    monarch::Monarch,
+    renderer::RendererCreateDesc,
+    swapchain::SwapchainCreateDesc,
+    types::{ MonarchBackend, ImageFormat, ImageUsage, PresentMode, Extent2D, ShaderDesc, ShaderEntry, GraphicsStateDesc, BlendState, PrimitiveTopology, FrontFace, PolygonMode, BufferBinding, VertexInputRate, BufferAttributes },
+};
+
 use winit::{
     // event::{ElementState, Event, KeyboardInput, VirtualKeyCode, WindowEvent},
     event_loop::EventLoop,
@@ -38,16 +47,72 @@ macro_rules! offset_of {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let title      = "Monarch Triangle Example";
     let event_loop = EventLoop::new();
-    let _window = WindowBuilder::new()
-        .with_title("Monarch Test")
+    let window     = WindowBuilder::new()
+        .with_title(title)
         .with_inner_size(winit::dpi::LogicalSize::new(1920.0, 1080.0))
         .with_resizable(false)
         .build(&event_loop)
         .unwrap();
 
-    let monarch = monarch::monarch::Monarch::new(VulkanBackend);
-    let renderer = monarch.backend::
+    let monarch = Monarch::initialize(
+        MonarchBackend::Vulkan,
+        RendererCreateDesc {
+            application_name:    title,
+            application_version: 1,
+            raw_display_handle:  &window,
+            enable_validation:   true,
+        },
+    )?;
+
+    let surface        = monarch.create_surface(&window)?;
+    let device_details = monarch.enumerate_devices(Some(&surface))?;
+    let device_id      = device_details.iter()
+        .find(|device_details| device_details.device_type == DeviceType::Discrete)
+        .map(|device_details| device_details.device_id);
+
+    let device    = monarch.create_device(device_id.unwrap())?;
+    let swapchain = monarch.create_swapchain(SwapchainCreateDesc {
+        device:        &device,
+        surface:       &surface,
+        format:        ImageFormat::R8G8B8A8Srgb,
+        usage:         ImageUsage::Color,
+        present_mode:  PresentMode::Immediate,
+        image_count:   1,
+        extent:        Extent2D { width: 1920, height: 1080 },
+        old_swapchain: None,
+    })?;
+
+    let shader = device.create_shader(&ShaderDesc {
+        debug_name:      Some("triangle".to_string()),
+        vertex_shader:   ShaderEntry { byte_code: include_bytes!("triangle.vert.spv"), entry_point: "main".to_string() },
+        fragment_shader: ShaderEntry { byte_code: include_bytes!("triangle.frag.spv"), entry_point: "main".to_string() },
+        bind_groups:     Vec::new(),
+        graphics_state:  GraphicsStateDesc {
+            depth_test:         None,
+            stencil_test:       None,
+            blend_state:        BlendState::None,
+            primitive_topology: PrimitiveTopology::TriangleList,
+            enable_cull:        false,
+            front_face:         FrontFace::CounterClockwise,
+            line_width:         1.0,
+            polygon_mode:       PolygonMode::Fill,
+            buffer_bindings:    vec![
+                BufferBinding {
+                    stride:     size_of::<Vertex>(),
+                    input_rate: VertexInputRate::Vertex,
+                    attributes: vec![
+                        BufferAttributes { offset: offset_of!(Vertex, pos)   as u32, format: ImageFormat::R32G32B32A32Float },
+                        BufferAttributes { offset: offset_of!(Vertex, color) as u32, format: ImageFormat::R32G32B32A32Float },
+                    ],
+                },
+            ],
+            color_attachment_formats:  vec![],
+            depth_attachment_format:   None,
+            stencil_attachment_format: None,
+        },
+    })?;
 
     Ok(())
 }

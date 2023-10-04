@@ -42,7 +42,6 @@ impl<D: DeviceAllocator> Allocator<D> {
         let block_heap = self.block_heaps
             .entry((create_desc.location, requirements.alignment()))
             .or_insert(BlockHeap {
-                device:        &self.device,
                 memory_blocks: Vec::new(),
                 memory_type,
                 alignment:     requirements.alignment(),
@@ -51,7 +50,7 @@ impl<D: DeviceAllocator> Allocator<D> {
                 mappable:      create_desc.location != MemoryLocation::GpuOnly,
             });
 
-        block_heap.allocate(create_desc, requirements.size())
+        block_heap.allocate(create_desc, &self.device, requirements.size())
     }
 
     pub fn free(
@@ -64,7 +63,7 @@ impl<D: DeviceAllocator> Allocator<D> {
 
         let block_heap = self.block_heaps.get_mut(&allocation.heap_type);
         match block_heap {
-            Some(block_heap) => block_heap.free(allocation),
+            Some(block_heap) => block_heap.free(allocation, &self.device),
             None             => Err(AllocationError::InvalidAllocation),
         }
     }

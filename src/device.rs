@@ -27,5 +27,5 @@ pub struct DeviceDetails {
     pub geometry_shader:     bool,
 }
 
-pub trait MonarchDevice {
+pub trait BackendDevice {
 }

@@ -4,21 +4,25 @@ use std::marker::PhantomData;
 
 use super::allocate::types::MemoryLocation;
 
+pub enum MonarchBackend {
+    Vulkan,
+}
+
 /*
  * Resource Handle types
  */
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Handle<T: Resource> {
-    pub key:   DefaultKey,
-    pub _type: PhantomData<T>,
+    pub(crate) key:  DefaultKey,
+    pub(crate) kind: PhantomData<T>,
 }
 
 impl<T: Resource> Handle<T> {
     pub fn new(key: DefaultKey) -> Self {
         Self {
             key,
-            _type: PhantomData,
+            kind: PhantomData,
         }
     }
 }
@@ -26,8 +30,8 @@ impl<T: Resource> Handle<T> {
 impl<T: Resource> Default for Handle<T> {
     fn default() -> Self {
         Self {
-            key: DefaultKey::default(),
-            _type: PhantomData,
+            key:  DefaultKey::default(),
+            kind: PhantomData,
         }
     }
 }
@@ -524,6 +528,6 @@ pub struct ShaderDesc {
     pub vertex_shader:   ShaderEntry,
     pub fragment_shader: ShaderEntry,
     pub bind_groups:     Vec<Handle<BindGroupLayout>>,
-    pub dynamic_buffers: Vec<Handle<Buffer>>,
+    //pub dynamic_buffers: Vec<Handle<Buffer>>,
     pub graphics_state:  GraphicsStateDesc,
 }

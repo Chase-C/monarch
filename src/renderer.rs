@@ -1,4 +1,4 @@
-use std::{ error::Error, sync::Arc };
+use std::error::Error;
 use raw_window_handle::{
     RawDisplayHandle,
     HasRawDisplayHandle,
@@ -6,9 +6,10 @@ use raw_window_handle::{
 };
 
 use crate::{
-    device::{ DeviceDetails, DeviceId, MonarchDevice },
-    surface::{ MonarchSurface, SurfaceDetails },
-    swapchain::{ MonarchSwapchain, SwapchainCreateDesc },
+    backend::{ Backend, BackendSwapchainCreateDesc },
+    device::{ DeviceDetails, DeviceId, BackendDevice },
+    surface::{ BackendSurface, SurfaceDetails },
+    swapchain::BackendSwapchain,
 };
 
 pub struct RendererCreateDesc<'a> {
@@ -18,34 +19,35 @@ pub struct RendererCreateDesc<'a> {
     pub enable_validation:   bool,
 }
 
-pub trait MonarchRenderer {
-    type Device:    MonarchDevice;
-    type Surface:   MonarchSurface;
-    type Swapchain: MonarchSwapchain;
+pub trait BackendRenderer {
+    type Backend:   Backend;
+    type Device:    BackendDevice;
+    type Surface:   BackendSurface;
+    type Swapchain: BackendSwapchain;
 
     fn create_surface<W: HasRawWindowHandle + HasRawDisplayHandle>(
-        self:          &Arc<Self>,
-        window_handle: &W,
-    ) -> Result<Arc<Self::Surface>, Box<dyn Error>>;
+        &self,
+            window_handle: &W,
+        ) -> Result<Self::Surface, Box<dyn Error>>;
 
     fn enumerate_devices(
-        self:    &Arc<Self>,
+        &self,
         surface: Option<&Self::Surface>,
     ) -> Result<Vec<DeviceDetails>, Box<dyn Error>>;
 
     fn create_device(
-        self:      &Arc<Self>,
+        &self,
         device_id: DeviceId,
-    ) -> Result<Arc<Self::Device>, Box<dyn Error>>;
+    ) -> Result<Self::Device, Box<dyn Error>>;
 
     fn get_surface_capabilities(
-        self:    &Arc<Self>,
+        &self,
         surface: &Self::Surface,
         device:  &Self::Device,
     ) -> Result<SurfaceDetails, Box<dyn Error>>;
 
-    fn create_swapchain(
-        self:        &Arc<Self>,
-        create_desc: SwapchainCreateDesc<Self::Device, Self::Surface, Self::Swapchain>,
-    ) -> Result<Arc<Self::Swapchain>, Box<dyn Error>>;
+    fn create_swapchain<'a>(
+        &self,
+        create_desc: BackendSwapchainCreateDesc<'a, Self::Backend>,
+    ) -> Result<Self::Swapchain, Box<dyn Error>>;
 }

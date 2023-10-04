@@ -2,7 +2,7 @@ use std::fmt::Debug;
 
 use thiserror::Error;
 
-use super::super::types::{ Handle, Buffer, Image };
+use super::super::types::{ Handle, Buffer, Texture };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MemoryLocation {
@@ -14,9 +14,9 @@ pub enum MemoryLocation {
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum AllocationScheme {
     DedicatedBuffer(Handle<Buffer>),
-    DedicatedImage(Handle<Image>),
+    DedicatedImage(Handle<Texture>),
     ManagedBuffer(Handle<Buffer>),
-    ManagedImage(Handle<Image>),
+    ManagedImage(Handle<Texture>),
 }
 
 impl AllocationScheme {

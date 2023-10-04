@@ -5,19 +5,15 @@ use slotmap::{ SlotMap, DefaultKey };
 use std::error::Error;
 use std::ffi::CString;
 use std::io::Cursor;
-use std::sync::Arc;
 
-use crate::device::MonarchDevice;
+use crate::device::BackendDevice;
 use crate::types::{
     Handle,
-    RenderPass, RenderPassDesc,
-    RenderPassLayout, RenderPassLayoutDesc, BlendState,
+    BlendState, Shader, ShaderDesc,
 };
 
 use super::super::allocate::allocator::Allocator;
 use super::allocate::VulkanAllocator;
-use super::renderer::VulkanRenderer;
-use super::resource_manager::ResourceManager;
 use super::types::{
     VkBuffer, VkImage, VkShader,
 };
@@ -33,8 +29,6 @@ pub struct QueueLayout {
 }
 
 pub struct VulkanDevice {
-    pub renderer: Arc<VulkanRenderer>,
-
     pub device:            Device,
     pub physical_device:   vk::PhysicalDevice,
     pub memory_properties: vk::PhysicalDeviceMemoryProperties,
@@ -50,36 +44,35 @@ pub struct DeviceResources {
     pub images:  SlotMap<DefaultKey, VkImage>,
 }
 
-impl MonarchDevice for VulkanDevice {
-}
+impl BackendDevice for VulkanDevice { }
 
 impl VulkanDevice {
     pub fn create_shader(
         &self,
-        shader_desc: &crate::types::ShaderDesc,
-    ) -> crate::types::Handle<crate::types::Shader> {
+        shader_desc: &ShaderDesc,
+    ) -> Result<Handle<Shader>, Box<dyn Error>> {
         let mut vertex_spv       = Cursor::new(shader_desc.vertex_shader.byte_code);
         let mut fragment_spv     = Cursor::new(shader_desc.fragment_shader.byte_code);
-        let vertex_code          = read_spv(&mut vertex_spv).expect("Failed to read vertex shader spv file");
-        let fragment_code        = read_spv(&mut fragment_spv).expect("Failed to read fragment shader spv file");
+        let vertex_code          = read_spv(&mut vertex_spv)?;
+        let fragment_code        = read_spv(&mut fragment_spv)?;
         let vertex_shader_info   = vk::ShaderModuleCreateInfo::builder().code(&vertex_code);
         let fragment_shader_info = vk::ShaderModuleCreateInfo::builder().code(&fragment_code);
 
         let vertex_shader_module = unsafe {
-            self.device.create_shader_module(&vertex_shader_info, None).expect("Vertex shader module error")
+            self.device.create_shader_module(&vertex_shader_info, None)?
         };
 
         let fragment_shader_module = unsafe {
-            self.device.create_shader_module(&fragment_shader_info, None).expect("Fragment shader module error")
+            self.device.create_shader_module(&fragment_shader_info, None)?
         };
 
         let layout_create_info = vk::PipelineLayoutCreateInfo::default();
         let pipeline_layout = unsafe {
-            self.device.create_pipeline_layout(&layout_create_info, None).unwrap()
+            self.device.create_pipeline_layout(&layout_create_info, None)?
         };
 
-        let vertex_entry_name   = CString::new(shader_desc.vertex_shader.entry_point).unwrap();
-        let fragment_entry_name = CString::new(shader_desc.fragment_shader.entry_point).unwrap();
+        let vertex_entry_name   = CString::new(shader_desc.vertex_shader.entry_point)?;
+        let fragment_entry_name = CString::new(shader_desc.fragment_shader.entry_point)?;
 
         let shader_stage_create_infos = [
             vk::PipelineShaderStageCreateInfo {
@@ -263,60 +256,7 @@ impl VulkanDevice {
             pipeline: graphic_pipeline,
         });
 
-        Handle::new(key)
-    }
-
-    pub fn create_resource_manager(
-        &self,
-    ) -> Result<ResourceManager, Box<dyn Error>> {
-        let pool_create_info = vk::CommandPoolCreateInfo::builder()
-            .flags(vk::CommandPoolCreateFlags::TRANSIENT)
-            .queue_family_index(self.queue_family_index);
-
-        let command_pool = unsafe {
-            self.device.create_command_pool(&pool_create_info, None).unwrap()
-        };
-
-        let command_buffer_allocate_info = vk::CommandBufferAllocateInfo::builder()
-            .command_buffer_count(1)
-            .command_pool(command_pool)
-            .level(vk::CommandBufferLevel::PRIMARY);
-
-        let command_buffers = unsafe {
-            self.device.allocate_command_buffers(&command_buffer_allocate_info).unwrap()
-        };
-
-        let semaphore_create_info = vk::SemaphoreCreateInfo::default();
-
-        let present_complete_semaphore = unsafe {
-            self.device
-                .create_semaphore(&semaphore_create_info, None)
-                .unwrap()
-        };
-
-        let rendering_complete_semaphore = unsafe {
-            self.device
-                .create_semaphore(&semaphore_create_info, None)
-                .unwrap()
-        };
-
-        let fence_create_info = vk::FenceCreateInfo::builder()
-            .flags(vk::FenceCreateFlags::SIGNALED);
-
-        let command_fence = unsafe {
-            self.device
-                .create_fence(&fence_create_info, None)
-                .expect("Create fence failed.")
-        };
-
-        Ok(ResourceManager {
-            device_stuff: self,
-            command_pool,
-            command_buffers,
-            present_complete_semaphore,
-            rendering_complete_semaphore,
-            command_fence,
-        })
+        Ok(Handle::new(key))
     }
 }
 

@@ -1,36 +1,103 @@
+use std::error::Error;
+
+use raw_window_handle::{ HasRawWindowHandle, HasRawDisplayHandle };
+
 use crate::{
-    device::MonarchDevice,
-    renderer::{MonarchRenderer, RendererCreateDesc},
-    surface::MonarchSurface,
-    swapchain::MonarchSwapchain,
+    backend::{
+        RendererVariant,
+        MonarchDevice, DeviceVariant,
+        MonarchSurface, SurfaceVariant,
+        MonarchSwapchain, SwapchainVariant,
+    },
+    device::{ DeviceDetails, DeviceId },
+    renderer::{ BackendRenderer, RendererCreateDesc },
+    surface::SurfaceDetails,
+    swapchain::SwapchainCreateDesc,
+    types::MonarchBackend,
+    vulkan::renderer::VulkanRenderer,
 };
 
-pub trait MonarchBackend {
-    type Renderer:  MonarchRenderer;
-    type Device:    MonarchDevice;
-    type Surface:   MonarchSurface;
-    type Swapchain: MonarchSwapchain;
-    type ResourceManager;
+pub struct Monarch {
+    renderer: RendererVariant,
 }
 
-pub fn create_renderer<B: MonarchBackend>(
-    create_desc: RendererCreateDesc,
-) -> Monarch<B> {
-    Monarch::new(backend)
-}
+impl Monarch {
+    pub fn initialize(
+        backend:     MonarchBackend,
+        create_desc: RendererCreateDesc,
+    ) -> Result<Self, Box<dyn Error>> {
+        let renderer = match backend {
+            MonarchBackend::Vulkan => {
+                let vulkan_renderer = VulkanRenderer::create(create_desc)?;
+                RendererVariant::Vulkan(vulkan_renderer)
+            },
+        };
 
-pub struct Monarch<B: MonarchBackend> {
-    pub backend: B,
-}
+        Ok(Self {
+            renderer,
+        })
+    }
 
-impl<B: MonarchBackend> Monarch<B> {
-    pub fn new(backend: B) -> Self {
-        Self {
-            backend,
+    pub fn create_surface<W: HasRawWindowHandle + HasRawDisplayHandle>(
+        &self,
+        window_handle: &W,
+    ) -> Result<MonarchSurface, Box<dyn Error>> {
+        match &self.renderer {
+            RendererVariant::Vulkan(vulkan_renderer) => {
+                let vulkan_surface = vulkan_renderer.create_surface(window_handle)?;
+                Ok(MonarchSurface(SurfaceVariant::Vulkan(vulkan_surface)))
+            },
         }
     }
 
-    pub fn create_renderer(&self) -> Arc<B::Renderer> {
-        Arc::new(B::Renderer::new(self))
+    pub fn enumerate_devices(
+        &self,
+        surface: Option<&MonarchSurface>,
+    ) -> Result<Vec<DeviceDetails>, Box<dyn Error>> {
+        match &self.renderer {
+            RendererVariant::Vulkan(vulkan_renderer) => {
+                let surface = surface.map(|surface| surface.try_into()).transpose()?;
+                vulkan_renderer.enumerate_devices(surface)
+            },
+        }
+    }
+
+    pub fn create_device(
+        &self,
+        device_id: DeviceId,
+    ) -> Result<MonarchDevice, Box<dyn Error>> {
+        match &self.renderer {
+            RendererVariant::Vulkan(vulkan_renderer) => {
+                let vulkan_device = vulkan_renderer.create_device(device_id)?;
+                Ok(MonarchDevice(DeviceVariant::Vulkan(vulkan_device)))
+            },
+        }
+    }
+
+    pub fn get_surface_capabilities(
+        &self,
+        surface: &MonarchSurface,
+        device:  &MonarchDevice,
+    ) -> Result<SurfaceDetails, Box<dyn Error>> {
+        match &self.renderer {
+            RendererVariant::Vulkan(vulkan_renderer) => {
+                let vulkan_surface = surface.try_into()?;
+                let vulkan_device  = device.try_into()?;
+                vulkan_renderer.get_surface_capabilities(vulkan_surface, vulkan_device)
+            },
+        }
+    }
+
+    pub fn create_swapchain<'a>(
+        &self,
+        create_desc: SwapchainCreateDesc<'a>,
+    ) -> Result<MonarchSwapchain, Box<dyn Error>> {
+        match &self.renderer {
+            RendererVariant::Vulkan(vulkan_renderer) => {
+                let create_desc = create_desc.try_into()?;
+                let vulkan_swapchain = vulkan_renderer.create_swapchain(create_desc)?;
+                Ok(MonarchSwapchain(SwapchainVariant::Vulkan(vulkan_swapchain)))
+            },
+        }
     }
 }

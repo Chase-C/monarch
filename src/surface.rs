@@ -16,5 +16,5 @@ pub struct SurfaceDetails {
     current_extent:    Extent2D,
 }
 
-pub trait MonarchSurface {
+pub trait BackendSurface {
 }

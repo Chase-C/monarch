@@ -11,17 +11,22 @@ use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::sync::Arc;
 
-use crate::allocate::allocator::{AllocatorCreateDesc, Allocator};
-use crate::device::{DeviceDetails, DeviceId};
-use crate::renderer::{MonarchRenderer, RendererCreateDesc};
-use crate::surface::SurfaceDetails;
-use crate::swapchain::SwapchainCreateDesc;
-use crate::types;
+use crate::{
+    allocate::allocator::{ AllocatorCreateDesc, Allocator },
+    backend::BackendSwapchainCreateDesc,
+    device::{ DeviceDetails, DeviceId },
+    renderer::{ BackendRenderer, RendererCreateDesc },
+    surface::SurfaceDetails,
+    types,
+};
 
-use super::allocate::VulkanAllocator;
-use super::device::{VulkanDevice, QueueLayout};
-use super::surface::VulkanSurface;
-use super::swapchain::VulkanSwapchain;
+use super::{
+    allocate::VulkanAllocator,
+    backend::VulkanBackend,
+    device::{ VulkanDevice, QueueLayout },
+    surface::VulkanSurface,
+    swapchain::VulkanSwapchain,
+};
 
 pub struct VulkanRenderer {
     pub entry:    ash::Entry,
@@ -40,7 +45,7 @@ pub struct Texture {
 }
 
 impl VulkanRenderer {
-    fn create(
+    pub(crate) fn create(
         create_desc: RendererCreateDesc,
     ) -> Result<Self, Box<dyn Error>> {
         let app_name    = CString::new(create_desc.application_name)?;
@@ -126,15 +131,16 @@ impl VulkanRenderer {
     }
 }
 
-impl MonarchRenderer for VulkanRenderer {
+impl BackendRenderer for VulkanRenderer {
+    type Backend   = VulkanBackend;
     type Device    = VulkanDevice;
     type Surface   = VulkanSurface;
     type Swapchain = VulkanSwapchain;
 
     fn create_surface<W: HasRawWindowHandle + HasRawDisplayHandle>(
-        self: &Arc<Self>,
+        &self,
         window_handle: &W,
-    ) -> Result<Arc<Self::Surface>, Box<dyn Error>> {
+    ) -> Result<Self::Surface, Box<dyn Error>> {
         let surface = unsafe {
             ash_window::create_surface(
                 &self.entry,
@@ -145,15 +151,14 @@ impl MonarchRenderer for VulkanRenderer {
             ).unwrap()
         };
 
-        Ok(Arc::new(VulkanSurface {
-            renderer:       self.clone(),
+        Ok(VulkanSurface {
             surface_loader: Surface::new(&self.entry, &self.instance),
             surface,
-        }))
+        })
     }
 
     fn enumerate_devices(
-        self:    &Arc<Self>,
+        &self,
         surface: Option<&Self::Surface>,
     ) -> Result<Vec<DeviceDetails>, Box<dyn Error>> {
         let physical_devices = unsafe {
@@ -206,9 +211,9 @@ impl MonarchRenderer for VulkanRenderer {
     }
 
     fn create_device(
-        self:      &Arc<Self>,
+        &self,
         device_id: DeviceId,
-    ) -> Result<Arc<Self::Device>, Box<dyn Error>> {
+    ) -> Result<Self::Device, Box<dyn Error>> {
         let physical_devices = unsafe {
             self.instance
                 .enumerate_physical_devices()
@@ -325,8 +330,7 @@ impl MonarchRenderer for VulkanRenderer {
         let compute_queue  = unsafe { device.get_device_queue(compute_queue_family  as _, compute_queue_index) };
         let transfer_queue = unsafe { device.get_device_queue(transfer_queue_family as _, transfer_queue_index) };
 
-        Ok(Arc::new(VulkanDevice {
-            renderer: self.clone(),
+        Ok(VulkanDevice {
             device,
             physical_device: *physical_device,
             memory_properties,
@@ -340,11 +344,11 @@ impl MonarchRenderer for VulkanRenderer {
                 transfer_family_index: transfer_queue_family as _,
             },
             objects: Default::default(),
-        }))
+        })
     }
 
     fn get_surface_capabilities(
-        self:    &Arc<Self>,
+        &self,
         surface: &Self::Surface,
         device:  &Self::Device,
     ) -> Result<SurfaceDetails, Box<dyn Error>> {
@@ -398,10 +402,10 @@ impl MonarchRenderer for VulkanRenderer {
         })
     }
 
-    fn create_swapchain(
-        self:        &Arc<Self>,
-        create_desc: SwapchainCreateDesc<Self::Device, Self::Surface, Self::Swapchain>
-    ) -> Result<Arc<Self::Swapchain>, Box<dyn Error>> {
+    fn create_swapchain<'a>(
+        &self,
+        create_desc: BackendSwapchainCreateDesc<'a, Self::Backend>
+    ) -> Result<Self::Swapchain, Box<dyn Error>> {
         let surface_formats = unsafe {
             create_desc.surface.surface_loader.get_physical_device_surface_formats(
                 create_desc.device.physical_device,
@@ -466,14 +470,13 @@ impl MonarchRenderer for VulkanRenderer {
                 }
             }).collect();
 
-        Ok(Arc::new(VulkanSwapchain {
-            device:  create_desc.device,
-            surface: create_desc.surface,
+        Ok(VulkanSwapchain {
+            device:  create_desc.device.device,
             swapchain_loader,
             swapchain,
             present_images,
             present_image_views,
-        }))
+        })
     }
 }
 

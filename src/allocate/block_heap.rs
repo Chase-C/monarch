@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use super::{
     allocation::Allocation,
     memory_block::{ MemoryBlock, MemoryBlockCreateDesc },
@@ -8,7 +6,6 @@ use super::{
 
 #[derive(Debug)]
 pub(crate) struct BlockHeap<D: DeviceAllocator> {
-    pub(crate) device:        Arc<D>,
     pub(crate) memory_blocks: Vec<Option<MemoryBlock<D>>>,
     pub(crate) memory_type:   D::MemoryType,
     pub(crate) alignment:     u32,
@@ -21,6 +18,7 @@ impl<D: DeviceAllocator> BlockHeap<D> {
     pub(crate) fn allocate(
         &mut self,
         create_desc: AllocationCreateDesc<'_>,
+        device:      &D,
         size:        u32,
     ) -> Result<Allocation<D>, AllocationError> {
         if size > self.max_size {
@@ -52,7 +50,7 @@ impl<D: DeviceAllocator> BlockHeap<D> {
         let block_size = if is_dedicated { size } else { self.block_size };
         let mut mem_block = MemoryBlock::new(
             MemoryBlockCreateDesc {
-                device:      self.device,
+                device,
                 size:        block_size,
                 memory_type: self.memory_type,
                 alignment:   self.alignment,
@@ -97,6 +95,7 @@ impl<D: DeviceAllocator> BlockHeap<D> {
     pub(crate) fn free(
         &mut self,
         allocation: Allocation<D>,
+        device:     &D,
     ) -> Result<(), AllocationError> {
         let block_idx = allocation.memory_block_index;
         let mem_block = self.memory_blocks[block_idx as usize]
@@ -110,7 +109,7 @@ impl<D: DeviceAllocator> BlockHeap<D> {
             let block = block.ok_or_else(|| {
                 AllocationError::Internal("Memory block must be Some.".into())
             })?;
-            block.destroy(self.device.as_ref());
+            block.destroy(device);
         }
 
         Ok(())

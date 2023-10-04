@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use super::{
     sub_allocator::SubAllocator,
     types::{
@@ -15,8 +13,8 @@ pub(crate) struct MemoryBlock<D: DeviceAllocator> {
 }
 
 #[derive(Debug)]
-pub(crate) struct MemoryBlockCreateDesc<D: DeviceAllocator> {
-    pub(crate) device:      Arc<D>,
+pub(crate) struct MemoryBlockCreateDesc<'a, D: DeviceAllocator> {
+    pub(crate) device:      &'a D,
     pub(crate) size:        u32,
     pub(crate) memory_type: D::MemoryType,
     pub(crate) alignment:   u32,
