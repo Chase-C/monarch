@@ -66,11 +66,6 @@ impl VulkanDevice {
             self.device.create_shader_module(&fragment_shader_info, None)?
         };
 
-        let layout_create_info = vk::PipelineLayoutCreateInfo::default();
-        let pipeline_layout = unsafe {
-            self.device.create_pipeline_layout(&layout_create_info, None)?
-        };
-
         let vertex_entry_name   = CString::new(shader_desc.vertex_shader.entry_point)?;
         let fragment_entry_name = CString::new(shader_desc.fragment_shader.entry_point)?;
 
@@ -88,6 +83,36 @@ impl VulkanDevice {
                 ..Default::default()
             },
         ];
+
+        let decriptor_set_layouts = shader_desc.bind_groups
+            .iter()
+            .map(|bind_group| {
+                let mut bindings = Vec::new();
+
+                for (i, binding) in bind_group.bindings.iter().enumerate() {
+                    bindings.push(vk::DescriptorSetLayoutBinding {
+                        binding: i as u32,
+                        descriptor_type: binding.descriptor_type.into(),
+                        descriptor_count: 1,
+                        stage_flags: binding.shader_stage.into(),
+                        ..Default::default()
+                    });
+                }
+
+                let layout_create_info = vk::DescriptorSetLayoutCreateInfo::builder()
+                    .bindings(&bindings);
+
+                unsafe {
+                    self.device.create_descriptor_set_layout(&layout_create_info, None)?
+                }
+            });
+
+        let layout_create_info = vk::PipelineLayoutCreateInfo::builder()
+            .set_layouts(set_layouts);
+
+        let pipeline_layout = unsafe {
+            self.device.create_pipeline_layout(&layout_create_info, None)?
+        };
 
         let mut vertex_input_binding_descriptions   = Vec::new();
         let mut vertex_input_attribute_descriptions = Vec::new();
