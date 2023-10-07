@@ -23,11 +23,14 @@ pub(crate) struct VkFramebuffer {
 }
 
 pub(crate) struct VkBindGroupLayout {
-    pub(crate) bind_group_layout: vk::DescriptorSetLayout,
+    pub(crate) descriptor_set_layout: vk::DescriptorSetLayout,
+    pub(crate) layout_bindings:       Vec<vk::DescriptorSetLayoutBinding>,
+    pub(crate) update_after_bind:     bool,
 }
 
 pub(crate) struct VkBindGroup {
-    pub(crate) bind_group: vk::DescriptorSet,
+    pub(crate) descriptor_pool: vk::DescriptorPool,
+    pub(crate) descriptor_set:  vk::DescriptorSet,
 }
 
 pub(crate) struct VkShader {

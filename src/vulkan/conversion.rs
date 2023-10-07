@@ -388,3 +388,39 @@ impl From<types::LogicOp> for vk::LogicOp {
         }
     }
 }
+
+impl From<types::BindingType> for vk::DescriptorType {
+    fn from(binding_type: types::BindingType) -> Self {
+        match binding_type {
+            types::BindingType::Sampler              => vk::DescriptorType::SAMPLER,
+            types::BindingType::CombinedImageSampler => vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+            types::BindingType::SampledImage         => vk::DescriptorType::SAMPLED_IMAGE,
+            types::BindingType::StorageImage         => vk::DescriptorType::STORAGE_IMAGE,
+            types::BindingType::UniformTexelBuffer   => vk::DescriptorType::UNIFORM_TEXEL_BUFFER,
+            types::BindingType::StorageTexelBuffer   => vk::DescriptorType::STORAGE_TEXEL_BUFFER,
+            types::BindingType::UniformBuffer        => vk::DescriptorType::UNIFORM_BUFFER,
+            types::BindingType::StorageBuffer        => vk::DescriptorType::STORAGE_BUFFER,
+            types::BindingType::InputAttachment      => vk::DescriptorType::INPUT_ATTACHMENT,
+        }
+    }
+}
+
+impl From<types::ShaderStage> for vk::ShaderStageFlags {
+    fn from(shader_stage: types::ShaderStage) -> Self {
+        let mut flags = vk::ShaderStageFlags::empty();
+
+        if shader_stage.contains(types::ShaderStage::Vertex) {
+            flags |= vk::ShaderStageFlags::VERTEX;
+        }
+
+        if shader_stage.contains(types::ShaderStage::Fragment) {
+            flags |= vk::ShaderStageFlags::FRAGMENT;
+        }
+
+        if shader_stage.contains(types::ShaderStage::Compute) {
+            flags |= vk::ShaderStageFlags::COMPUTE;
+        }
+
+        flags
+    }
+}

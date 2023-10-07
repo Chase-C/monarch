@@ -437,6 +437,86 @@ pub enum LogicOp {
     Set,
 }
 
+/*
+ * Bind Group stuff
+ */
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum BindingType {
+    Sampler,
+    CombinedImageSampler,
+    SampledImage,
+    StorageImage,
+    UniformTexelBuffer,
+    StorageTexelBuffer,
+    UniformBuffer,
+    StorageBuffer,
+    InputAttachment,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Binding {
+    Sampler(Handle<Texture>),
+    CombinedImageSampler(Handle<Texture>),
+    SampledImage(Handle<Texture>),
+    StorageImage(Handle<Texture>),
+    UniformTexelBuffer(Handle<Buffer>),
+    StorageTexelBuffer(Handle<Buffer>),
+    UniformBuffer(Handle<Buffer>),
+    StorageBuffer(Handle<Buffer>),
+    InputAttachment(Handle<Texture>),
+}
+
+impl Binding {
+    pub(crate) fn get_type(&self) -> BindingType {
+        match self {
+            Binding::Sampler(_)              => BindingType::Sampler,
+            Binding::CombinedImageSampler(_) => BindingType::CombinedImageSampler,
+            Binding::SampledImage(_)         => BindingType::SampledImage,
+            Binding::StorageImage(_)         => BindingType::StorageImage,
+            Binding::UniformTexelBuffer(_)   => BindingType::UniformTexelBuffer,
+            Binding::StorageTexelBuffer(_)   => BindingType::StorageTexelBuffer,
+            Binding::UniformBuffer(_)        => BindingType::UniformBuffer,
+            Binding::StorageBuffer(_)        => BindingType::StorageBuffer,
+            Binding::InputAttachment(_)      => BindingType::InputAttachment,
+        }
+    }
+}
+
+bitflags! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct ShaderStage: u32 {
+        const Vertex   = 0x1;
+        const Fragment = 0x2;
+        const Compute  = 0x4;
+        const Graphics = 0x3;
+        const All      = 0x7;
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BindingLayout {
+    pub binding_type: BindingType,
+    pub count:        u32,
+    pub shader_stage: ShaderStage,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BindGroupLayoutDesc {
+    pub bindings:         Vec<BindingLayout>,
+    pub variable_binding: Option<BindingLayout>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BindGroupDesc {
+    pub layout:   Handle<BindGroupLayout>,
+    pub bindings: Vec<Binding>,
+}
+
+/*
+ * Shader Stuff
+ */
+
 pub struct BufferAttributes {
     pub offset: u32,
     pub format: ImageFormat,
@@ -528,6 +608,5 @@ pub struct ShaderDesc {
     pub vertex_shader:   ShaderEntry,
     pub fragment_shader: ShaderEntry,
     pub bind_groups:     Vec<Handle<BindGroupLayout>>,
-    //pub dynamic_buffers: Vec<Handle<Buffer>>,
     pub graphics_state:  GraphicsStateDesc,
 }

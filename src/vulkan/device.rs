@@ -1,5 +1,5 @@
 use ash::util::read_spv;
-use ash::vk::ColorComponentFlags;
+use ash::vk::{ColorComponentFlags, DescriptorBindingFlags};
 use ash::{ Device, vk };
 use slotmap::{ SlotMap, DefaultKey };
 use std::error::Error;
@@ -9,13 +9,13 @@ use std::io::Cursor;
 use crate::device::BackendDevice;
 use crate::types::{
     Handle,
-    BlendState, Shader, ShaderDesc,
+    BlendState, Shader, ShaderDesc, BindGroupLayout, BindGroupLayoutDesc, BindGroup, BindGroupDesc,
 };
 
 use super::super::allocate::allocator::Allocator;
 use super::allocate::VulkanAllocator;
 use super::types::{
-    VkBuffer, VkImage, VkShader,
+    VkBuffer, VkImage, VkShader, VkBindGroupLayout, VkBindGroup,
 };
 
 pub struct QueueLayout {
@@ -39,18 +39,152 @@ pub struct VulkanDevice {
 
 #[derive(Default)]
 pub struct DeviceResources {
-    pub shaders: SlotMap<DefaultKey, VkShader>,
-    pub buffers: SlotMap<DefaultKey, VkBuffer>,
-    pub images:  SlotMap<DefaultKey, VkImage>,
+    pub shaders:            SlotMap<DefaultKey, VkShader>,
+    pub buffers:            SlotMap<DefaultKey, VkBuffer>,
+    pub images:             SlotMap<DefaultKey, VkImage>,
+    pub bind_group_layouts: SlotMap<DefaultKey, VkBindGroupLayout>,
+    pub bind_groups:        SlotMap<DefaultKey, VkBindGroup>,
 }
 
 impl BackendDevice for VulkanDevice { }
 
 impl VulkanDevice {
+    pub fn create_bind_group_layout(
+        &self,
+        layout_desc: &BindGroupLayoutDesc,
+    ) -> Result<Handle<BindGroupLayout>, Box<dyn Error>> {
+        let mut bindings = layout_desc.bindings
+            .iter()
+            .enumerate()
+            .map(|(i, binding)| vk::DescriptorSetLayoutBinding {
+                binding:          i as _,
+                descriptor_type:  binding.binding_type.into(),
+                descriptor_count: binding.count,
+                stage_flags:      binding.shader_stage.into(),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>();
+
+        let mut layout_create_info = vk::DescriptorSetLayoutCreateInfo::builder();
+
+        if let Some(variable_binding) = layout_desc.variable_binding {
+            bindings.push(vk::DescriptorSetLayoutBinding {
+                binding:          layout_desc.bindings.len() as _,
+                descriptor_type:  variable_binding.binding_type.into(),
+                descriptor_count: variable_binding.count,
+                stage_flags:      variable_binding.shader_stage.into(),
+                ..Default::default()
+            });
+
+            let mut flags = layout_desc.bindings.iter().map(|_| { DescriptorBindingFlags::empty() }).collect::<Vec<_>>();
+            flags.push(
+                // Use a variable number of descriptors in an array
+                vk::DescriptorBindingFlags::VARIABLE_DESCRIPTOR_COUNT |
+                // Can update a descriptor while its still bound to a command buffer
+                vk::DescriptorBindingFlags::UPDATE_AFTER_BIND |
+                // Can update a bound descriptor while its command buffer is executing
+                vk::DescriptorBindingFlags::UPDATE_UNUSED_WHILE_PENDING |
+                // A descriptor only needs to be bounds if its used by a shader
+                vk::DescriptorBindingFlags::PARTIALLY_BOUND,
+            );
+
+            let mut layout_binding_flags = vk::DescriptorSetLayoutBindingFlagsCreateInfo::builder().binding_flags(&flags);
+            layout_create_info = layout_create_info
+                .flags(vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL)
+                .push_next(&mut layout_binding_flags);
+        }
+
+        layout_create_info = layout_create_info.bindings(&bindings);
+        let descriptor_set_layout = unsafe {
+            self.device.create_descriptor_set_layout(&layout_create_info, None)?
+        };
+
+        let key = self.objects.bind_group_layouts.insert(VkBindGroupLayout {
+            descriptor_set_layout,
+            layout_bindings:   bindings,
+            update_after_bind: layout_desc.variable_binding.is_some(),
+        });
+
+        Ok(Handle::new(key))
+    }
+
+    pub fn create_bind_group(
+        &self,
+        bind_group_desc: &BindGroupDesc,
+    ) -> Result<Handle<BindGroup>, Box<dyn Error>> {
+        let bind_group_layout = self.objects.bind_group_layouts
+            .get(bind_group_desc.layout.key)
+            .ok_or("Unable to find bind group layout")?;
+
+        if bind_group_desc.bindings.len() != bind_group_layout.layout_bindings.len() {
+            return Err("Bind group layout and bind group descriptor have different number of bindings".into());
+        }
+
+        let descriptor_pool_sizes = std::iter::zip(bind_group_desc.bindings, bind_group_layout.layout_bindings)
+            .map(|(binding, layout)| vk::DescriptorPoolSize {
+                ty:               binding.get_type().into(),
+                descriptor_count: layout.descriptor_count,
+            })
+            .collect::<Vec<_>>();
+
+        let mut descriptor_pool_create_info = vk::DescriptorPoolCreateInfo::builder()
+            .pool_sizes(&descriptor_pool_sizes)
+            .max_sets(1);
+
+        if bind_group_layout.update_after_bind {
+            descriptor_pool_create_info = descriptor_pool_create_info
+                .flags(vk::DescriptorPoolCreateFlags::UPDATE_AFTER_BIND);
+        }
+
+        let descriptor_pool = unsafe {
+            self.device.create_descriptor_pool(&descriptor_pool_create_info, None)?
+        };
+
+        let descriptor_counts = bind_group_layout.layout_bindings
+            .iter()
+            .map(|layout| layout.descriptor_count)
+            .collect::<Vec<_>>();
+
+        let mut variable_allocate_info = vk::DescriptorSetVariableDescriptorCountAllocateInfo::builder()
+            .descriptor_counts(&descriptor_counts);
+
+        let descriptor_set_allocate_info = vk::DescriptorSetAllocateInfo::builder()
+            .descriptor_pool(descriptor_pool)
+            .set_layouts(&[ bind_group_layout.descriptor_set_layout ])
+            .push_next(&mut variable_allocate_info);
+
+        let descriptor_set = unsafe {
+            self.device.allocate_descriptor_sets(&descriptor_set_allocate_info)?[0]
+        };
+
+        let key = self.objects.bind_groups.insert(VkBindGroup {
+            descriptor_pool,
+            descriptor_set,
+        });
+
+        Ok(Handle::new(key))
+    }
+
     pub fn create_shader(
         &self,
         shader_desc: &ShaderDesc,
     ) -> Result<Handle<Shader>, Box<dyn Error>> {
+        let bind_group_layouts = shader_desc.bind_groups
+            .iter()
+            .map(|layout| {
+                self.objects.bind_group_layouts.get(layout.key)
+            })
+            .collect::<Vec<_>>();
+
+        if bind_group_layouts.iter().any(|layout| layout.is_none()) {
+            return Err("Unable to find bind group layout".into());
+        }
+
+        let descriptor_set_layouts = bind_group_layouts
+            .iter()
+            .map(|layout| layout.unwrap().descriptor_set_layout)
+            .collect::<Vec<_>>();
+
         let mut vertex_spv       = Cursor::new(shader_desc.vertex_shader.byte_code);
         let mut fragment_spv     = Cursor::new(shader_desc.fragment_shader.byte_code);
         let vertex_code          = read_spv(&mut vertex_spv)?;
@@ -84,31 +218,8 @@ impl VulkanDevice {
             },
         ];
 
-        let decriptor_set_layouts = shader_desc.bind_groups
-            .iter()
-            .map(|bind_group| {
-                let mut bindings = Vec::new();
-
-                for (i, binding) in bind_group.bindings.iter().enumerate() {
-                    bindings.push(vk::DescriptorSetLayoutBinding {
-                        binding: i as u32,
-                        descriptor_type: binding.descriptor_type.into(),
-                        descriptor_count: 1,
-                        stage_flags: binding.shader_stage.into(),
-                        ..Default::default()
-                    });
-                }
-
-                let layout_create_info = vk::DescriptorSetLayoutCreateInfo::builder()
-                    .bindings(&bindings);
-
-                unsafe {
-                    self.device.create_descriptor_set_layout(&layout_create_info, None)?
-                }
-            });
-
         let layout_create_info = vk::PipelineLayoutCreateInfo::builder()
-            .set_layouts(set_layouts);
+            .set_layouts(&descriptor_set_layouts);
 
         let pipeline_layout = unsafe {
             self.device.create_pipeline_layout(&layout_create_info, None)?
