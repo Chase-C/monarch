@@ -1,25 +1,51 @@
+use std::error::Error;
+
 use ash::vk;
 use ash::extensions::khr::Swapchain;
 
-use crate::swapchain::BackendSwapchain;
+use crate::swapchain::{BackendSwapchain, BackendFrame};
 
-pub struct VulkanSwapchain {
-    pub device:  ash::Device,
-
-    pub swapchain_loader:    Swapchain,
-    pub swapchain:           vk::SwapchainKHR,
-    pub present_images:      Vec<vk::Image>,
-    pub present_image_views: Vec<vk::ImageView>,
+pub(crate) struct VulkanFrame {
+    pub(crate) present_image:      vk::Image,
+    pub(crate) present_image_view: vk::ImageView,
+    pub(crate) image_aquired:      vk::Semaphore,
+    pub(crate) render_finished:    vk::Semaphore,
+    pub(crate) in_flight_fence:    vk::Fence,
 }
 
-impl BackendSwapchain for VulkanSwapchain {
+pub(crate) struct VulkanSwapchain {
+    pub(crate) device:  ash::Device,
+
+    pub(crate) swapchain_loader: Swapchain,
+    pub(crate) swapchain:        vk::SwapchainKHR,
+    pub(crate) frames:           Vec<VulkanFrame>,
+    pub(crate) current_frame:    u32,
+}
+
+impl BackendSwapchain for VulkanSwapchain { }
+impl BackendFrame for VulkanFrame { }
+
+impl VulkanSwapchain {
+    pub(crate) fn next_frame(
+        &mut self,
+    ) -> Result<&VulkanFrame, Box<dyn Error>> {
+        let frame = &self.frames[self.current_frame as usize];
+
+        unsafe {
+            self.device.wait_for_fences(&[frame.in_flight_fence], true, std::u64::MAX)?;
+            self.device.reset_fences(&[frame.in_flight_fence])?;
+        }
+
+        self.current_frame = (self.current_frame + 1) % self.frames.len() as u32;
+        Ok(frame)
+    }
 }
 
 impl Drop for VulkanSwapchain {
     fn drop(&mut self) {
         unsafe {
-            for &image_view in self.present_image_views.iter() {
-                self.device.destroy_image_view(image_view, None);
+            for &frame in self.frames.iter() {
+                self.device.destroy_image_view(frame.present_image_view, None);
             }
 
             self.swapchain_loader.destroy_swapchain(self.swapchain, None);

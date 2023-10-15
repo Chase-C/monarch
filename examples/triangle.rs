@@ -16,7 +16,7 @@ use monarch::{
     monarch::Monarch,
     renderer::RendererCreateDesc,
     swapchain::SwapchainCreateDesc,
-    types::{ MonarchBackend, ImageFormat, ImageUsage, PresentMode, Extent2D, ShaderDesc, ShaderEntry, GraphicsStateDesc, BlendState, PrimitiveTopology, FrontFace, PolygonMode, BufferBinding, VertexInputRate, BufferAttributes },
+    types::{ MonarchBackend, ImageFormat, ImageUsage, PresentMode, Extent2D, ShaderDesc, ShaderEntry, GraphicsStateDesc, BlendState, PrimitiveTopology, FrontFace, PolygonMode, BufferBinding, VertexInputRate, BufferAttributes }, render_pass::{DrawDesc, DrawArea},
 };
 
 use winit::{
@@ -98,21 +98,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             front_face:         FrontFace::CounterClockwise,
             line_width:         1.0,
             polygon_mode:       PolygonMode::Fill,
-            buffer_bindings:    vec![
-                BufferBinding {
-                    stride:     size_of::<Vertex>(),
-                    input_rate: VertexInputRate::Vertex,
-                    attributes: vec![
-                        BufferAttributes { offset: offset_of!(Vertex, pos)   as u32, format: ImageFormat::R32G32B32A32Float },
-                        BufferAttributes { offset: offset_of!(Vertex, color) as u32, format: ImageFormat::R32G32B32A32Float },
-                    ],
-                },
-            ],
-            color_attachment_formats:  vec![],
+            buffer_bindings:    Vec::new(),
+            //buffer_bindings:    vec![
+            //    BufferBinding {
+            //        stride:     size_of::<Vertex>(),
+            //        input_rate: VertexInputRate::Vertex,
+            //        attributes: vec![
+            //            BufferAttributes { offset: offset_of!(Vertex, pos)   as u32, format: ImageFormat::R32G32B32A32Float },
+            //            BufferAttributes { offset: offset_of!(Vertex, color) as u32, format: ImageFormat::R32G32B32A32Float },
+            //        ],
+            //    },
+            //],
+            color_attachment_formats:  Vec::new(),
             depth_attachment_format:   None,
             stencil_attachment_format: None,
         },
     })?;
+
+     let frame = swapchain.next_frame()?;
+     let render_pass = device.begin_render_pass(frame)?;
+     render_pass.draw(&DrawDesc {
+         shader: &shader,
+         triangles: 1,
+     });
+     
+     let draw_area = DrawArea {
+         draw_count: 1,
+     };
+     
+     device.end_render_pass(draw_area, render_pass)?;
+     
 
     Ok(())
 }

@@ -3,6 +3,7 @@ pub mod backend;
 pub mod conversion;
 pub mod device;
 pub mod renderer;
+pub mod render_pass;
 pub mod resource_manager;
 pub mod surface;
 pub mod swapchain;

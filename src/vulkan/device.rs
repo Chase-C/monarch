@@ -14,18 +14,24 @@ use crate::types::{
 
 use super::super::allocate::allocator::Allocator;
 use super::allocate::VulkanAllocator;
+use super::render_pass::VulkanRenderPass;
+use super::swapchain::VulkanFrame;
 use super::types::{
     VkBuffer, VkImage, VkShader, VkBindGroupLayout, VkBindGroup,
 };
 
-pub struct QueueLayout {
-    graphics_queue: vk::Queue,
-    compute_queue:  vk::Queue,
-    transfer_queue: vk::Queue,
+pub struct QueueContainer {
+    pub queue:           vk::Queue,
+    pub family_index:    u32,
+    pub queue_index:     u32,
+    pub command_pool:    vk::CommandPool,
+    pub command_buffers: Vec<vk::CommandBuffer>,
+}
 
-    graphics_family_index: u32,
-    compute_family_index:  u32,
-    transfer_family_index: u32,
+pub struct QueueLayout {
+    pub graphics_container: QueueContainer,
+    pub compute_container:  QueueContainer,
+    pub transfer_container: QueueContainer,
 }
 
 pub struct VulkanDevice {
@@ -393,6 +399,47 @@ impl VulkanDevice {
         });
 
         Ok(Handle::new(key))
+    }
+
+    pub fn begin_render_pass(
+        &self,
+        frame: &VulkanFrame,
+    ) -> Result<VulkanRenderPass, Box<dyn Error>> {
+        let command_buffer = self.queue_layout.graphics_container.command_buffers
+            .pop()
+            .unwrap_or_else(|| {
+                let command_buffer_allocate_info = vk::CommandBufferAllocateInfo::builder()
+                    .command_pool(self.queue_layout.graphics_container.command_pool)
+                    .level(vk::CommandBufferLevel::PRIMARY)
+                    .command_buffer_count(1);
+
+                unsafe {
+                    self.device
+                        .allocate_command_buffers(&command_buffer_allocate_info)
+                        .expect("Unable to allocate command buffer")[0]
+                }
+            });
+
+        let rendering_attachment_info = vk::RenderingAttachmentInfo::builder()
+            .image_view(frame.present_image_view)
+            .image_layout(vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR)
+            .load_op(vk::AttachmentLoadOp::CLEAR)
+            .store_op(vk::AttachmentStoreOp::STORE)
+            .build();
+
+        let rendering_info = vk::RenderingInfo::builder()
+            .color_attachments(&[ rendering_attachment_info ]);
+
+        Ok(VulkanRenderPass {
+            command_buffer,
+        })
+    }
+
+    pub fn end_render_pass(
+        &self,
+        render_pass: VulkanRenderPass,
+    ) -> Result<(), Box<dyn Error>> {
+        unimplemented!()
     }
 }
 

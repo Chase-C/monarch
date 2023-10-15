@@ -14,5 +14,5 @@ pub struct SwapchainCreateDesc<'a> {
     pub old_swapchain: Option<&'a MonarchSwapchain>,
 }
 
-pub trait BackendSwapchain {
-}
+pub trait BackendSwapchain { }
+pub trait BackendFrame { }

@@ -20,6 +20,8 @@ use crate::{
     types,
 };
 
+use super::device::QueueContainer;
+use super::swapchain::VulkanFrame;
 use super::{
     allocate::VulkanAllocator,
     backend::VulkanBackend,
@@ -326,9 +328,25 @@ impl BackendRenderer for VulkanRenderer {
             allocation_sizes: Default::default(),
         });
 
-        let graphics_queue = unsafe { device.get_device_queue(graphics_queue_family as _, graphics_queue_index) };
-        let compute_queue  = unsafe { device.get_device_queue(compute_queue_family  as _, compute_queue_index) };
-        let transfer_queue = unsafe { device.get_device_queue(transfer_queue_family as _, transfer_queue_index) };
+        let create_queue_container = |queue_family: usize, queue_index: u32| {
+            let queue = unsafe { device.get_device_queue(queue_family as _, queue_index) };
+            let command_pool = unsafe {
+                device.create_command_pool(
+                    &vk::CommandPoolCreateInfo::builder()
+                        .queue_family_index(queue_family as _)
+                        .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
+                    None,
+                ).unwrap()
+            };
+
+            QueueContainer {
+                queue,
+                family_index: queue_family as _,
+                queue_index,
+                command_pool,
+                command_buffers: Vec::new(),
+            }
+        };
 
         Ok(VulkanDevice {
             device,
@@ -336,12 +354,9 @@ impl BackendRenderer for VulkanRenderer {
             memory_properties,
             allocator,
             queue_layout: QueueLayout {
-                graphics_queue,
-                compute_queue,
-                transfer_queue,
-                graphics_family_index: graphics_queue_family as _,
-                compute_family_index:  compute_queue_family  as _,
-                transfer_family_index: transfer_queue_family as _,
+                graphics_container: create_queue_container(graphics_queue_family, graphics_queue_index),
+                compute_container:  create_queue_container(compute_queue_family,  compute_queue_index),
+                transfer_container: create_queue_container(transfer_queue_family, transfer_queue_index),
             },
             objects: Default::default(),
         })
@@ -443,7 +458,7 @@ impl BackendRenderer for VulkanRenderer {
         };
 
         let present_images = unsafe { swapchain_loader.get_swapchain_images(swapchain).unwrap() };
-        let present_image_views: Vec<vk::ImageView> = present_images
+        let frames: Vec<VulkanFrame> = present_images
             .iter()
             .map(|&image| {
                 let create_view_info = vk::ImageViewCreateInfo::builder()
@@ -465,8 +480,16 @@ impl BackendRenderer for VulkanRenderer {
                 .image(image)
                 .build();
 
-                unsafe {
+                let image_view = unsafe {
                     create_desc.device.device.create_image_view(&create_view_info, None).unwrap()
+                };
+
+                VulkanFrame {
+                    present_image:      image,
+                    present_image_view: image_view,
+                    image_aquired:      unsafe { create_desc.device.device.create_semaphore(&Default::default(), None).unwrap() },
+                    render_finished:    unsafe { create_desc.device.device.create_semaphore(&Default::default(), None).unwrap() },
+                    in_flight_fence:    unsafe { create_desc.device.device.create_fence(&Default::default(), None).unwrap() },
                 }
             }).collect();
 
@@ -474,8 +497,8 @@ impl BackendRenderer for VulkanRenderer {
             device:  create_desc.device.device,
             swapchain_loader,
             swapchain,
-            present_images,
-            present_image_views,
+            frames,
+            current_frame: 0,
         })
     }
 }
