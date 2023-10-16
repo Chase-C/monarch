@@ -93,6 +93,46 @@ impl From<types::TextureLayout> for vk::ImageLayout {
     }
 }
 
+impl From<vk::ImageUsageFlags> for types::ImageUsage {
+    fn from(usage: vk::ImageUsageFlags) -> Self {
+        let mut flags = types::ImageUsage::Empty;
+
+        if usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) {
+            flags |= types::ImageUsage::Color;
+        }
+
+        if usage.contains(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT) {
+            flags |= types::ImageUsage::DepthStencil;
+        }
+
+        if usage.contains(vk::ImageUsageFlags::SAMPLED) {
+            flags |= types::ImageUsage::Sampled;
+        }
+
+        if usage.contains(vk::ImageUsageFlags::STORAGE) {
+            flags |= types::ImageUsage::Storage;
+        }
+
+        if usage.contains(vk::ImageUsageFlags::TRANSFER_SRC) {
+            flags |= types::ImageUsage::TransferSrc;
+        }
+
+        if usage.contains(vk::ImageUsageFlags::TRANSFER_DST) {
+            flags |= types::ImageUsage::TransferDst;
+        }
+
+        if usage.contains(vk::ImageUsageFlags::TRANSIENT_ATTACHMENT) {
+            flags |= types::ImageUsage::Transient;
+        }
+
+        if usage.contains(vk::ImageUsageFlags::INPUT_ATTACHMENT) {
+            flags |= types::ImageUsage::Input;
+        }
+
+        flags
+    }
+}
+
 impl From<types::ImageUsage> for vk::ImageUsageFlags {
     fn from(usage: types::ImageUsage) -> Self {
         let mut flags = vk::ImageUsageFlags::empty();

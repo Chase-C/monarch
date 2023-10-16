@@ -421,10 +421,13 @@ impl VulkanDevice {
             });
 
         let rendering_attachment_info = vk::RenderingAttachmentInfo::builder()
-            .image_view(frame.present_image_view)
+            .image_view(frame.image_view)
             .image_layout(vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR)
             .load_op(vk::AttachmentLoadOp::CLEAR)
             .store_op(vk::AttachmentStoreOp::STORE)
+            .clear_value(vk::ClearValue {
+                color: vk::ClearColorValue { float32: [ 0.0, 0.0, 0.0, 1.0 ] },
+            })
             .build();
 
         let rendering_info = vk::RenderingInfo::builder()

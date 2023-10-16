@@ -114,6 +114,7 @@ pub enum TextureLayout {
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct ImageUsage: u32 {
+        const Empty        = 0x0;
         const Color        = 0x1;
         const DepthStencil = 0x2;
         const Sampled      = 0x4;
@@ -128,6 +129,7 @@ bitflags! {
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct BufferUsage: u32 {
+        const Empty       = 0x0;
         const Vertex      = 0x1;
         const Index       = 0x2;
         const Uniform     = 0x4;

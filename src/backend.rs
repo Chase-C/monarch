@@ -69,6 +69,18 @@ impl MonarchSwapchain {
             }
         }
     }
+
+    pub fn image_format(&self) -> ImageFormat {
+        match &self.0 {
+            SwapchainVariant::Vulkan(swapchain) => swapchain.image_format.into(),
+        }
+    }
+
+    pub fn image_usage(&self) -> ImageUsage {
+        match &self.0 {
+            SwapchainVariant::Vulkan(swapchain) => swapchain.image_usage.into(),
+        }
+    }
 }
 
 impl MonarchRenderPass {

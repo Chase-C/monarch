@@ -6,11 +6,11 @@ use ash::extensions::khr::Swapchain;
 use crate::swapchain::{BackendSwapchain, BackendFrame};
 
 pub(crate) struct VulkanFrame {
-    pub(crate) present_image:      vk::Image,
-    pub(crate) present_image_view: vk::ImageView,
-    pub(crate) image_aquired:      vk::Semaphore,
-    pub(crate) render_finished:    vk::Semaphore,
-    pub(crate) in_flight_fence:    vk::Fence,
+    pub(crate) image:           vk::Image,
+    pub(crate) image_view:      vk::ImageView,
+    pub(crate) image_aquired:   vk::Semaphore,
+    pub(crate) render_finished: vk::Semaphore,
+    pub(crate) in_flight_fence: vk::Fence,
 }
 
 pub(crate) struct VulkanSwapchain {
@@ -18,6 +18,8 @@ pub(crate) struct VulkanSwapchain {
 
     pub(crate) swapchain_loader: Swapchain,
     pub(crate) swapchain:        vk::SwapchainKHR,
+    pub(crate) image_format:     vk::Format,
+    pub(crate) image_usage:      vk::ImageUsageFlags,
     pub(crate) frames:           Vec<VulkanFrame>,
     pub(crate) current_frame:    u32,
 }
@@ -45,7 +47,7 @@ impl Drop for VulkanSwapchain {
     fn drop(&mut self) {
         unsafe {
             for &frame in self.frames.iter() {
-                self.device.destroy_image_view(frame.present_image_view, None);
+                self.device.destroy_image_view(frame.image_view, None);
             }
 
             self.swapchain_loader.destroy_swapchain(self.swapchain, None);

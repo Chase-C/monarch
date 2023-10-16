@@ -485,18 +485,20 @@ impl BackendRenderer for VulkanRenderer {
                 };
 
                 VulkanFrame {
-                    present_image:      image,
-                    present_image_view: image_view,
-                    image_aquired:      unsafe { create_desc.device.device.create_semaphore(&Default::default(), None).unwrap() },
-                    render_finished:    unsafe { create_desc.device.device.create_semaphore(&Default::default(), None).unwrap() },
-                    in_flight_fence:    unsafe { create_desc.device.device.create_fence(&Default::default(), None).unwrap() },
+                    image,
+                    image_view,
+                    image_aquired:   unsafe { create_desc.device.device.create_semaphore(&Default::default(), None).unwrap() },
+                    render_finished: unsafe { create_desc.device.device.create_semaphore(&Default::default(), None).unwrap() },
+                    in_flight_fence: unsafe { create_desc.device.device.create_fence(&Default::default(), None).unwrap() },
                 }
             }).collect();
 
         Ok(VulkanSwapchain {
-            device:  create_desc.device.device,
+            device: create_desc.device.device,
             swapchain_loader,
             swapchain,
+            image_format: create_desc.format.into(),
+            image_usage: create_desc.usage.into(),
             frames,
             current_frame: 0,
         })

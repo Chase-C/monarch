@@ -109,25 +109,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             //        ],
             //    },
             //],
-            color_attachment_formats:  Vec::new(),
+            color_attachment_formats:  vec![ swapchain.image_format() ],
             depth_attachment_format:   None,
             stencil_attachment_format: None,
         },
     })?;
 
-     let frame = swapchain.next_frame()?;
-     let render_pass = device.begin_render_pass(frame)?;
-     render_pass.draw(&DrawDesc {
-         shader: &shader,
-         triangles: 1,
-     });
-     
-     let draw_area = DrawArea {
-         draw_count: 1,
-     };
-     
-     device.end_render_pass(draw_area, render_pass)?;
-     
+    let frame = swapchain.next_frame()?;
+    let render_pass = device.begin_render_pass(frame)?;
+    render_pass.draw(&DrawDesc {
+        shader: &shader,
+        triangles: 1,
+    });
+
+    let draw_area = DrawArea {
+        draw_count: 1,
+    };
+
+    device.end_render_pass(draw_area, render_pass)?;
+
 
     Ok(())
 }
