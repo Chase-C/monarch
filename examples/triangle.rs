@@ -128,6 +128,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     device.end_render_pass(draw_area, render_pass)?;
 
-
     Ok(())
 }

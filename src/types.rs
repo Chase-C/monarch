@@ -71,16 +71,28 @@ impl Resource for BindGroupLayout { }
  */
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Extent2D {
-    pub width:  u32,
-    pub height: u32,
+pub struct Extent2D<T> {
+    pub width:  T,
+    pub height: T,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Extent3D {
-    pub width:  u32,
-    pub height: u32,
-    pub depth:  u32,
+pub struct Offset2D<T> {
+    pub x: T,
+    pub y: T,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Extent3D<T> {
+    pub width:  T,
+    pub height: T,
+    pub depth:  T,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Rect2D<O, E> {
+    pub offset: Offset2D<O>,
+    pub extent: Extent2D<E>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -267,7 +279,7 @@ impl Default for RenderPassLayoutDesc {
 
 pub struct RenderPassDesc {
     pub debug_name:    Option<String>,
-    pub dimensions:    Extent3D,
+    pub dimensions:    Extent3D<u32>,
     pub layout:        Handle<RenderPassLayout>,
     pub depth_target:  DepthTarget,
     pub color_targets: Vec<ColorTarget>,
@@ -586,18 +598,17 @@ pub enum BlendState {
 }
 
 pub struct GraphicsStateDesc {
-    pub depth_test:                Option<DepthTest>,
-    pub stencil_test:              Option<StencilTest>,
-    pub blend_state:               BlendState,
-    pub primitive_topology:        PrimitiveTopology,
-    pub enable_cull:               bool,
-    pub front_face:                FrontFace,
-    pub line_width:                f32,
-    pub polygon_mode:              PolygonMode,
-    pub buffer_bindings:           Vec<BufferBinding>,
-    pub color_attachment_formats:  Vec<ImageFormat>,
-    pub depth_attachment_format:   Option<ImageFormat>,
-    pub stencil_attachment_format: Option<ImageFormat>,
+    pub depth_test:           Option<DepthTest>,
+    pub stencil_test:         Option<StencilTest>,
+    pub blend_state:          BlendState,
+    pub primitive_topology:   PrimitiveTopology,
+    pub enable_cull:          bool,
+    pub front_face:           FrontFace,
+    pub line_width:           f32,
+    pub polygon_mode:         PolygonMode,
+    pub buffer_bindings:      Vec<BufferBinding>,
+    pub color_formats:        Vec<ImageFormat>,
+    pub depth_stencil_format: Option<ImageFormat>,
 }
 
 pub struct ShaderEntry {

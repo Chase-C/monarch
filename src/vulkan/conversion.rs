@@ -2,9 +2,9 @@ use ash::vk;
 
 use crate::device::DeviceType;
 
-use super::super::types;
+use super::super::{ types, render_pass };
 
-impl From<vk::Extent2D> for types::Extent2D {
+impl From<vk::Extent2D> for types::Extent2D<u32> {
     fn from(extent: vk::Extent2D) -> Self {
         Self {
             width:  extent.width,
@@ -13,8 +13,8 @@ impl From<vk::Extent2D> for types::Extent2D {
     }
 }
 
-impl From<types::Extent2D> for vk::Extent2D {
-    fn from(extent: types::Extent2D) -> Self {
+impl From<types::Extent2D<u32>> for vk::Extent2D {
+    fn from(extent: types::Extent2D<u32>) -> Self {
         Self {
             width:  extent.width,
             height: extent.height,
@@ -22,8 +22,8 @@ impl From<types::Extent2D> for vk::Extent2D {
     }
 }
 
-impl From<types::Extent2D> for vk::Rect2D {
-    fn from(extent: types::Extent2D) -> Self {
+impl From<types::Extent2D<u32>> for vk::Rect2D {
+    fn from(extent: types::Extent2D<u32>) -> Self {
         Self {
             offset: vk::Offset2D { x: 0, y: 0 },
             extent: vk::Extent2D { width: extent.width, height: extent.height },
@@ -31,7 +31,7 @@ impl From<types::Extent2D> for vk::Rect2D {
     }
 }
 
-impl From<vk::Extent3D> for types::Extent3D {
+impl From<vk::Extent3D> for types::Extent3D<u32> {
     fn from(extent: vk::Extent3D) -> Self {
         Self {
             width:  extent.width,
@@ -41,12 +41,21 @@ impl From<vk::Extent3D> for types::Extent3D {
     }
 }
 
-impl From<types::Extent3D> for vk::Extent3D {
-    fn from(extent: types::Extent3D) -> Self {
+impl From<types::Extent3D<u32>> for vk::Extent3D {
+    fn from(extent: types::Extent3D<u32>) -> Self {
         Self {
             width:  extent.width,
             height: extent.height,
             depth:  extent.depth,
+        }
+    }
+}
+
+impl From<types::Rect2D<i32, u32>> for vk::Rect2D {
+    fn from(rect: types::Rect2D<i32, u32>) -> Self {
+        Self {
+            offset: vk::Offset2D { x:     rect.offset.x,     y:      rect.offset.y },
+            extent: vk::Extent2D { width: rect.extent.width, height: rect.extent.height },
         }
     }
 }
@@ -462,5 +471,18 @@ impl From<types::ShaderStage> for vk::ShaderStageFlags {
         }
 
         flags
+    }
+}
+
+impl From<render_pass::Viewport> for vk::Viewport {
+    fn from(viewport: render_pass::Viewport) -> Self {
+        Self {
+            x:         viewport.bounds.offset.x,
+            y:         viewport.bounds.offset.y,
+            width:     viewport.bounds.extent.width,
+            height:    viewport.bounds.extent.height,
+            min_depth: viewport.min_depth,
+            max_depth: viewport.max_depth,
+        }
     }
 }

@@ -22,6 +22,7 @@ use crate::{
 
 use super::device::QueueContainer;
 use super::swapchain::VulkanFrame;
+use super::types::VkImage;
 use super::{
     allocate::VulkanAllocator,
     backend::VulkanBackend,
@@ -484,9 +485,22 @@ impl BackendRenderer for VulkanRenderer {
                     create_desc.device.device.create_image_view(&create_view_info, None).unwrap()
                 };
 
-                VulkanFrame {
+                let vulkan_image = VkImage {
                     image,
                     image_view,
+                    format:     create_desc.format.into(),
+                    sampler:    None,
+                    allocation: None,
+                };
+
+                let image_key = create_desc.device.objects.images.insert(vulkan_image);
+                let image_handle = types::Handle::new(image_key);
+
+                VulkanFrame {
+                    image,
+                    image_handle,
+                    image_view,
+                    image_extent:    create_desc.extent.into(),
                     image_aquired:   unsafe { create_desc.device.device.create_semaphore(&Default::default(), None).unwrap() },
                     render_finished: unsafe { create_desc.device.device.create_semaphore(&Default::default(), None).unwrap() },
                     in_flight_fence: unsafe { create_desc.device.device.create_fence(&Default::default(), None).unwrap() },
@@ -498,7 +512,8 @@ impl BackendRenderer for VulkanRenderer {
             swapchain_loader,
             swapchain,
             image_format: create_desc.format.into(),
-            image_usage: create_desc.usage.into(),
+            image_usage:  create_desc.usage.into(),
+            image_extent: create_desc.extent.into(),
             frames,
             current_frame: 0,
         })

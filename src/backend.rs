@@ -2,11 +2,11 @@ use std::error::Error;
 
 use crate::{
     device::BackendDevice,
-    render_pass::{DrawDesc, DrawArea, BackendRenderPass},
+    render_pass::{DrawDesc, DrawArea, BackendRenderPass, RenderPassDesc},
     renderer::BackendRenderer,
     surface::BackendSurface,
     swapchain::{BackendFrame, BackendSwapchain, SwapchainCreateDesc},
-    types::{Extent2D, Handle, ImageFormat, ImageUsage, PresentMode, Shader, ShaderDesc},
+    types::{Extent2D, Handle, ImageFormat, ImageUsage, PresentMode, Shader, ShaderDesc, Texture},
     vulkan::{render_pass::VulkanRenderPass, swapchain::VulkanFrame},
 };
 
@@ -33,7 +33,7 @@ impl MonarchDevice {
 
     pub fn begin_render_pass(
         &self,
-        frame: MonarchFrame,
+        frame: &MonarchFrame,
     ) -> Result<MonarchRenderPass, Box<dyn Error>> {
         match &self.0 {
             DeviceVariant::Vulkan(device) => {
@@ -83,6 +83,14 @@ impl MonarchSwapchain {
     }
 }
 
+impl<'a> MonarchFrame<'a> {
+    pub fn image_handle(&self) -> Handle<Texture> {
+        match &self.0 {
+            FrameVariant::Vulkan(frame) => frame.image_handle.into(),
+        }
+    }
+}
+
 impl MonarchRenderPass {
     pub fn draw(&self, draw_desc: &DrawDesc) -> Result<(), Box<dyn Error>> {
         match &self.0 {
@@ -106,7 +114,7 @@ pub(crate) trait Backend {
 
     fn into_swapchain(swapchain: &MonarchSwapchain) -> Result<&Self::Swapchain, Box<dyn Error>>;
 
-    fn into_frame<'a>(frame: MonarchFrame<'a>) -> Result<&'a Self::Frame, Box<dyn Error>>;
+    fn into_frame<'a>(frame: &MonarchFrame<'a>) -> Result<&'a Self::Frame, Box<dyn Error>>;
 
     fn into_render_pass(render_pass: &MonarchRenderPass) -> Result<&Self::RenderPass, Box<dyn Error>>;
 }
@@ -131,18 +139,18 @@ pub(crate) enum FrameVariant<'a> {
     Vulkan(&'a VulkanFrame),
 }
 
-pub(crate) enum RenderPassVariant {
-    Vulkan(VulkanRenderPass),
+pub(crate) enum RenderPassVariant<'a> {
+    Vulkan(VulkanRenderPass<'a>),
 }
 
 pub(crate) struct BackendSwapchainCreateDesc<'a, B: Backend> {
-    pub(crate) device: &'a B::Device,
-    pub(crate) surface: &'a B::Surface,
-    pub(crate) format: ImageFormat,
-    pub(crate) usage: ImageUsage,
-    pub(crate) present_mode: PresentMode,
-    pub(crate) image_count: u32,
-    pub(crate) extent: Extent2D,
+    pub(crate) device:        &'a B::Device,
+    pub(crate) surface:       &'a B::Surface,
+    pub(crate) format:        ImageFormat,
+    pub(crate) usage:         ImageUsage,
+    pub(crate) present_mode:  PresentMode,
+    pub(crate) image_count:   u32,
+    pub(crate) extent:        Extent2D<u32>,
     pub(crate) old_swapchain: Option<&'a B::Swapchain>,
 }
 
@@ -176,6 +184,33 @@ impl<'a, B: Backend> TryFrom<SwapchainCreateDesc<'a>> for BackendSwapchainCreate
             image_count,
             extent,
             old_swapchain,
+        })
+    }
+}
+
+pub(crate) struct BackendRenderPassDesc<'a, B: Backend> {
+    pub(crate) frame:                    &'a B::Frame,
+    pub(crate) draw_area:                DrawArea,
+    pub(crate) color_attachments:        Vec<Handle<Texture>>,
+    pub(crate) depth_stencil_attachment: Option<Handle<Texture>>,
+}
+
+impl<'a, B: Backend> TryFrom<RenderPassDesc<'a>> for BackendRenderPassDesc<'a, B> {
+    type Error = Box<dyn Error>;
+
+    fn try_from(desc: RenderPassDesc<'a>) -> Result<Self, Self::Error> {
+        let RenderPassDesc {
+            frame,
+            draw_area,
+            color_attachments,
+            depth_stencil_attachment,
+        } = desc;
+
+        Ok(Self {
+            frame: B::into_frame(frame)?,
+            draw_area,
+            color_attachments,
+            depth_stencil_attachment,
         })
     }
 }

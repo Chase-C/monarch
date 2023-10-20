@@ -47,7 +47,7 @@ impl Backend for VulkanBackend {
     }
 
     fn into_frame<'a>(
-        frame: MonarchFrame<'a>,
+        frame: &MonarchFrame<'a>,
     ) -> Result<&'a Self::Frame, Box<dyn std::error::Error>> {
         frame.try_into()
     }
@@ -92,10 +92,10 @@ impl TryFrom<&MonarchSwapchain> for &VulkanSwapchain {
     }
 }
 
-impl<'a> TryFrom<MonarchFrame<'a>> for &'a VulkanFrame {
+impl<'a> TryFrom<&MonarchFrame<'a>> for &'a VulkanFrame {
     type Error = Box<dyn Error>;
 
-    fn try_from(frame: MonarchFrame<'a>) -> Result<Self, Self::Error> {
+    fn try_from(frame: &MonarchFrame<'a>) -> Result<Self, Self::Error> {
         match frame.0 {
             FrameVariant::Vulkan(frame) => Ok(&frame),
             _ => Err("frame is not a Vulkan frame".into()),

@@ -11,9 +11,9 @@ pub struct SurfaceDetails {
     present_modes:     Vec<PresentMode>,
     min_image_count:   u32,
     max_image_count:   u32,
-    min_extent:        Extent2D,
-    max_extent:        Extent2D,
-    current_extent:    Extent2D,
+    min_extent:        Extent2D<u32>,
+    max_extent:        Extent2D<u32>,
+    current_extent:    Extent2D<u32>,
 }
 
 pub trait BackendSurface {

@@ -1,11 +1,12 @@
 use ash::util::read_spv;
-use ash::vk::{ColorComponentFlags, DescriptorBindingFlags};
+use ash::vk::{ ColorComponentFlags, DescriptorBindingFlags };
 use ash::{ Device, vk };
 use slotmap::{ SlotMap, DefaultKey };
 use std::error::Error;
 use std::ffi::CString;
 use std::io::Cursor;
 
+use crate::backend::BackendRenderPassDesc;
 use crate::device::BackendDevice;
 use crate::types::{
     Handle,
@@ -14,8 +15,8 @@ use crate::types::{
 
 use super::super::allocate::allocator::Allocator;
 use super::allocate::VulkanAllocator;
+use super::backend::VulkanBackend;
 use super::render_pass::VulkanRenderPass;
-use super::swapchain::VulkanFrame;
 use super::types::{
     VkBuffer, VkImage, VkShader, VkBindGroupLayout, VkBindGroup,
 };
@@ -357,7 +358,7 @@ impl VulkanDevice {
         let viewport_state_info = vk::PipelineViewportStateCreateInfo::builder().scissor_count(1).viewport_count(1);
         let dynamic_state_info  = vk::PipelineDynamicStateCreateInfo::builder().dynamic_states(&dynamic_state);
 
-        let color_attachment_formats = shader_desc.graphics_state.color_attachment_formats
+        let color_attachment_formats = shader_desc.graphics_state.color_formats
             .iter()
             .map(|&format| format.into())
             .collect::<Vec<_>>();
@@ -365,12 +366,10 @@ impl VulkanDevice {
         let mut rendering_create_info = vk::PipelineRenderingCreateInfo::builder()
             .color_attachment_formats(&color_attachment_formats);
 
-        if let Some(depth_attachment_format) = shader_desc.graphics_state.depth_attachment_format {
-            rendering_create_info = rendering_create_info.depth_attachment_format(depth_attachment_format.into());
-        }
-
-        if let Some(stencil_attachment_format) = shader_desc.graphics_state.stencil_attachment_format {
-            rendering_create_info = rendering_create_info.stencil_attachment_format(stencil_attachment_format.into());
+        if let Some(depth_stencil_format) = shader_desc.graphics_state.depth_stencil_format {
+            rendering_create_info = rendering_create_info
+                .depth_attachment_format(depth_stencil_format.into())
+                .stencil_attachment_format(depth_stencil_format.into());
         }
 
         let graphic_pipeline_info = vk::GraphicsPipelineCreateInfo::builder()
@@ -401,10 +400,35 @@ impl VulkanDevice {
         Ok(Handle::new(key))
     }
 
-    pub fn begin_render_pass(
+    pub fn begin_render_pass<'a>(
         &self,
-        frame: &VulkanFrame,
+        desc: BackendRenderPassDesc<'a, VulkanBackend>,
     ) -> Result<VulkanRenderPass, Box<dyn Error>> {
+        let bounds = desc.draw_area.bounds
+            .map(|bounds| bounds.into())
+            .unwrap_or_else(|| vk::Rect2D {
+                offset: vk::Offset2D { x: 0, y: 0 },
+                extent: desc.frame.image_extent,
+            });
+
+        let viewport = desc.draw_area.viewport
+            .map(|viewport| viewport.into())
+            .unwrap_or_else(|| vk::Viewport {
+                x:         0.0,
+                y:         0.0,
+                width:     desc.frame.image_extent.width  as f32,
+                height:    desc.frame.image_extent.height as f32,
+                min_depth: 0.0,
+                max_depth: 1.0,
+            });
+
+        let scissor = desc.draw_area.scissor
+            .map(|scissor| scissor.into())
+            .unwrap_or_else(|| vk::Rect2D {
+                offset: vk::Offset2D { x: 0, y: 0 },
+                extent: desc.frame.image_extent,
+            });
+
         let command_buffer = self.queue_layout.graphics_container.command_buffers
             .pop()
             .unwrap_or_else(|| {
@@ -420,21 +444,82 @@ impl VulkanDevice {
                 }
             });
 
-        let rendering_attachment_info = vk::RenderingAttachmentInfo::builder()
-            .image_view(frame.image_view)
-            .image_layout(vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR)
-            .load_op(vk::AttachmentLoadOp::CLEAR)
-            .store_op(vk::AttachmentStoreOp::STORE)
-            .clear_value(vk::ClearValue {
-                color: vk::ClearColorValue { float32: [ 0.0, 0.0, 0.0, 1.0 ] },
+        let color_attachments = desc.color_attachments.iter()
+            .map(|attachment| {
+                let image = self.objects.images.get(attachment.key)
+                    .ok_or("Unable to find image")?;
+
+                Ok(vk::RenderingAttachmentInfo {
+                    image_view:   image.image_view,
+                    image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
+                    load_op:      vk::AttachmentLoadOp::CLEAR,
+                    store_op:     vk::AttachmentStoreOp::STORE,
+                    clear_value:  vk::ClearValue {
+                        color: vk::ClearColorValue { float32: [ 0.0, 0.0, 0.0, 1.0 ] },
+                    },
+                    ..Default::default()
+                })
+            })
+            .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+
+        let mut rendering_info = vk::RenderingInfo::builder()
+            .color_attachments(&color_attachments)
+            .layer_count(1)
+            .render_area(bounds);
+
+        if let Some(depth_stencil_attachment) = desc.depth_stencil_attachment {
+            let image = self.objects.images.get(depth_stencil_attachment.key)
+                .ok_or("Unable to find image")?;
+
+            let attachment_info = vk::RenderingAttachmentInfo {
+                image_view:   image.image_view,
+                image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
+                load_op:      vk::AttachmentLoadOp::CLEAR,
+                store_op:     vk::AttachmentStoreOp::STORE,
+                clear_value:  vk::ClearValue {
+                    depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 },
+                },
+                ..Default::default()
+            };
+
+            rendering_info = rendering_info
+                .depth_attachment(&attachment_info)
+                .stencil_attachment(&attachment_info);
+        };
+
+        let frame_image = self.objects.images.get(desc.frame.image_handle.key).ok_or("Unable to find image")?;
+        let image_memory_barrier = vk::ImageMemoryBarrier::builder()
+            .old_layout(vk::ImageLayout::UNDEFINED)
+            .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+            .dst_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
+            .image(frame_image.image)
+            .subresource_range(vk::ImageSubresourceRange {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                level_count: 1,
+                layer_count: 1,
+                ..Default::default()
             })
             .build();
 
-        let rendering_info = vk::RenderingInfo::builder()
-            .color_attachments(&[ rendering_attachment_info ]);
+        unsafe {
+            self.device.begin_command_buffer(command_buffer, &vk::CommandBufferBeginInfo::builder())?;
+            self.device.cmd_pipeline_barrier(
+                command_buffer,
+                vk::PipelineStageFlags::TOP_OF_PIPE,
+                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[ image_memory_barrier ],
+            );
+            self.device.cmd_begin_rendering(command_buffer, &rendering_info);
+            self.device.cmd_set_viewport(command_buffer, 0, &[ viewport ]);
+            self.device.cmd_set_scissor(command_buffer, 0, &[ scissor ]);
+        }
 
         Ok(VulkanRenderPass {
             command_buffer,
+            frame: desc.frame,
         })
     }
 
@@ -442,7 +527,36 @@ impl VulkanDevice {
         &self,
         render_pass: VulkanRenderPass,
     ) -> Result<(), Box<dyn Error>> {
-        unimplemented!()
+        let frame_image = self.objects.images.get(render_pass.frame.image_handle.key).ok_or("Unable to find image")?;
+        let image_memory_barrier = vk::ImageMemoryBarrier::builder()
+            .old_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+            .new_layout(vk::ImageLayout::PRESENT_SRC_KHR)
+            .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
+            .image(frame_image.image)
+            .subresource_range(vk::ImageSubresourceRange {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                level_count: 1,
+                layer_count: 1,
+                ..Default::default()
+            })
+            .build();
+
+        let command_buffer = render_pass.command_buffer;
+        unsafe {
+            self.device.cmd_end_rendering(command_buffer);
+            self.device.cmd_pipeline_barrier(
+                command_buffer,
+                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
+                vk::PipelineStageFlags::BOTTOM_OF_PIPE,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[ image_memory_barrier ],
+            );
+            self.device.end_command_buffer(command_buffer)?;
+            self.queue_layout.graphics_container.command_buffers.push(command_buffer);
+        }
+        Ok(())
     }
 }
 

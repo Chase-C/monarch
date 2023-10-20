@@ -10,7 +10,7 @@ pub struct SwapchainCreateDesc<'a> {
     pub usage:         ImageUsage,
     pub present_mode:  PresentMode,
     pub image_count:   u32,
-    pub extent:        Extent2D,
+    pub extent:        Extent2D<u32>,
     pub old_swapchain: Option<&'a MonarchSwapchain>,
 }
 

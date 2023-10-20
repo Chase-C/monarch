@@ -3,11 +3,16 @@ use std::error::Error;
 use ash::vk;
 use ash::extensions::khr::Swapchain;
 
-use crate::swapchain::{BackendSwapchain, BackendFrame};
+use crate::{
+    swapchain::{ BackendSwapchain, BackendFrame },
+    types::{ Texture, Handle },
+};
 
 pub(crate) struct VulkanFrame {
     pub(crate) image:           vk::Image,
+    pub(crate) image_handle:    Handle<Texture>,
     pub(crate) image_view:      vk::ImageView,
+    pub(crate) image_extent:    vk::Extent2D,
     pub(crate) image_aquired:   vk::Semaphore,
     pub(crate) render_finished: vk::Semaphore,
     pub(crate) in_flight_fence: vk::Fence,
@@ -20,6 +25,7 @@ pub(crate) struct VulkanSwapchain {
     pub(crate) swapchain:        vk::SwapchainKHR,
     pub(crate) image_format:     vk::Format,
     pub(crate) image_usage:      vk::ImageUsageFlags,
+    pub(crate) image_extent:     vk::Extent2D,
     pub(crate) frames:           Vec<VulkanFrame>,
     pub(crate) current_frame:    u32,
 }

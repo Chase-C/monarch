@@ -7,6 +7,7 @@ use super::allocate::VulkanAllocator;
 pub(crate) struct VkImage {
     pub(crate) image:      vk::Image,
     pub(crate) image_view: vk::ImageView,
+    pub(crate) format:     vk::Format,
     pub(crate) sampler:    Option<vk::Sampler>,
     pub(crate) allocation: Option<Allocation<VulkanAllocator>>,
 }

@@ -3,11 +3,14 @@ use std::error::Error;
 
 use crate::render_pass::{ DrawDesc, BackendRenderPass };
 
-pub(crate) struct VulkanRenderPass {
+use super::swapchain::VulkanFrame;
+
+pub(crate) struct VulkanRenderPass<'a> {
     pub(crate) command_buffer: vk::CommandBuffer,
+    pub(crate) frame:          &'a VulkanFrame,
 }
 
-impl VulkanRenderPass {
+impl<'a> VulkanRenderPass<'a> {
     pub(crate) fn draw(
         &self,
         draw_desc: &DrawDesc,
@@ -16,4 +19,4 @@ impl VulkanRenderPass {
     }
 }
 
-impl BackendRenderPass for VulkanRenderPass { }
+impl<'a> BackendRenderPass for VulkanRenderPass<'a> { }
