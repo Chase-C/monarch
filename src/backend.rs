@@ -2,7 +2,7 @@ use std::error::Error;
 
 use crate::{
     device::BackendDevice,
-    render_pass::{DrawDesc, DrawArea, BackendRenderPass, RenderPassDesc},
+    render_pass::{DrawDesc, DrawArea, RenderPassDesc},
     renderer::BackendRenderer,
     surface::BackendSurface,
     swapchain::{BackendFrame, BackendSwapchain, SwapchainCreateDesc},
@@ -19,37 +19,36 @@ pub struct MonarchDevice(pub(crate) DeviceVariant);
 pub struct MonarchSurface(pub(crate) SurfaceVariant);
 pub struct MonarchSwapchain(pub(crate) SwapchainVariant);
 pub struct MonarchFrame<'a>(pub(crate) FrameVariant<'a>);
-pub struct MonarchRenderPass(pub(crate) RenderPassVariant);
+pub struct MonarchRenderPass<'a>(pub(crate) RenderPassVariant<'a>);
 
 impl MonarchDevice {
     pub fn create_shader(
-        &self,
+        &mut self,
         shader_desc: &ShaderDesc,
     ) -> Result<Handle<Shader>, Box<dyn Error>> {
-        match &self.0 {
+        match &mut self.0 {
             DeviceVariant::Vulkan(device) => device.create_shader(shader_desc),
         }
     }
 
-    pub fn begin_render_pass(
-        &self,
-        frame: &MonarchFrame,
+    pub fn begin_render_pass<'a>(
+        &'a mut self,
+        desc: RenderPassDesc<'a>,
     ) -> Result<MonarchRenderPass, Box<dyn Error>> {
-        match &self.0 {
+        match &mut self.0 {
             DeviceVariant::Vulkan(device) => {
-                let frame       = frame.try_into()?;
-                let render_pass = device.begin_render_pass(frame)?;
+                let desc = desc.try_into()?;
+                let render_pass = device.begin_render_pass(desc)?;
                 Ok(MonarchRenderPass(RenderPassVariant::Vulkan(render_pass)))
             }
         }
     }
 
     pub fn end_render_pass(
-        &self,
-        draw_area:   DrawArea,
+        &mut self,
         render_pass: MonarchRenderPass,
     ) -> Result<(), Box<dyn Error>> {
-        match &self.0 {
+        match &mut self.0 {
             DeviceVariant::Vulkan(device) => {
                 let render_pass = match render_pass.0 {
                     RenderPassVariant::Vulkan(render_pass) => render_pass,
@@ -91,7 +90,7 @@ impl<'a> MonarchFrame<'a> {
     }
 }
 
-impl MonarchRenderPass {
+impl<'a> MonarchRenderPass<'a> {
     pub fn draw(&self, draw_desc: &DrawDesc) -> Result<(), Box<dyn Error>> {
         match &self.0 {
             RenderPassVariant::Vulkan(render_pass) => render_pass.draw(draw_desc),
@@ -100,23 +99,28 @@ impl MonarchRenderPass {
 }
 
 pub(crate) trait Backend {
-    type Renderer:   BackendRenderer;
-    type Device:     BackendDevice;
-    type Surface:    BackendSurface;
-    type Swapchain:  BackendSwapchain;
-    type Frame:      BackendFrame;
-    type RenderPass: BackendRenderPass;
+    type Renderer:  BackendRenderer;
+    type Device:    BackendDevice;
+    type Surface:   BackendSurface;
+    type Swapchain: BackendSwapchain;
+    type Frame:     BackendFrame;
     type ResourceManager;
 
-    fn into_device<'a>(device: &'a MonarchDevice) -> Result<&'a Self::Device, Box<dyn Error>>;
+    fn into_device<'a>(
+        device: &'a MonarchDevice,
+    ) -> Result<&'a Self::Device, Box<dyn Error>>;
 
-    fn into_surface(surface: &MonarchSurface) -> Result<&Self::Surface, Box<dyn Error>>;
+    fn into_surface(
+        surface: &MonarchSurface,
+    ) -> Result<&Self::Surface, Box<dyn Error>>;
 
-    fn into_swapchain(swapchain: &MonarchSwapchain) -> Result<&Self::Swapchain, Box<dyn Error>>;
+    fn into_swapchain(
+        swapchain: &MonarchSwapchain,
+    ) -> Result<&Self::Swapchain, Box<dyn Error>>;
 
-    fn into_frame<'a>(frame: &MonarchFrame<'a>) -> Result<&'a Self::Frame, Box<dyn Error>>;
-
-    fn into_render_pass(render_pass: &MonarchRenderPass) -> Result<&Self::RenderPass, Box<dyn Error>>;
+    fn into_frame<'a>(
+        frame: &MonarchFrame<'a>,
+    ) -> Result<&'a Self::Frame, Box<dyn Error>>;
 }
 
 pub(crate) enum RendererVariant {

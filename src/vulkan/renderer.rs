@@ -350,7 +350,7 @@ impl BackendRenderer for VulkanRenderer {
         };
 
         Ok(VulkanDevice {
-            device,
+            device: device.clone(),
             physical_device: *physical_device,
             memory_properties,
             allocator,
@@ -508,7 +508,7 @@ impl BackendRenderer for VulkanRenderer {
             }).collect();
 
         Ok(VulkanSwapchain {
-            device: create_desc.device.device,
+            device: create_desc.device.device.clone(),
             swapchain_loader,
             swapchain,
             image_format: create_desc.format.into(),

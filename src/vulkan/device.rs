@@ -57,7 +57,7 @@ impl BackendDevice for VulkanDevice { }
 
 impl VulkanDevice {
     pub fn create_bind_group_layout(
-        &self,
+        &mut self,
         layout_desc: &BindGroupLayoutDesc,
     ) -> Result<Handle<BindGroupLayout>, Box<dyn Error>> {
         let mut bindings = layout_desc.bindings
@@ -73,8 +73,7 @@ impl VulkanDevice {
             .collect::<Vec<_>>();
 
         let mut layout_create_info = vk::DescriptorSetLayoutCreateInfo::builder();
-
-        if let Some(variable_binding) = layout_desc.variable_binding {
+        let mut flags = layout_desc.variable_binding.map(|variable_binding| {
             bindings.push(vk::DescriptorSetLayoutBinding {
                 binding:          layout_desc.bindings.len() as _,
                 descriptor_type:  variable_binding.binding_type.into(),
@@ -95,10 +94,14 @@ impl VulkanDevice {
                 vk::DescriptorBindingFlags::PARTIALLY_BOUND,
             );
 
-            let mut layout_binding_flags = vk::DescriptorSetLayoutBindingFlagsCreateInfo::builder().binding_flags(&flags);
+            (vk::DescriptorSetLayoutBindingFlagsCreateInfo::builder(), flags)
+        });
+
+        if let Some((layout_binding_flags, flags)) = flags.as_mut() {
+            *layout_binding_flags = vk::DescriptorSetLayoutBindingFlagsCreateInfo::builder().binding_flags(flags);
             layout_create_info = layout_create_info
                 .flags(vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL)
-                .push_next(&mut layout_binding_flags);
+                .push_next(layout_binding_flags);
         }
 
         layout_create_info = layout_create_info.bindings(&bindings);
@@ -116,7 +119,7 @@ impl VulkanDevice {
     }
 
     pub fn create_bind_group(
-        &self,
+        &mut self,
         bind_group_desc: &BindGroupDesc,
     ) -> Result<Handle<BindGroup>, Box<dyn Error>> {
         let bind_group_layout = self.objects.bind_group_layouts
@@ -127,12 +130,14 @@ impl VulkanDevice {
             return Err("Bind group layout and bind group descriptor have different number of bindings".into());
         }
 
-        let descriptor_pool_sizes = std::iter::zip(bind_group_desc.bindings, bind_group_layout.layout_bindings)
-            .map(|(binding, layout)| vk::DescriptorPoolSize {
-                ty:               binding.get_type().into(),
-                descriptor_count: layout.descriptor_count,
-            })
-            .collect::<Vec<_>>();
+        let descriptor_pool_sizes = std::iter::zip(
+            bind_group_desc.bindings.iter(),
+            bind_group_layout.layout_bindings.iter(),
+        ).map(|(binding, layout)| vk::DescriptorPoolSize {
+            ty:               binding.get_type().into(),
+            descriptor_count: layout.descriptor_count,
+        })
+        .collect::<Vec<_>>();
 
         let mut descriptor_pool_create_info = vk::DescriptorPoolCreateInfo::builder()
             .pool_sizes(&descriptor_pool_sizes)
@@ -155,9 +160,10 @@ impl VulkanDevice {
         let mut variable_allocate_info = vk::DescriptorSetVariableDescriptorCountAllocateInfo::builder()
             .descriptor_counts(&descriptor_counts);
 
+        let set_layouts = [ bind_group_layout.descriptor_set_layout ];
         let descriptor_set_allocate_info = vk::DescriptorSetAllocateInfo::builder()
             .descriptor_pool(descriptor_pool)
-            .set_layouts(&[ bind_group_layout.descriptor_set_layout ])
+            .set_layouts(&set_layouts)
             .push_next(&mut variable_allocate_info);
 
         let descriptor_set = unsafe {
@@ -173,7 +179,7 @@ impl VulkanDevice {
     }
 
     pub fn create_shader(
-        &self,
+        &mut self,
         shader_desc: &ShaderDesc,
     ) -> Result<Handle<Shader>, Box<dyn Error>> {
         let bind_group_layouts = shader_desc.bind_groups
@@ -192,8 +198,8 @@ impl VulkanDevice {
             .map(|layout| layout.unwrap().descriptor_set_layout)
             .collect::<Vec<_>>();
 
-        let mut vertex_spv       = Cursor::new(shader_desc.vertex_shader.byte_code);
-        let mut fragment_spv     = Cursor::new(shader_desc.fragment_shader.byte_code);
+        let mut vertex_spv       = Cursor::new(&shader_desc.vertex_shader.byte_code);
+        let mut fragment_spv     = Cursor::new(&shader_desc.fragment_shader.byte_code);
         let vertex_code          = read_spv(&mut vertex_spv)?;
         let fragment_code        = read_spv(&mut fragment_spv)?;
         let vertex_shader_info   = vk::ShaderModuleCreateInfo::builder().code(&vertex_code);
@@ -207,8 +213,8 @@ impl VulkanDevice {
             self.device.create_shader_module(&fragment_shader_info, None)?
         };
 
-        let vertex_entry_name   = CString::new(shader_desc.vertex_shader.entry_point)?;
-        let fragment_entry_name = CString::new(shader_desc.fragment_shader.entry_point)?;
+        let vertex_entry_name   = CString::new(shader_desc.vertex_shader.entry_point.clone())?;
+        let fragment_entry_name = CString::new(shader_desc.fragment_shader.entry_point.clone())?;
 
         let shader_stage_create_infos = [
             vk::PipelineShaderStageCreateInfo {
@@ -273,7 +279,7 @@ impl VulkanDevice {
 
         let mut depth_state_info = vk::PipelineDepthStencilStateCreateInfo::builder();
 
-        if let Some(depth_test) = shader_desc.graphics_state.depth_test {
+        if let Some(depth_test) = shader_desc.graphics_state.depth_test.as_ref() {
             rasterization_info = rasterization_info.depth_clamp_enable(depth_test.clamp);
             if let Some(depth_bias) = depth_test.bias {
                 rasterization_info = rasterization_info
@@ -298,11 +304,11 @@ impl VulkanDevice {
             depth_state_info = depth_state_info.depth_test_enable(false).depth_write_enable(false);
         }
 
-        if let Some(stencil_test) = shader_desc.graphics_state.stencil_test {
+        if let Some(stencil_test) = shader_desc.graphics_state.stencil_test.as_ref() {
             depth_state_info = depth_state_info
                 .stencil_test_enable(true)
-                .front(stencil_test.front.into())
-                .back(stencil_test.back.into());
+                .front(stencil_test.front.clone().into())
+                .back(stencil_test.back.clone().into());
         } else {
             let noop_stencil_state = vk::StencilOpState::builder()
                 .fail_op(vk::StencilOp::KEEP)
@@ -317,8 +323,8 @@ impl VulkanDevice {
                 .back(noop_stencil_state);
         }
 
-        let color_blend_state = match shader_desc.graphics_state.blend_state {
-            BlendState::None => { vk::PipelineColorBlendStateCreateInfo::builder() },
+        let (mut color_blend_state, attachments) = match &shader_desc.graphics_state.blend_state {
+            BlendState::None => { (vk::PipelineColorBlendStateCreateInfo::builder(), Vec::new()) },
             BlendState::Blend { attachments, constant_color } => {
                 let blend_attachments = attachments
                     .iter()
@@ -337,7 +343,7 @@ impl VulkanDevice {
                     })
                     .collect::<Vec<_>>();
 
-                let mut color_blend_state = vk::PipelineColorBlendStateCreateInfo::builder().attachments(&blend_attachments);
+                let mut color_blend_state = vk::PipelineColorBlendStateCreateInfo::builder();
                 if let Some(constant_color) = constant_color {
                     color_blend_state = color_blend_state.blend_constants([
                         constant_color.r,
@@ -346,12 +352,19 @@ impl VulkanDevice {
                         constant_color.a,
                     ]);
                 }
-                color_blend_state
+
+                (color_blend_state, blend_attachments)
             },
             BlendState::Logic { operation } => {
-                vk::PipelineColorBlendStateCreateInfo::builder().logic_op_enable(true).logic_op(operation.into())
+                (vk::PipelineColorBlendStateCreateInfo::builder()
+                    .logic_op_enable(true)
+                    .logic_op(operation.clone().into()), Vec::new())
             },
         };
+
+        if attachments.len() > 0 {
+            color_blend_state = color_blend_state.attachments(&attachments);
+        }
 
         // Viewport and Scissor are set dynamically
         let dynamic_state       = [ vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR ];
@@ -401,7 +414,7 @@ impl VulkanDevice {
     }
 
     pub fn begin_render_pass<'a>(
-        &self,
+        &'a mut self,
         desc: BackendRenderPassDesc<'a, VulkanBackend>,
     ) -> Result<VulkanRenderPass, Box<dyn Error>> {
         let bounds = desc.draw_area.bounds
@@ -467,11 +480,11 @@ impl VulkanDevice {
             .layer_count(1)
             .render_area(bounds);
 
-        if let Some(depth_stencil_attachment) = desc.depth_stencil_attachment {
+        let attachment_info = if let Some(depth_stencil_attachment) = desc.depth_stencil_attachment {
             let image = self.objects.images.get(depth_stencil_attachment.key)
                 .ok_or("Unable to find image")?;
 
-            let attachment_info = vk::RenderingAttachmentInfo {
+            Some(vk::RenderingAttachmentInfo {
                 image_view:   image.image_view,
                 image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
                 load_op:      vk::AttachmentLoadOp::CLEAR,
@@ -480,12 +493,16 @@ impl VulkanDevice {
                     depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 },
                 },
                 ..Default::default()
-            };
-
-            rendering_info = rendering_info
-                .depth_attachment(&attachment_info)
-                .stencil_attachment(&attachment_info);
+            })
+        } else {
+            None
         };
+
+        if let Some(attachment_info) = attachment_info.as_ref() {
+            rendering_info = rendering_info
+                .depth_attachment(attachment_info)
+                .stencil_attachment(attachment_info);
+        }
 
         let frame_image = self.objects.images.get(desc.frame.image_handle.key).ok_or("Unable to find image")?;
         let image_memory_barrier = vk::ImageMemoryBarrier::builder()
@@ -524,7 +541,7 @@ impl VulkanDevice {
     }
 
     pub fn end_render_pass(
-        &self,
+        &mut self,
         render_pass: VulkanRenderPass,
     ) -> Result<(), Box<dyn Error>> {
         let frame_image = self.objects.images.get(render_pass.frame.image_handle.key).ok_or("Unable to find image")?;

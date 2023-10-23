@@ -173,11 +173,13 @@ pub enum ImageFormat {
     D32FloatS8Uint,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Filter {
     Nearest,
     Linear,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CompareOp {
     Never,
     Less,
@@ -189,6 +191,7 @@ pub enum CompareOp {
     Always,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WrapMode {
     Repeat,
     MirroredRepeat,
@@ -366,11 +369,13 @@ pub struct TextureUploadDesc {
 }
 
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum VertexInputRate {
     Vertex,
     Instance,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PrimitiveTopology {
     PointList,
     LineList,
@@ -380,17 +385,20 @@ pub enum PrimitiveTopology {
     TriangleFan,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FrontFace {
     Clockwise,
     CounterClockwise,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PolygonMode {
     Fill,
     Line,
     Point,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum StencilOp {
     Keep,
     Zero,
@@ -402,6 +410,7 @@ pub enum StencilOp {
     DecrementAndWrap,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BlendFactor {
     Zero,
     One,
@@ -424,6 +433,7 @@ pub enum BlendFactor {
     OneMinusSrc1Alpha,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BlendOp {
     Add,
     Subtract,
@@ -432,6 +442,7 @@ pub enum BlendOp {
     Max,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LogicOp {
     Clear,
     And,
@@ -531,28 +542,33 @@ pub struct BindGroupDesc {
  * Shader Stuff
  */
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BufferAttributes {
     pub offset: u32,
     pub format: ImageFormat,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BufferBinding {
     pub stride:     u32,
     pub attributes: Vec<BufferAttributes>,
     pub input_rate: VertexInputRate,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DepthBias {
     pub constant_factor: f32,
     pub clamp:           f32,
     pub slope_factor:    f32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DepthBounds {
     pub min: f32,
     pub max: f32,
 }
 
+#[derive(Debug, Clone, PartialEq)]
 pub struct DepthTest {
     pub compare: CompareOp,
     pub write:   bool,
@@ -561,6 +577,7 @@ pub struct DepthTest {
     pub clamp:   bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StencilOpDesc {
     pub compare:      CompareOp,
     pub fail:         StencilOp,
@@ -571,11 +588,13 @@ pub struct StencilOpDesc {
     pub reference:    u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StencilTest {
     pub front: StencilOpDesc,
     pub back:  StencilOpDesc,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlendAttachment {
     pub src_color_factor: BlendFactor,
     pub dst_color_factor: BlendFactor,

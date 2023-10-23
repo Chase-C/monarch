@@ -109,9 +109,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             //        ],
             //    },
             //],
-            color_attachment_formats:  vec![ swapchain.image_format() ],
-            depth_attachment_format:   None,
-            stencil_attachment_format: None,
+            color_formats: vec![ swapchain.image_format() ],
+            depth_stencil_format: None,
         },
     })?;
 

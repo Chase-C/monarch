@@ -242,8 +242,8 @@ impl ResourceManager {
 
     pub fn create_texture(
         &self,
-        image_desc: &types::ImageDesc,
-    ) -> types::Handle<types::Image> {
+        image_desc: &types::TextureDesc,
+    ) -> types::Handle<types::Texture> {
         let (image_type, view_type) = if image_desc.dimensions[2] > 1 {
             (vk::ImageType::TYPE_3D, vk::ImageViewType::TYPE_3D)
         } else if image_desc.dimensions[1] > 1 {
