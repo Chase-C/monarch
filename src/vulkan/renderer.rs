@@ -1,3 +1,4 @@
+use ash::extensions::khr::DynamicRendering;
 use ash::vk;
 use ash::extensions::{
     ext::DebugUtils,
@@ -21,7 +22,7 @@ use crate::{
 };
 
 use super::device::QueueContainer;
-use super::swapchain::VulkanFrame;
+use super::swapchain::{VulkanFrame, SwapchainImage, SyncObjects};
 use super::types::VkImage;
 use super::{
     allocate::VulkanAllocator,
@@ -173,11 +174,11 @@ impl BackendRenderer for VulkanRenderer {
         let details = physical_devices
             .iter()
             .map(|device| unsafe {
-                let device_properties = unsafe { self.instance.get_physical_device_properties(*device) };
-                let device_features   = unsafe { self.instance.get_physical_device_features(*device) };
-                let queue_families    = unsafe { self.instance.get_physical_device_queue_family_properties(*device) };
+                let device_properties = self.instance.get_physical_device_properties(*device);
+                let device_features   = self.instance.get_physical_device_features(*device);
+                let queue_families    = self.instance.get_physical_device_queue_family_properties(*device);
                 let supports_surface  = surface.map(|surface| {
-                    queue_families.iter().enumerate().any(|(idx, queue)| {
+                    queue_families.iter().enumerate().any(|(idx, _queue)| {
                         surface.surface_loader.get_physical_device_surface_support(
                             *device,
                             idx as u32,
@@ -249,18 +250,18 @@ impl BackendRenderer for VulkanRenderer {
                     let transfer = info.queue_flags.contains(vk::QueueFlags::TRANSFER);
                     let count    = info.queue_count;
 
-                    let specificity = graphics as u32 + compute as u32 + transfer as u32;
+                    let generality = graphics as u32 + compute as u32 + transfer as u32;
 
                     if graphics && graphics_info.is_none() {
-                        graphics_info = Some((index, count, specificity));
+                        graphics_info = Some((index, count, generality));
                     }
 
-                    if compute && compute_info.map_or(true, |(_, _, s)| s > specificity) {
-                        compute_info = Some((index, count, specificity));
+                    if compute && compute_info.map_or(true, |(_, _, g)| g > generality) {
+                        compute_info = Some((index, count, generality));
                     }
 
-                    if transfer && transfer_info.map_or(true, |(_, _, s)| s > specificity) {
-                        transfer_info = Some((index, count, specificity));
+                    if transfer && transfer_info.map_or(true, |(_, _, g)| g > generality) {
+                        transfer_info = Some((index, count, generality));
                     }
                 });
         }
@@ -282,19 +283,23 @@ impl BackendRenderer for VulkanRenderer {
         let transfer_queue_index = queue_families[transfer_queue_family];
         queue_families[transfer_queue_family] += 1;
 
-        let queues: Vec<_> = queue_families.iter()
+        let queue_priorities: Vec<_> = queue_families.iter()
             .enumerate()
             .filter(|(_, uses)| { **uses > 0 })
-            .map(|(idx, uses)| {
-                let priorities: Vec<f32> = std::iter::repeat(1.0f32).take(*uses as _).collect();
+            .map(|(idx, uses)| { (idx, std::iter::repeat(1.0f32).take(*uses as _).collect::<Vec<_>>()) })
+            .collect();
+
+        let queues = queue_priorities.iter()
+            .map(|(idx, priorities)| {
                 vk::DeviceQueueCreateInfo::builder()
-                    .queue_family_index(idx as _)
-                    .queue_priorities(&priorities)
+                    .queue_family_index(*idx as _)
+                    .queue_priorities(priorities)
                     .build()
-            }).collect();
+            }).collect::<Vec<_>>();
 
         let device_extension_names_raw = [
             Swapchain::name().as_ptr(),
+            DynamicRendering::name().as_ptr(),
             // #[cfg(any(target_os = "macos", target_os = "ios"))]
             // KhrPortabilitySubsetFn::name().as_ptr(),
         ];
@@ -303,10 +308,15 @@ impl BackendRenderer for VulkanRenderer {
             .shader_clip_distance(true)
             .build();
 
+        let mut dynamic_rendering_feature = vk::PhysicalDeviceDynamicRenderingFeaturesKHR::builder()
+            .dynamic_rendering(true)
+            .build();
+
         let device_create_info = vk::DeviceCreateInfo::builder()
             .queue_create_infos(&queues)
             .enabled_extension_names(&device_extension_names_raw)
             .enabled_features(&features)
+            .push_next(&mut dynamic_rendering_feature)
             .build();
 
         let device = unsafe {
@@ -359,7 +369,7 @@ impl BackendRenderer for VulkanRenderer {
                 compute_container:  create_queue_container(compute_queue_family,  compute_queue_index),
                 transfer_container: create_queue_container(transfer_queue_family, transfer_queue_index),
             },
-            objects: Default::default(),
+            resources: Default::default(),
         })
     }
 
@@ -458,10 +468,12 @@ impl BackendRenderer for VulkanRenderer {
             swapchain_loader.create_swapchain(&swapchain_create_info, None).unwrap()
         };
 
+        let mut resources = create_desc.device.resources.write().unwrap();
         let present_images = unsafe { swapchain_loader.get_swapchain_images(swapchain).unwrap() };
-        let frames: Vec<VulkanFrame> = present_images
+        let swapchain_images: Vec<_> = present_images
             .iter()
-            .map(|&image| {
+            .enumerate()
+            .map(|(index, image)| {
                 let create_view_info = vk::ImageViewCreateInfo::builder()
                     .view_type(vk::ImageViewType::TYPE_2D)
                     .format(create_desc.format.into())
@@ -471,51 +483,58 @@ impl BackendRenderer for VulkanRenderer {
                         b: vk::ComponentSwizzle::B,
                         a: vk::ComponentSwizzle::A,
                     })
-                .subresource_range(vk::ImageSubresourceRange {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    base_mip_level: 0,
-                    level_count: 1,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                })
-                .image(image)
-                .build();
+                    .subresource_range(vk::ImageSubresourceRange {
+                        aspect_mask: vk::ImageAspectFlags::COLOR,
+                        base_mip_level: 0,
+                        level_count: 1,
+                        base_array_layer: 0,
+                        layer_count: 1,
+                    })
+                    .image(*image)
+                    .build();
 
                 let image_view = unsafe {
                     create_desc.device.device.create_image_view(&create_view_info, None).unwrap()
                 };
 
                 let vulkan_image = VkImage {
-                    image,
+                    image: image.clone(),
                     image_view,
                     format:     create_desc.format.into(),
                     sampler:    None,
                     allocation: None,
                 };
 
-                let image_key = create_desc.device.objects.images.insert(vulkan_image);
+                let image_key    = resources.images.insert(vulkan_image);
                 let image_handle = types::Handle::new(image_key);
 
-                VulkanFrame {
-                    image,
+                SwapchainImage {
+                    image: image.clone(),
                     image_handle,
                     image_view,
-                    image_extent:    create_desc.extent.into(),
-                    image_aquired:   unsafe { create_desc.device.device.create_semaphore(&Default::default(), None).unwrap() },
-                    render_finished: unsafe { create_desc.device.device.create_semaphore(&Default::default(), None).unwrap() },
-                    in_flight_fence: unsafe { create_desc.device.device.create_fence(&Default::default(), None).unwrap() },
+                    image_extent: create_desc.extent.into(),
                 }
             }).collect();
 
+        let sync_objects: Vec<_> = swapchain_images.iter().map(|_| unsafe {
+            SyncObjects {
+                image_acquired:  create_desc.device.device.create_semaphore(&Default::default(), None).unwrap(),
+                render_finished: create_desc.device.device.create_semaphore(&Default::default(), None).unwrap(),
+                in_flight_fence: create_desc.device.device.create_fence(&Default::default(), None).unwrap(),
+            }
+        }).collect();
+
         Ok(VulkanSwapchain {
-            device: create_desc.device.device.clone(),
+            device:        create_desc.device.device.clone(),
+            present_queue: create_desc.device.queue_layout.graphics_container.queue,
             swapchain_loader,
             swapchain,
             image_format: create_desc.format.into(),
             image_usage:  create_desc.usage.into(),
             image_extent: create_desc.extent.into(),
-            frames,
-            current_frame: 0,
+            images:       swapchain_images,
+            sync_objects,
+            sync_index: 0,
         })
     }
 }

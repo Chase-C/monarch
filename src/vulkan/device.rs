@@ -5,9 +5,11 @@ use slotmap::{ SlotMap, DefaultKey };
 use std::error::Error;
 use std::ffi::CString;
 use std::io::Cursor;
+use std::sync::RwLock;
 
-use crate::backend::BackendRenderPassDesc;
+//use crate::backend::BackendRenderPassDesc;
 use crate::device::BackendDevice;
+use crate::render_pass::RenderPassDesc;
 use crate::types::{
     Handle,
     BlendState, Shader, ShaderDesc, BindGroupLayout, BindGroupLayoutDesc, BindGroup, BindGroupDesc,
@@ -15,49 +17,50 @@ use crate::types::{
 
 use super::super::allocate::allocator::Allocator;
 use super::allocate::VulkanAllocator;
-use super::backend::VulkanBackend;
+//use super::backend::VulkanBackend;
 use super::render_pass::VulkanRenderPass;
+use super::swapchain::VulkanFrame;
 use super::types::{
     VkBuffer, VkImage, VkShader, VkBindGroupLayout, VkBindGroup,
 };
 
-pub struct QueueContainer {
-    pub queue:           vk::Queue,
-    pub family_index:    u32,
-    pub queue_index:     u32,
-    pub command_pool:    vk::CommandPool,
-    pub command_buffers: Vec<vk::CommandBuffer>,
+pub(crate) struct QueueContainer {
+    pub(crate) queue:           vk::Queue,
+    pub(crate) family_index:    u32,
+    pub(crate) queue_index:     u32,
+    pub(crate) command_pool:    vk::CommandPool,
+    pub(crate) command_buffers: Vec<vk::CommandBuffer>,
 }
 
-pub struct QueueLayout {
-    pub graphics_container: QueueContainer,
-    pub compute_container:  QueueContainer,
-    pub transfer_container: QueueContainer,
+pub(crate) struct QueueLayout {
+    pub(crate) graphics_container: QueueContainer,
+    pub(crate) compute_container:  QueueContainer,
+    pub(crate) transfer_container: QueueContainer,
 }
 
-pub struct VulkanDevice {
-    pub device:            Device,
-    pub physical_device:   vk::PhysicalDevice,
-    pub memory_properties: vk::PhysicalDeviceMemoryProperties,
-    pub allocator:         Allocator<VulkanAllocator>,
-    pub queue_layout:      QueueLayout,
-    pub objects:           DeviceResources,
+pub(crate) struct VulkanDevice {
+    pub(crate) device:            Device,
+    pub(crate) physical_device:   vk::PhysicalDevice,
+    pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
+    pub(crate) allocator:         Allocator<VulkanAllocator>,
+    pub(crate) queue_layout:      QueueLayout,
+    pub(crate) resources:         RwLock<DeviceResources>,
 }
 
 #[derive(Default)]
-pub struct DeviceResources {
-    pub shaders:            SlotMap<DefaultKey, VkShader>,
-    pub buffers:            SlotMap<DefaultKey, VkBuffer>,
-    pub images:             SlotMap<DefaultKey, VkImage>,
-    pub bind_group_layouts: SlotMap<DefaultKey, VkBindGroupLayout>,
-    pub bind_groups:        SlotMap<DefaultKey, VkBindGroup>,
+pub(crate) struct DeviceResources {
+    pub(crate) shaders:            SlotMap<DefaultKey, VkShader>,
+    pub(crate) buffers:            SlotMap<DefaultKey, VkBuffer>,
+    pub(crate) images:             SlotMap<DefaultKey, VkImage>,
+    pub(crate) bind_group_layouts: SlotMap<DefaultKey, VkBindGroupLayout>,
+    pub(crate) bind_groups:        SlotMap<DefaultKey, VkBindGroup>,
 }
 
 impl BackendDevice for VulkanDevice { }
 
 impl VulkanDevice {
     pub fn create_bind_group_layout(
-        &mut self,
+        &self,
         layout_desc: &BindGroupLayoutDesc,
     ) -> Result<Handle<BindGroupLayout>, Box<dyn Error>> {
         let mut bindings = layout_desc.bindings
@@ -109,7 +112,8 @@ impl VulkanDevice {
             self.device.create_descriptor_set_layout(&layout_create_info, None)?
         };
 
-        let key = self.objects.bind_group_layouts.insert(VkBindGroupLayout {
+        let mut resources = self.resources.write().unwrap();
+        let key = resources.bind_group_layouts.insert(VkBindGroupLayout {
             descriptor_set_layout,
             layout_bindings:   bindings,
             update_after_bind: layout_desc.variable_binding.is_some(),
@@ -119,10 +123,11 @@ impl VulkanDevice {
     }
 
     pub fn create_bind_group(
-        &mut self,
+        &self,
         bind_group_desc: &BindGroupDesc,
     ) -> Result<Handle<BindGroup>, Box<dyn Error>> {
-        let bind_group_layout = self.objects.bind_group_layouts
+        let resources = self.resources.read().unwrap();
+        let bind_group_layout = resources.bind_group_layouts
             .get(bind_group_desc.layout.key)
             .ok_or("Unable to find bind group layout")?;
 
@@ -170,7 +175,8 @@ impl VulkanDevice {
             self.device.allocate_descriptor_sets(&descriptor_set_allocate_info)?[0]
         };
 
-        let key = self.objects.bind_groups.insert(VkBindGroup {
+        let mut resources = self.resources.write().unwrap();
+        let key = resources.bind_groups.insert(VkBindGroup {
             descriptor_pool,
             descriptor_set,
         });
@@ -179,13 +185,14 @@ impl VulkanDevice {
     }
 
     pub fn create_shader(
-        &mut self,
+        &self,
         shader_desc: &ShaderDesc,
     ) -> Result<Handle<Shader>, Box<dyn Error>> {
+        let resources = self.resources.read().unwrap();
         let bind_group_layouts = shader_desc.bind_groups
             .iter()
             .map(|layout| {
-                self.objects.bind_group_layouts.get(layout.key)
+                resources.bind_group_layouts.get(layout.key)
             })
             .collect::<Vec<_>>();
 
@@ -406,7 +413,9 @@ impl VulkanDevice {
         };
 
         let graphic_pipeline = graphics_pipelines[0];
-        let key = self.objects.shaders.insert(VkShader {
+        drop(resources);
+        let mut resources = self.resources.write().unwrap();
+        let key = resources.shaders.insert(VkShader {
             pipeline: graphic_pipeline,
         });
 
@@ -414,14 +423,15 @@ impl VulkanDevice {
     }
 
     pub fn begin_render_pass<'a>(
-        &'a mut self,
-        desc: BackendRenderPassDesc<'a, VulkanBackend>,
-    ) -> Result<VulkanRenderPass, Box<dyn Error>> {
+        &mut self,
+        desc: RenderPassDesc<'a>,
+    ) -> Result<VulkanRenderPass<'a>, Box<dyn Error>> {
+        let frame: VulkanFrame<'_> = desc.frame.try_into()?;
         let bounds = desc.draw_area.bounds
             .map(|bounds| bounds.into())
             .unwrap_or_else(|| vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
-                extent: desc.frame.image_extent,
+                extent: frame.swapchain_image.image_extent,
             });
 
         let viewport = desc.draw_area.viewport
@@ -429,8 +439,8 @@ impl VulkanDevice {
             .unwrap_or_else(|| vk::Viewport {
                 x:         0.0,
                 y:         0.0,
-                width:     desc.frame.image_extent.width  as f32,
-                height:    desc.frame.image_extent.height as f32,
+                width:     frame.swapchain_image.image_extent.width  as f32,
+                height:    frame.swapchain_image.image_extent.height as f32,
                 min_depth: 0.0,
                 max_depth: 1.0,
             });
@@ -439,7 +449,7 @@ impl VulkanDevice {
             .map(|scissor| scissor.into())
             .unwrap_or_else(|| vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
-                extent: desc.frame.image_extent,
+                extent: frame.swapchain_image.image_extent,
             });
 
         let command_buffer = self.queue_layout.graphics_container.command_buffers
@@ -457,9 +467,10 @@ impl VulkanDevice {
                 }
             });
 
+        let resources = self.resources.read().unwrap();
         let color_attachments = desc.color_attachments.iter()
             .map(|attachment| {
-                let image = self.objects.images.get(attachment.key)
+                let image = resources.images.get(attachment.key)
                     .ok_or("Unable to find image")?;
 
                 Ok(vk::RenderingAttachmentInfo {
@@ -481,7 +492,7 @@ impl VulkanDevice {
             .render_area(bounds);
 
         let attachment_info = if let Some(depth_stencil_attachment) = desc.depth_stencil_attachment {
-            let image = self.objects.images.get(depth_stencil_attachment.key)
+            let image = resources.images.get(depth_stencil_attachment.key)
                 .ok_or("Unable to find image")?;
 
             Some(vk::RenderingAttachmentInfo {
@@ -504,7 +515,7 @@ impl VulkanDevice {
                 .stencil_attachment(attachment_info);
         }
 
-        let frame_image = self.objects.images.get(desc.frame.image_handle.key).ok_or("Unable to find image")?;
+        let frame_image = resources.images.get(frame.swapchain_image.image_handle.key).ok_or("Unable to find image")?;
         let image_memory_barrier = vk::ImageMemoryBarrier::builder()
             .old_layout(vk::ImageLayout::UNDEFINED)
             .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
@@ -536,7 +547,7 @@ impl VulkanDevice {
 
         Ok(VulkanRenderPass {
             command_buffer,
-            frame: desc.frame,
+            frame,
         })
     }
 
@@ -544,7 +555,8 @@ impl VulkanDevice {
         &mut self,
         render_pass: VulkanRenderPass,
     ) -> Result<(), Box<dyn Error>> {
-        let frame_image = self.objects.images.get(render_pass.frame.image_handle.key).ok_or("Unable to find image")?;
+        let resources = self.resources.read().unwrap();
+        let frame_image = resources.images.get(render_pass.frame.swapchain_image.image_handle.key).ok_or("Unable to find image")?;
         let image_memory_barrier = vk::ImageMemoryBarrier::builder()
             .old_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
             .new_layout(vk::ImageLayout::PRESENT_SRC_KHR)
@@ -558,7 +570,11 @@ impl VulkanDevice {
             })
             .build();
 
-        let command_buffer = render_pass.command_buffer;
+        let command_buffer    = render_pass.command_buffer;
+        let wait_semaphores   = [ render_pass.frame.sync_objects.image_acquired ];
+        let wait_mask         = [ vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT ];
+        let signal_semaphores = [ render_pass.frame.sync_objects.render_finished ];
+
         unsafe {
             self.device.cmd_end_rendering(command_buffer);
             self.device.cmd_pipeline_barrier(
@@ -572,6 +588,23 @@ impl VulkanDevice {
             );
             self.device.end_command_buffer(command_buffer)?;
             self.queue_layout.graphics_container.command_buffers.push(command_buffer);
+
+            let command_buffers = [ render_pass.command_buffer ];
+            let submit_info = vk::SubmitInfo::builder()
+                .wait_semaphores(&wait_semaphores)
+                .wait_dst_stage_mask(&wait_mask)
+                .command_buffers(&command_buffers)
+                .signal_semaphores(&signal_semaphores)
+                .build();
+
+            self.device
+                .queue_submit(
+                    self.queue_layout.graphics_container.queue,
+                    &[ submit_info ],
+                    render_pass.frame.sync_objects.in_flight_fence,
+                )
+                .expect("queue submit failed.");
+
         }
         Ok(())
     }

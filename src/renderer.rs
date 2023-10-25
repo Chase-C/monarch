@@ -19,7 +19,7 @@ pub struct RendererCreateDesc<'a> {
     pub enable_validation:   bool,
 }
 
-pub trait BackendRenderer {
+pub(crate) trait BackendRenderer {
     type Backend:   Backend;
     type Device:    BackendDevice;
     type Surface:   BackendSurface;

@@ -16,9 +16,10 @@ use monarch::{
     monarch::Monarch,
     renderer::RendererCreateDesc,
     swapchain::SwapchainCreateDesc,
-    types::{ MonarchBackend, ImageFormat, ImageUsage, PresentMode, Extent2D, ShaderDesc, ShaderEntry, GraphicsStateDesc, BlendState, PrimitiveTopology, FrontFace, PolygonMode, BufferBinding, VertexInputRate, BufferAttributes }, render_pass::{DrawDesc, DrawArea},
+    types::{ MonarchBackend, ImageFormat, ImageUsage, PresentMode, Extent2D, ShaderDesc, ShaderEntry, GraphicsStateDesc, BlendState, PrimitiveTopology, FrontFace, PolygonMode, BufferBinding, VertexInputRate, BufferAttributes }, render_pass::{DrawDesc, DrawArea, RenderPassDesc},
 };
 
+use raw_window_handle::HasRawDisplayHandle;
 use winit::{
     // event::{ElementState, Event, KeyboardInput, VirtualKeyCode, WindowEvent},
     event_loop::EventLoop,
@@ -61,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         RendererCreateDesc {
             application_name:    title,
             application_version: 1,
-            raw_display_handle:  &window,
+            raw_display_handle:  Some(window.raw_display_handle()),
             enable_validation:   true,
         },
     )?;
@@ -70,24 +71,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let device_details = monarch.enumerate_devices(Some(&surface))?;
     let device_id      = device_details.iter()
         .find(|device_details| device_details.device_type == DeviceType::Discrete)
-        .map(|device_details| device_details.device_id);
+        .map(|device_details| {
+            println!("Selected device details: {:?}", device_details);
+            device_details.device_id
+        });
 
-    let device    = monarch.create_device(device_id.unwrap())?;
-    let swapchain = monarch.create_swapchain(SwapchainCreateDesc {
+    let mut device    = monarch.create_device(device_id.unwrap())?;
+    let mut swapchain = monarch.create_swapchain(SwapchainCreateDesc {
         device:        &device,
         surface:       &surface,
         format:        ImageFormat::R8G8B8A8Srgb,
         usage:         ImageUsage::Color,
         present_mode:  PresentMode::Immediate,
-        image_count:   1,
+        image_count:   4,
         extent:        Extent2D { width: 1920, height: 1080 },
         old_swapchain: None,
     })?;
 
     let shader = device.create_shader(&ShaderDesc {
         debug_name:      Some("triangle".to_string()),
-        vertex_shader:   ShaderEntry { byte_code: include_bytes!("triangle.vert.spv"), entry_point: "main".to_string() },
-        fragment_shader: ShaderEntry { byte_code: include_bytes!("triangle.frag.spv"), entry_point: "main".to_string() },
+        vertex_shader:   ShaderEntry { byte_code: include_bytes!("assets/shaders/bin/triangle.vert.spv").to_vec(), entry_point: "main".to_string() },
+        fragment_shader: ShaderEntry { byte_code: include_bytes!("assets/shaders/bin/triangle.frag.spv").to_vec(), entry_point: "main".to_string() },
         bind_groups:     Vec::new(),
         graphics_state:  GraphicsStateDesc {
             depth_test:         None,
@@ -115,17 +119,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
 
     let frame = swapchain.next_frame()?;
-    let render_pass = device.begin_render_pass(frame)?;
+    let frame_image = frame.image_handle();
+    let render_pass = device.begin_render_pass(RenderPassDesc {
+        frame: frame.clone(),
+        draw_area: DrawArea {
+            draw_count: 1,
+            bounds:     None,
+            viewport:   None,
+            scissor:    None,
+        },
+        color_attachments:        vec![ frame_image ],
+        depth_stencil_attachment: None,
+    })?;
+
     render_pass.draw(&DrawDesc {
-        shader: &shader,
+        shader,
         triangles: 1,
-    });
+    })?;
 
-    let draw_area = DrawArea {
-        draw_count: 1,
-    };
-
-    device.end_render_pass(draw_area, render_pass)?;
+    device.end_render_pass(render_pass)?;
+    swapchain.present_frame(frame)?;
 
     Ok(())
 }

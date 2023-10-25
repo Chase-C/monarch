@@ -7,7 +7,7 @@ use super::swapchain::VulkanFrame;
 
 pub(crate) struct VulkanRenderPass<'a> {
     pub(crate) command_buffer: vk::CommandBuffer,
-    pub(crate) frame:          &'a VulkanFrame,
+    pub(crate) frame:          VulkanFrame<'a>,
 }
 
 impl<'a> VulkanRenderPass<'a> {

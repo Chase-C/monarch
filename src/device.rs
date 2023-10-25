@@ -1,6 +1,7 @@
 pub type DeviceId = u32;
 pub type VendorId = u32;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceType {
     Unknown,
     Discrete,
@@ -9,6 +10,7 @@ pub enum DeviceType {
     CPU,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceDetails {
     pub device_name: String,
     pub device_type: DeviceType,

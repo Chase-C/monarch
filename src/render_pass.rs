@@ -4,8 +4,8 @@ use crate::{
 };
 
 pub struct DrawDesc {
-    shader:    Handle<Shader>,
-    triangles: u32,
+    pub shader:    Handle<Shader>,
+    pub triangles: u32,
 }
 
 pub struct Viewport {
@@ -22,7 +22,7 @@ pub struct DrawArea {
 }
 
 pub struct RenderPassDesc<'a> {
-    pub frame:                    &'a MonarchFrame<'a>,
+    pub frame:                    MonarchFrame<'a>,
     pub draw_area:                DrawArea,
     pub color_attachments:        Vec<Handle<Texture>>,
     pub depth_stencil_attachment: Option<Handle<Texture>>,

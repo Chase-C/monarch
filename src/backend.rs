@@ -18,6 +18,8 @@ use super::vulkan::{
 pub struct MonarchDevice(pub(crate) DeviceVariant);
 pub struct MonarchSurface(pub(crate) SurfaceVariant);
 pub struct MonarchSwapchain(pub(crate) SwapchainVariant);
+
+#[derive(Clone, Copy)]
 pub struct MonarchFrame<'a>(pub(crate) FrameVariant<'a>);
 pub struct MonarchRenderPass<'a>(pub(crate) RenderPassVariant<'a>);
 
@@ -32,9 +34,9 @@ impl MonarchDevice {
     }
 
     pub fn begin_render_pass<'a>(
-        &'a mut self,
+        &mut self,
         desc: RenderPassDesc<'a>,
-    ) -> Result<MonarchRenderPass, Box<dyn Error>> {
+    ) -> Result<MonarchRenderPass<'a>, Box<dyn Error>> {
         match &mut self.0 {
             DeviceVariant::Vulkan(device) => {
                 let desc = desc.try_into()?;
@@ -69,6 +71,18 @@ impl MonarchSwapchain {
         }
     }
 
+    pub fn present_frame<'a>(
+        &mut self,
+        frame: MonarchFrame<'a>,
+    ) -> Result<(), Box<dyn Error>> {
+        match &mut self.0 {
+            SwapchainVariant::Vulkan(swapchain) => {
+                let frame: VulkanFrame<'_> = frame.try_into()?;
+                swapchain.present_frame(frame)
+            }
+        }
+    }
+
     pub fn image_format(&self) -> ImageFormat {
         match &self.0 {
             SwapchainVariant::Vulkan(swapchain) => swapchain.image_format.into(),
@@ -85,7 +99,7 @@ impl MonarchSwapchain {
 impl<'a> MonarchFrame<'a> {
     pub fn image_handle(&self) -> Handle<Texture> {
         match &self.0 {
-            FrameVariant::Vulkan(frame) => frame.image_handle.into(),
+            FrameVariant::Vulkan(frame) => frame.swapchain_image.image_handle.into(),
         }
     }
 }
@@ -103,7 +117,7 @@ pub(crate) trait Backend {
     type Device:    BackendDevice;
     type Surface:   BackendSurface;
     type Swapchain: BackendSwapchain;
-    type Frame:     BackendFrame;
+    //type Frame:     BackendFrame;
     type ResourceManager;
 
     fn into_device<'a>(
@@ -118,9 +132,9 @@ pub(crate) trait Backend {
         swapchain: &MonarchSwapchain,
     ) -> Result<&Self::Swapchain, Box<dyn Error>>;
 
-    fn into_frame<'a>(
-        frame: &MonarchFrame<'a>,
-    ) -> Result<&'a Self::Frame, Box<dyn Error>>;
+    //fn into_frame<'a>(
+    //    frame: &MonarchFrame<'a>,
+    //) -> Result<&'a Self::Frame, Box<dyn Error>>;
 }
 
 pub(crate) enum RendererVariant {
@@ -139,8 +153,9 @@ pub(crate) enum SwapchainVariant {
     Vulkan(VulkanSwapchain),
 }
 
+#[derive(Clone, Copy)]
 pub(crate) enum FrameVariant<'a> {
-    Vulkan(&'a VulkanFrame),
+    Vulkan(VulkanFrame<'a>),
 }
 
 pub(crate) enum RenderPassVariant<'a> {
@@ -192,14 +207,15 @@ impl<'a, B: Backend> TryFrom<SwapchainCreateDesc<'a>> for BackendSwapchainCreate
     }
 }
 
-pub(crate) struct BackendRenderPassDesc<'a, B: Backend> {
-    pub(crate) frame:                    &'a B::Frame,
+/*
+pub(crate) struct BackendRenderPassDesc<Frame: BackendFrame> {
+    pub(crate) frame:                    Frame,
     pub(crate) draw_area:                DrawArea,
     pub(crate) color_attachments:        Vec<Handle<Texture>>,
     pub(crate) depth_stencil_attachment: Option<Handle<Texture>>,
 }
 
-impl<'a, B: Backend> TryFrom<RenderPassDesc<'a>> for BackendRenderPassDesc<'a, B> {
+impl<'a, F: BackendFrame> TryFrom<RenderPassDesc<'a>> for BackendRenderPassDesc<F> {
     type Error = Box<dyn Error>;
 
     fn try_from(desc: RenderPassDesc<'a>) -> Result<Self, Self::Error> {
@@ -211,10 +227,11 @@ impl<'a, B: Backend> TryFrom<RenderPassDesc<'a>> for BackendRenderPassDesc<'a, B
         } = desc;
 
         Ok(Self {
-            frame: B::into_frame(frame)?,
+            frame: frame.try_into()?,
             draw_area,
             color_attachments,
             depth_stencil_attachment,
         })
     }
 }
+*/

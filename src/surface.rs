@@ -6,14 +6,14 @@ use crate::types::{
 };
 
 pub struct SurfaceDetails {
-    supported_formats: Vec<ImageFormat>,
-    supported_usages:  Vec<ImageUsage>,
-    present_modes:     Vec<PresentMode>,
-    min_image_count:   u32,
-    max_image_count:   u32,
-    min_extent:        Extent2D<u32>,
-    max_extent:        Extent2D<u32>,
-    current_extent:    Extent2D<u32>,
+    pub supported_formats: Vec<ImageFormat>,
+    pub supported_usages:  Vec<ImageUsage>,
+    pub present_modes:     Vec<PresentMode>,
+    pub min_image_count:   u32,
+    pub max_image_count:   u32,
+    pub min_extent:        Extent2D<u32>,
+    pub max_extent:        Extent2D<u32>,
+    pub current_extent:    Extent2D<u32>,
 }
 
 pub trait BackendSurface {
