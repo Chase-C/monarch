@@ -351,8 +351,13 @@ impl VulkanDevice {
         }
 
         let (mut color_blend_state, attachments) = match &shader_desc.graphics_state.blend_state {
-            BlendState::None => { (vk::PipelineColorBlendStateCreateInfo::builder(), Vec::new()) },
-            BlendState::Blend { attachments, constant_color } => {
+            None => {
+                let blend_attachments = shader_desc.graphics_state.color_formats.iter()
+                    .map(|_| vk::PipelineColorBlendAttachmentState { blend_enable: 0, ..Default::default() })
+                    .collect::<Vec<_>>();
+                (vk::PipelineColorBlendStateCreateInfo::builder(), blend_attachments)
+            },
+            Some(BlendState { attachments, constant_color }) => {
                 let blend_attachments = attachments
                     .iter()
                     .map(|attachment| match attachment {
@@ -381,11 +386,6 @@ impl VulkanDevice {
                 }
 
                 (color_blend_state, blend_attachments)
-            },
-            BlendState::Logic { operation } => {
-                (vk::PipelineColorBlendStateCreateInfo::builder()
-                    .logic_op_enable(true)
-                    .logic_op(operation.clone().into()), Vec::new())
             },
         };
 
@@ -443,10 +443,10 @@ impl VulkanDevice {
         Ok(Handle::new(key))
     }
 
-    pub(crate) fn begin_frame<'a, 'b>(
+    pub(crate) fn begin_frame<'a>(
         &'a mut self,
-        desc: BeginFrameDesc<'b>,
-    ) -> Result<VulkanFrame<'a, 'b>, Box<dyn Error>> {
+        desc: BeginFrameDesc<'a>,
+    ) -> Result<VulkanFrame<'a>, Box<dyn Error>> {
         let device    = &self.device;
         let resources = &self.resources;
 
@@ -486,8 +486,9 @@ impl VulkanDevice {
             let image_memory_barrier = vk::ImageMemoryBarrier2::builder()
                 .old_layout(vk::ImageLayout::UNDEFINED)
                 .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+                .src_access_mask(vk::AccessFlags2::NONE)
+                .src_stage_mask(vk::PipelineStageFlags2KHR::NONE)
                 .dst_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
-                .src_stage_mask(vk::PipelineStageFlags2KHR::TOP_OF_PIPE)
                 .dst_stage_mask(vk::PipelineStageFlags2KHR::COLOR_ATTACHMENT_OUTPUT)
                 .image(swapchain_image.image)
                 .subresource_range(vk::ImageSubresourceRange {
@@ -503,10 +504,7 @@ impl VulkanDevice {
                 .image_memory_barriers(&barriers);
 
             unsafe {
-                self.device.cmd_pipeline_barrier2(
-                    command_buffer,
-                    &dependency_info,
-                );
+                self.device.cmd_pipeline_barrier2(command_buffer, &dependency_info);
             }
 
             Ok(swapchain_image)

@@ -31,11 +31,11 @@ use winit::{
 
 // use monarch::vulkan::swapchain::MonarchSwapchain;
 
-#[derive(Clone, Debug, Copy)]
-struct Vertex {
-    pos: [f32; 4],
-    color: [f32; 4],
-}
+// #[derive(Clone, Debug, Copy)]
+// struct Vertex {
+//     pos: [f32; 4],
+//     color: [f32; 4],
+// }
 
 // Simple offset_of macro akin to C++ offsetof
 #[macro_export]
@@ -89,7 +89,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         surface:       &surface,
         format:        ImageFormat::R8G8B8A8Srgb,
         usage:         ImageUsage::Color,
-        present_mode:  PresentMode::Immediate,
+        present_mode:  PresentMode::Fifo,
         image_count:   4,
         extent:        Extent2D { width: 1920, height: 1080 },
         old_swapchain: None,
@@ -103,7 +103,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         graphics_state:  GraphicsStateDesc {
             depth_test:         None,
             stencil_test:       None,
-            blend_state:        BlendState::None,
+            blend_state:        None,
             primitive_topology: PrimitiveTopology::TriangleList,
             enable_cull:        false,
             front_face:         FrontFace::CounterClockwise,
@@ -151,7 +151,7 @@ fn render(
         swapchain: Some(&swapchain),
     })?;
     
-    let frame_image   = frame.image_handle().ok_or("Unable to find image")?;
+    let frame_image   = frame.swapchain_image_handle().ok_or("Unable to find swapchain image")?;
     let pass_renderer = frame.begin_rendering(PassRendererDesc {
         draw_area: DrawArea {
             draw_count: 1,                                   

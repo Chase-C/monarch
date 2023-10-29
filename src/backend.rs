@@ -27,13 +27,9 @@ pub struct MonarchSurface(pub(crate) SurfaceVariant);
 pub struct MonarchSwapchain(pub(crate) SwapchainVariant);
 
 //#[derive(Debug, Clone, Copy)]
-pub struct MonarchFrame<'a, 'b>(pub(crate) FrameVariant<'a, 'b>);
+pub struct MonarchFrame<'a>(pub(crate) FrameVariant<'a>);
 
-pub struct MonarchPassRenderer<'a, 'b, 'c>(pub(crate) RenderPassVariant<'a, 'b, 'c>);
-
-//pub struct MonarchCommandPool<'a>(pub(crate) CommandPoolVariant<'a>);
-
-//pub struct MonarchCommandBuffer<'a>(pub(crate) CommandBufferVariant<'a>);
+pub struct MonarchPassRenderer<'a>(pub(crate) RenderPassVariant<'a>);
 
 impl MonarchDevice {
     pub fn create_shader(
@@ -45,9 +41,9 @@ impl MonarchDevice {
         }
     }
 
-    pub fn begin_frame<'a, 'b: 'a>(
+    pub fn begin_frame<'a>(
         &'a mut self,
-        desc: BeginFrameDesc<'b>,
+        desc: BeginFrameDesc<'a>,
     ) -> Result<MonarchFrame, Box<dyn Error>> {
         match &mut self.0 {
             DeviceVariant::Vulkan(device) => {
@@ -56,103 +52,9 @@ impl MonarchDevice {
             }
         }
     }
-
-    /*
-    pub fn get_command_pool(
-        &mut self,
-        command_pool_type: CommandPoolType,
-    ) -> Result<MonarchCommandPool, Box<dyn Error>> {
-        match &mut self.0 {
-            DeviceVariant::Vulkan(device) => {
-                let command_pool = device.get_command_pool(command_pool_type);
-                Ok(MonarchCommandPool(CommandPoolVariant::Vulkan(command_pool)))
-            }
-        }
-    }
-    */
 }
-
-/*
-impl<'a> MonarchCommandPool<'a> {
-    pub fn begin_recording(
-        &mut self,
-    ) -> Result<MonarchCommandBuffer, Box<dyn Error>> {
-        match &mut self.0 {
-            CommandPoolVariant::Vulkan(pool) => {
-                let command_buffer = pool.begin_recording()?;
-                Ok(MonarchCommandBuffer(CommandBufferVariant::Vulkan(command_buffer)))
-            }
-        }
-    }
-}
-
-impl<'a> MonarchCommandBuffer<'a> {
-    pub fn begin_rendering(
-        &mut self,
-        desc: PassRendererDesc,
-    ) -> Result<MonarchPassRenderer, Box<dyn Error>> {
-        match &mut self.0 {
-            CommandBufferVariant::Vulkan(buffer) => {
-                let desc = desc.try_into()?;
-                let render_pass = buffer.begin_rendering(desc)?;
-                Ok(MonarchPassRenderer(RenderPassVariant::Vulkan(render_pass)))
-            }
-        }
-    }
-
-    pub fn end_rendering(
-        &mut self,
-        desc: EndRenderingDesc,
-    ) -> Result<(), Box<dyn Error>> {
-        match &mut self.0 {
-            CommandBufferVariant::Vulkan(buffer) => buffer.end_rendering(desc)
-        }
-    }
-}
-*/
 
 impl MonarchSwapchain {
-    /*
-    pub fn next_frame(
-        &mut self,
-        command_buffer: &MonarchCommandBuffer,
-    ) -> Result<MonarchFrame, Box<dyn Error>> {
-        match &mut self.0 {
-            SwapchainVariant::Vulkan(swapchain) => {
-                let buffer = command_buffer.try_into()?;
-                let frame = swapchain.next_frame(buffer)?;
-                Ok(MonarchFrame(FrameVariant::Vulkan(frame)))
-            }
-        }
-    }
-
-    pub fn prepare_frame(
-        &mut self,
-        frame: &MonarchFrame,
-        command_buffer: &MonarchCommandBuffer,
-    ) -> Result<(), Box<dyn Error>> {
-        match &mut self.0 {
-            SwapchainVariant::Vulkan(swapchain) => {
-                let frame: &VulkanFrame = frame.try_into()?;
-                let command_buffer: &VulkanCommandBuffer = command_buffer.try_into()?;
-                swapchain.prepare_frame(&frame, command_buffer)
-            }
-        }
-    }
-
-    pub fn present_frame(
-        &self,
-        frame: MonarchFrame,
-    ) -> Result<(), Box<dyn Error>> {
-        match &self.0 {
-            SwapchainVariant::Vulkan(swapchain) => {
-                let frame: VulkanFrame = frame.try_into()?;
-                swapchain.present_frame(frame)
-            }
-        }
-    }
-    */
-
     pub fn image_format(&self) -> ImageFormat {
         match &self.0 {
             SwapchainVariant::Vulkan(swapchain) => swapchain.image_format.into(),
@@ -166,8 +68,8 @@ impl MonarchSwapchain {
     }
 }
 
-impl<'a, 'b> MonarchFrame<'a, 'b> {
-    pub fn image_handle(&self) -> Option<Handle<Texture>> {
+impl<'a> MonarchFrame<'a> {
+    pub fn swapchain_image_handle(&self) -> Option<Handle<Texture>> {
         match &self.0 {
             FrameVariant::Vulkan(frame) => frame.swapchain_image.map(|image| image.image_handle).into(),
         }
@@ -214,18 +116,12 @@ impl<'a, 'b> MonarchFrame<'a, 'b> {
         self,
     ) -> Result<(), Box<dyn Error>> {
         match self.0 {
-            FrameVariant::Vulkan(frame) => frame.submit()
+            FrameVariant::Vulkan(frame) => frame.submit(),
         }
-    }
-
-    pub fn test(
-        &mut self,
-    ) -> Result<(), Box<dyn Error>> {
-        Ok(())
     }
 }
 
-impl<'a, 'b, 'c> MonarchPassRenderer<'a, 'b, 'c> {
+impl<'a> MonarchPassRenderer<'a> {
     pub fn draw(&self, draw_desc: &DrawDesc) -> Result<(), Box<dyn Error>> {
         match &self.0 {
             RenderPassVariant::Vulkan(render_pass) => render_pass.draw(draw_desc),
@@ -275,12 +171,12 @@ pub(crate) enum SwapchainVariant {
 }
 
 //#[derive(Debug, Clone, Copy)]
-pub(crate) enum FrameVariant<'a, 'b> {
-    Vulkan(VulkanFrame<'a, 'b>),
+pub(crate) enum FrameVariant<'a> {
+    Vulkan(VulkanFrame<'a>),
 }
 
-pub(crate) enum RenderPassVariant<'a, 'b, 'c> {
-    Vulkan(VulkanPassRenderer<'a, 'b, 'c>),
+pub(crate) enum RenderPassVariant<'a> {
+    Vulkan(VulkanPassRenderer<'a>),
 }
 
 /*

@@ -1,4 +1,4 @@
-use ash::extensions::khr::DynamicRendering;
+use ash::extensions::khr::{DynamicRendering, Synchronization2};
 use ash::vk;
 use ash::extensions::{
     ext::DebugUtils,
@@ -302,6 +302,7 @@ impl BackendRenderer for VulkanRenderer {
         let device_extension_names_raw = [
             Swapchain::name().as_ptr(),
             DynamicRendering::name().as_ptr(),
+            Synchronization2::name().as_ptr(),
             // #[cfg(any(target_os = "macos", target_os = "ios"))]
             // KhrPortabilitySubsetFn::name().as_ptr(),
         ];
@@ -310,8 +311,12 @@ impl BackendRenderer for VulkanRenderer {
             .shader_clip_distance(true)
             .build();
 
-        let mut dynamic_rendering_feature = vk::PhysicalDeviceDynamicRenderingFeaturesKHR::builder()
+        let mut dynamic_rendering_feature = vk::PhysicalDeviceDynamicRenderingFeatures::builder()
             .dynamic_rendering(true)
+            .build();
+
+        let mut synchronization2_feature = vk::PhysicalDeviceSynchronization2Features::builder()
+            .synchronization2(true)
             .build();
 
         let device_create_info = vk::DeviceCreateInfo::builder()
@@ -319,6 +324,7 @@ impl BackendRenderer for VulkanRenderer {
             .enabled_extension_names(&device_extension_names_raw)
             .enabled_features(&features)
             .push_next(&mut dynamic_rendering_feature)
+            .push_next(&mut synchronization2_feature)
             .build();
 
         let device = unsafe {

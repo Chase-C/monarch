@@ -10,15 +10,15 @@ use super::{
     swapchain::SwapchainImage,
 };
 
-pub(crate) struct VulkanFrame<'a, 'b> {
+pub(crate) struct VulkanFrame<'a> {
     pub(crate) device:          &'a ash::Device,
     pub(crate) resources:       &'a Arc<RwLock<DeviceResources>>,
     pub(crate) command_pool:    &'a mut CommandPool,
     pub(crate) command_buffer:  vk::CommandBuffer,
-    pub(crate) swapchain_image: Option<&'b SwapchainImage>,
+    pub(crate) swapchain_image: Option<&'a SwapchainImage>,
 }
 
-impl<'a, 'b> VulkanFrame<'a, 'b> {
+impl<'a> VulkanFrame<'a> {
     pub(crate) fn begin_rendering(
         &self,
         desc: PassRendererDesc,
@@ -55,12 +55,12 @@ impl<'a, 'b> VulkanFrame<'a, 'b> {
         let color_attachments = desc.color_attachments.iter()
             .map(|attachment| {
                 let image = resources.images.get(attachment.key)
-                    .ok_or("Unable to find image")?;
+                    .ok_or("Unable to find attachment image")?;
 
                 Ok(vk::RenderingAttachmentInfo {
                     image_view:   image.image_view,
                     image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
-                    load_op:      vk::AttachmentLoadOp::CLEAR,
+                    load_op:      vk::AttachmentLoadOp::LOAD,
                     store_op:     vk::AttachmentStoreOp::STORE,
                     clear_value:  vk::ClearValue {
                         color: vk::ClearColorValue { float32: [ 0.0, 0.0, 0.0, 1.0 ] },
@@ -82,7 +82,7 @@ impl<'a, 'b> VulkanFrame<'a, 'b> {
             Some(vk::RenderingAttachmentInfo {
                 image_view:   image.image_view,
                 image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
-                load_op:      vk::AttachmentLoadOp::CLEAR,
+                load_op:      vk::AttachmentLoadOp::LOAD,
                 store_op:     vk::AttachmentStoreOp::STORE,
                 clear_value:  vk::ClearValue {
                     depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 },
@@ -100,7 +100,7 @@ impl<'a, 'b> VulkanFrame<'a, 'b> {
         }
 
         unsafe {
-            self.device.begin_command_buffer(self.command_buffer, &vk::CommandBufferBeginInfo::builder())?;
+            //self.device.begin_command_buffer(self.command_buffer, &vk::CommandBufferBeginInfo::builder())?;
             self.device.cmd_begin_rendering(self.command_buffer, &rendering_info);
             self.device.cmd_set_viewport(self.command_buffer, 0, &[ viewport ]);
             self.device.cmd_set_scissor(self.command_buffer, 0, &[ scissor ]);
@@ -125,18 +125,18 @@ impl<'a, 'b> VulkanFrame<'a, 'b> {
     pub(crate) fn submit(
         self,
     ) -> Result<(), Box<dyn Error>> {
-        unsafe {
-            self.device.cmd_end_rendering(self.command_buffer);
-        }
+        // unsafe {
+        //     self.device.cmd_end_rendering(self.command_buffer);
+        // }
 
         self.swapchain_image.map(|image| {
             let image_memory_barrier = vk::ImageMemoryBarrier2::builder()
                 .old_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
                 .new_layout(vk::ImageLayout::PRESENT_SRC_KHR)
                 .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
-                .dst_access_mask(vk::AccessFlags2::MEMORY_READ)
                 .src_stage_mask(vk::PipelineStageFlags2KHR::COLOR_ATTACHMENT_OUTPUT)
-                .dst_stage_mask(vk::PipelineStageFlags2KHR::BOTTOM_OF_PIPE)
+                .dst_access_mask(vk::AccessFlags2::NONE)
+                .dst_stage_mask(vk::PipelineStageFlags2KHR::NONE)
                 .image(image.image)
                 .subresource_range(vk::ImageSubresourceRange {
                     aspect_mask: vk::ImageAspectFlags::COLOR,

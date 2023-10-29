@@ -616,21 +616,15 @@ pub struct BlendAttachment {
     pub color_write_mask: u8,
 }
 
-pub enum BlendState {
-    None,
-    Blend {
-        attachments:    Vec<Option<BlendAttachment>>,
-        constant_color: Option<Rgba<f32>>,
-    },
-    Logic {
-        operation: LogicOp,
-    },
+pub struct BlendState {
+    pub attachments:    Vec<Option<BlendAttachment>>,
+    pub constant_color: Option<Rgba<f32>>,
 }
 
 pub struct GraphicsStateDesc {
     pub depth_test:           Option<DepthTest>,
     pub stencil_test:         Option<StencilTest>,
-    pub blend_state:          BlendState,
+    pub blend_state:          Option<BlendState>,
     pub primitive_topology:   PrimitiveTopology,
     pub enable_cull:          bool,
     pub front_face:           FrontFace,
