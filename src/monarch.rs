@@ -10,7 +10,7 @@ use crate::{
         MonarchSwapchain, SwapchainVariant,
     },
     device::{ DeviceDetails, DeviceId },
-    renderer::{ BackendRenderer, RendererCreateDesc },
+    renderer::{ BackendRenderer, RendererCreateDesc, DeviceCreateDesc },
     surface::SurfaceDetails,
     swapchain::SwapchainCreateDesc,
     types::MonarchBackend,
@@ -64,11 +64,11 @@ impl Monarch {
 
     pub fn create_device(
         &self,
-        device_id: DeviceId,
+        create_desc: DeviceCreateDesc,
     ) -> Result<MonarchDevice, Box<dyn Error>> {
         match &self.renderer {
             RendererVariant::Vulkan(vulkan_renderer) => {
-                let vulkan_device = vulkan_renderer.create_device(device_id)?;
+                let vulkan_device = vulkan_renderer.create_device(create_desc)?;
                 Ok(MonarchDevice(DeviceVariant::Vulkan(vulkan_device)))
             },
         }

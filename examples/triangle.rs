@@ -9,14 +9,16 @@
 // use std::mem;
 // use std::mem::align_of;
 
-use std::mem::size_of;
+//use std::mem::size_of;
 
 use monarch::{
-    device::DeviceType,
+    device::{DeviceType, BeginFrameDesc},
     monarch::Monarch,
-    renderer::RendererCreateDesc,
+    renderer::{RendererCreateDesc, DeviceCreateDesc},
     swapchain::SwapchainCreateDesc,
-    types::{ MonarchBackend, ImageFormat, ImageUsage, PresentMode, Extent2D, ShaderDesc, ShaderEntry, GraphicsStateDesc, BlendState, PrimitiveTopology, FrontFace, PolygonMode, BufferBinding, VertexInputRate, BufferAttributes }, render_pass::{DrawDesc, DrawArea, RenderPassDesc},
+    types::{ MonarchBackend, ImageFormat, ImageUsage, PresentMode, Extent2D, ShaderDesc, ShaderEntry, GraphicsStateDesc, BlendState, PrimitiveTopology, FrontFace, PolygonMode, Shader, Handle, CommandPoolType, },
+    render_pass::{DrawDesc, DrawArea, PassRendererDesc},
+    backend::{MonarchDevice, MonarchSwapchain},
 };
 
 use raw_window_handle::HasRawDisplayHandle;
@@ -24,7 +26,7 @@ use winit::{
     // event::{ElementState, Event, KeyboardInput, VirtualKeyCode, WindowEvent},
     event_loop::EventLoop,
     // platform::run_return::EventLoopExtRunReturn,
-    window::WindowBuilder,
+    window::WindowBuilder, event::{Event, WindowEvent},
 };
 
 // use monarch::vulkan::swapchain::MonarchSwapchain;
@@ -54,8 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_title(title)
         .with_inner_size(winit::dpi::LogicalSize::new(1920.0, 1080.0))
         .with_resizable(false)
-        .build(&event_loop)
-        .unwrap();
+        .build(&event_loop)?;
 
     let monarch = Monarch::initialize(
         MonarchBackend::Vulkan,
@@ -76,7 +77,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             device_details.device_id
         });
 
-    let mut device    = monarch.create_device(device_id.unwrap())?;
+    let mut device = monarch.create_device(DeviceCreateDesc {
+        device_id: device_id.unwrap(),
+        graphics_pools: 1,
+        compute_pools:  1,
+        transfer_pools: 1,
+    })?;
+
     let mut swapchain = monarch.create_swapchain(SwapchainCreateDesc {
         device:        &device,
         surface:       &surface,
@@ -118,12 +125,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     })?;
 
-    let frame = swapchain.next_frame()?;
-    let frame_image = frame.image_handle();
-    let render_pass = device.begin_render_pass(RenderPassDesc {
-        frame: frame.clone(),
+    event_loop.run(move |event, _, control_flow| {
+        control_flow.set_wait();
+
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                window_id,
+            } if window_id == window.id() => control_flow.set_exit(),
+            Event::MainEventsCleared => {
+                render(&mut device, &mut swapchain, shader).unwrap();
+            }
+            _ => (),
+        }
+    });
+}
+
+fn render(
+    device:    &mut MonarchDevice,
+    swapchain: &mut MonarchSwapchain,
+    shader:    Handle<Shader>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let frame = device.begin_frame(BeginFrameDesc {
+        pool_type: CommandPoolType::Graphics,
+        swapchain: Some(&swapchain),
+    })?;
+    
+    let frame_image   = frame.image_handle().ok_or("Unable to find image")?;
+    let pass_renderer = frame.begin_rendering(PassRendererDesc {
         draw_area: DrawArea {
-            draw_count: 1,
+            draw_count: 1,                                   
             bounds:     None,
             viewport:   None,
             scissor:    None,
@@ -131,14 +162,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         color_attachments:        vec![ frame_image ],
         depth_stencil_attachment: None,
     })?;
-
-    render_pass.draw(&DrawDesc {
+    
+    pass_renderer.draw(&DrawDesc {
         shader,
         triangles: 1,
     })?;
-
-    device.end_render_pass(render_pass)?;
-    swapchain.present_frame(frame)?;
+    
+    frame.end_rendering(pass_renderer)?;
+    frame.submit()?;
 
     Ok(())
 }

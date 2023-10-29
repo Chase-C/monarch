@@ -37,3 +37,5 @@ pub(crate) struct VkBindGroup {
 pub(crate) struct VkShader {
     pub(crate) pipeline: vk::Pipeline,
 }
+
+pub(crate) type VkSemaphore = vk::Semaphore;

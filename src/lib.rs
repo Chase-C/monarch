@@ -3,6 +3,7 @@ pub mod types;
 pub mod vulkan;
 
 pub mod backend;
+pub mod command_buffer;
 pub mod device;
 pub mod internal_types;
 pub mod monarch;

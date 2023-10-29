@@ -10,24 +10,26 @@ use std::borrow::Cow;
 use std::error::Error;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
+use crate::renderer::DeviceCreateDesc;
+use crate::types::Handle;
 use crate::{
     allocate::allocator::{ AllocatorCreateDesc, Allocator },
     backend::BackendSwapchainCreateDesc,
-    device::{ DeviceDetails, DeviceId },
+    device::DeviceDetails,
     renderer::{ BackendRenderer, RendererCreateDesc },
     surface::SurfaceDetails,
     types,
 };
 
-use super::device::QueueContainer;
-use super::swapchain::{VulkanFrame, SwapchainImage, SyncObjects};
+use super::device::{CommandPoolSelector, DeviceResources, CommandPool, SyncObjects};
+use super::swapchain::SwapchainImage;
 use super::types::VkImage;
 use super::{
     allocate::VulkanAllocator,
     backend::VulkanBackend,
-    device::{ VulkanDevice, QueueLayout },
+    device::VulkanDevice,
     surface::VulkanSurface,
     swapchain::VulkanSwapchain,
 };
@@ -216,7 +218,7 @@ impl BackendRenderer for VulkanRenderer {
 
     fn create_device(
         &self,
-        device_id: DeviceId,
+        create_desc: DeviceCreateDesc,
     ) -> Result<Self::Device, Box<dyn Error>> {
         let physical_devices = unsafe {
             self.instance
@@ -228,9 +230,9 @@ impl BackendRenderer for VulkanRenderer {
             .iter()
             .find(|device| unsafe {
                 let properties = self.instance.get_physical_device_properties(**device);
-                properties.device_id == device_id
+                properties.device_id == create_desc.device_id
             })
-            .expect(&("Could not find device with id ".to_string() + &device_id.to_string()));
+            .expect(&("Could not find device with id ".to_string() + &create_desc.device_id.to_string()));
 
         let mut graphics_info  = None;
         let mut compute_info   = None;
@@ -339,24 +341,59 @@ impl BackendRenderer for VulkanRenderer {
             allocation_sizes: Default::default(),
         });
 
-        let create_queue_container = |queue_family: usize, queue_index: u32| {
+        let resources = Arc::new(RwLock::<DeviceResources>::default());
+        let create_pool_selector = |queue_family: usize, queue_index: u32, num_pools: u32| -> Result<_, Box<dyn Error>> {
             let queue = unsafe { device.get_device_queue(queue_family as _, queue_index) };
-            let command_pool = unsafe {
-                device.create_command_pool(
-                    &vk::CommandPoolCreateInfo::builder()
-                        .queue_family_index(queue_family as _)
-                        .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
-                    None,
-                ).unwrap()
-            };
 
-            QueueContainer {
-                queue,
-                family_index: queue_family as _,
-                queue_index,
-                command_pool,
-                command_buffers: Vec::new(),
-            }
+            let pools = (0..num_pools).into_iter().map(|_| {
+                let command_pool = unsafe {
+                    device.create_command_pool(
+                        &vk::CommandPoolCreateInfo::builder()
+                            .queue_family_index(queue_family as _)
+                            .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
+                        None,
+                    ).unwrap()
+                };
+
+                let primary_buffers = (0..4).into_iter().map(|_| {
+                    unsafe {
+                        device.allocate_command_buffers(
+                            &vk::CommandBufferAllocateInfo::builder()
+                                .command_pool(command_pool)
+                                .level(vk::CommandBufferLevel::PRIMARY)
+                                .command_buffer_count(1),
+                        ).unwrap()[0]
+                    }
+                }).collect();
+
+                let (image_acquired, render_finished, in_flight_fence) = unsafe {
+                    (
+                        device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
+                        device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
+                        device.create_fence(&vk::FenceCreateInfo::builder().flags(vk::FenceCreateFlags::SIGNALED).build(), None)?,
+                    )
+                };
+
+                let mut resource_writer = resources.write().unwrap();
+                let image_acquired  = Handle::new(resource_writer.semaphores.insert(image_acquired));
+                let render_finished = Handle::new(resource_writer.semaphores.insert(render_finished));
+
+                Ok(CommandPool {
+                    queue,
+                    family_index: queue_family as _,
+                    queue_index,
+                    command_pool,
+                    primary_buffers,
+                    secondary_buffers: Vec::new(),
+                    sync_objects: SyncObjects {
+                        image_acquired,
+                        render_finished,
+                        in_flight_fence,
+                    },
+                })
+            }).collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+
+            Ok(CommandPoolSelector { pools, index: 0 })
         };
 
         Ok(VulkanDevice {
@@ -364,12 +401,10 @@ impl BackendRenderer for VulkanRenderer {
             physical_device: *physical_device,
             memory_properties,
             allocator,
-            queue_layout: QueueLayout {
-                graphics_container: create_queue_container(graphics_queue_family, graphics_queue_index),
-                compute_container:  create_queue_container(compute_queue_family,  compute_queue_index),
-                transfer_container: create_queue_container(transfer_queue_family, transfer_queue_index),
-            },
-            resources: Default::default(),
+            graphics_pools: create_pool_selector(graphics_queue_family, graphics_queue_index, create_desc.graphics_pools)?,
+            compute_pools:  create_pool_selector(compute_queue_family,  compute_queue_index,  create_desc.compute_pools)?,
+            transfer_pools: create_pool_selector(transfer_queue_family, transfer_queue_index, create_desc.transfer_pools)?,
+            resources,
         })
     }
 
@@ -473,7 +508,7 @@ impl BackendRenderer for VulkanRenderer {
         let swapchain_images: Vec<_> = present_images
             .iter()
             .enumerate()
-            .map(|(index, image)| {
+            .map(|(idx, image)| {
                 let create_view_info = vk::ImageViewCreateInfo::builder()
                     .view_type(vk::ImageViewType::TYPE_2D)
                     .format(create_desc.format.into())
@@ -513,28 +548,19 @@ impl BackendRenderer for VulkanRenderer {
                     image_handle,
                     image_view,
                     image_extent: create_desc.extent.into(),
+                    image_index: idx as _,
                 }
             }).collect();
 
-        let sync_objects: Vec<_> = swapchain_images.iter().map(|_| unsafe {
-            SyncObjects {
-                image_acquired:  create_desc.device.device.create_semaphore(&Default::default(), None).unwrap(),
-                render_finished: create_desc.device.device.create_semaphore(&Default::default(), None).unwrap(),
-                in_flight_fence: create_desc.device.device.create_fence(&Default::default(), None).unwrap(),
-            }
-        }).collect();
-
         Ok(VulkanSwapchain {
-            device:        create_desc.device.device.clone(),
-            present_queue: create_desc.device.queue_layout.graphics_container.queue,
+            device: create_desc.device.device.clone(),
+            present_queue: create_desc.device.graphics_pools.pools[0].queue,
             swapchain_loader,
             swapchain,
             image_format: create_desc.format.into(),
             image_usage:  create_desc.usage.into(),
             image_extent: create_desc.extent.into(),
             images:       swapchain_images,
-            sync_objects,
-            sync_index: 0,
         })
     }
 }

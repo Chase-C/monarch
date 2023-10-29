@@ -5,46 +5,34 @@ use slotmap::{ SlotMap, DefaultKey };
 use std::error::Error;
 use std::ffi::CString;
 use std::io::Cursor;
-use std::sync::RwLock;
+use std::sync::{RwLock, Arc};
 
 //use crate::backend::BackendRenderPassDesc;
-use crate::device::BackendDevice;
-use crate::render_pass::RenderPassDesc;
+use crate::device::{BackendDevice, BeginFrameDesc};
 use crate::types::{
     Handle,
-    BlendState, Shader, ShaderDesc, BindGroupLayout, BindGroupLayoutDesc, BindGroup, BindGroupDesc,
+    BlendState, Shader, ShaderDesc, BindGroupLayout, BindGroupLayoutDesc, BindGroup, BindGroupDesc, CommandPoolType, Semaphore,
 };
 
 use super::super::allocate::allocator::Allocator;
 use super::allocate::VulkanAllocator;
+//use super::command_buffer::VulkanCommandPool;
+use super::frame::VulkanFrame;
+use super::swapchain::{SwapchainImage, VulkanSwapchain};
 //use super::backend::VulkanBackend;
-use super::render_pass::VulkanRenderPass;
-use super::swapchain::VulkanFrame;
 use super::types::{
-    VkBuffer, VkImage, VkShader, VkBindGroupLayout, VkBindGroup,
+    VkBuffer, VkImage, VkShader, VkBindGroupLayout, VkBindGroup, VkSemaphore,
 };
-
-pub(crate) struct QueueContainer {
-    pub(crate) queue:           vk::Queue,
-    pub(crate) family_index:    u32,
-    pub(crate) queue_index:     u32,
-    pub(crate) command_pool:    vk::CommandPool,
-    pub(crate) command_buffers: Vec<vk::CommandBuffer>,
-}
-
-pub(crate) struct QueueLayout {
-    pub(crate) graphics_container: QueueContainer,
-    pub(crate) compute_container:  QueueContainer,
-    pub(crate) transfer_container: QueueContainer,
-}
 
 pub(crate) struct VulkanDevice {
     pub(crate) device:            Device,
     pub(crate) physical_device:   vk::PhysicalDevice,
     pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
     pub(crate) allocator:         Allocator<VulkanAllocator>,
-    pub(crate) queue_layout:      QueueLayout,
-    pub(crate) resources:         RwLock<DeviceResources>,
+    pub(crate) graphics_pools:    CommandPoolSelector,
+    pub(crate) compute_pools:     CommandPoolSelector,
+    pub(crate) transfer_pools:    CommandPoolSelector,
+    pub(crate) resources:         Arc<RwLock<DeviceResources>>,
 }
 
 #[derive(Default)]
@@ -54,9 +42,41 @@ pub(crate) struct DeviceResources {
     pub(crate) images:             SlotMap<DefaultKey, VkImage>,
     pub(crate) bind_group_layouts: SlotMap<DefaultKey, VkBindGroupLayout>,
     pub(crate) bind_groups:        SlotMap<DefaultKey, VkBindGroup>,
+    pub(crate) semaphores:         SlotMap<DefaultKey, VkSemaphore>,
+}
+
+pub(crate) struct CommandPoolSelector {
+    pub(crate) pools: Vec<CommandPool>,
+    pub(crate) index: usize,
+}
+
+pub(crate) struct CommandPool {
+    pub(crate) queue:             vk::Queue,
+    pub(crate) family_index:      u32,
+    pub(crate) queue_index:       u32,
+    pub(crate) command_pool:      vk::CommandPool,
+    pub(crate) primary_buffers:   Vec<vk::CommandBuffer>,
+    pub(crate) secondary_buffers: Vec<vk::CommandBuffer>,
+    pub(crate) sync_objects:      SyncObjects,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SyncObjects {
+    pub(crate) image_acquired:  Handle<Semaphore>,
+    pub(crate) render_finished: Handle<Semaphore>,
+    pub(crate) in_flight_fence: vk::Fence,
 }
 
 impl BackendDevice for VulkanDevice { }
+
+impl CommandPoolSelector {
+    pub(crate) fn next(&mut self) -> &mut CommandPool {
+        let len = self.pools.len();
+        let pool = &mut self.pools[self.index];
+        self.index = (self.index + 1) % len;
+        pool
+    }
+}
 
 impl VulkanDevice {
     pub fn create_bind_group_layout(
@@ -412,8 +432,9 @@ impl VulkanDevice {
                 .expect("Unable to create graphics pipeline")
         };
 
-        let graphic_pipeline = graphics_pipelines[0];
         drop(resources);
+
+        let graphic_pipeline = graphics_pipelines[0];
         let mut resources = self.resources.write().unwrap();
         let key = resources.shaders.insert(VkShader {
             pipeline: graphic_pipeline,
@@ -422,191 +443,82 @@ impl VulkanDevice {
         Ok(Handle::new(key))
     }
 
-    pub fn begin_render_pass<'a>(
-        &mut self,
-        desc: RenderPassDesc<'a>,
-    ) -> Result<VulkanRenderPass<'a>, Box<dyn Error>> {
-        let frame: VulkanFrame<'_> = desc.frame.try_into()?;
-        let bounds = desc.draw_area.bounds
-            .map(|bounds| bounds.into())
-            .unwrap_or_else(|| vk::Rect2D {
-                offset: vk::Offset2D { x: 0, y: 0 },
-                extent: frame.swapchain_image.image_extent,
-            });
+    pub(crate) fn begin_frame<'a, 'b>(
+        &'a mut self,
+        desc: BeginFrameDesc<'b>,
+    ) -> Result<VulkanFrame<'a, 'b>, Box<dyn Error>> {
+        let device    = &self.device;
+        let resources = &self.resources;
 
-        let viewport = desc.draw_area.viewport
-            .map(|viewport| viewport.into())
-            .unwrap_or_else(|| vk::Viewport {
-                x:         0.0,
-                y:         0.0,
-                width:     frame.swapchain_image.image_extent.width  as f32,
-                height:    frame.swapchain_image.image_extent.height as f32,
-                min_depth: 0.0,
-                max_depth: 1.0,
-            });
-
-        let scissor = desc.draw_area.scissor
-            .map(|scissor| scissor.into())
-            .unwrap_or_else(|| vk::Rect2D {
-                offset: vk::Offset2D { x: 0, y: 0 },
-                extent: frame.swapchain_image.image_extent,
-            });
-
-        let command_buffer = self.queue_layout.graphics_container.command_buffers
-            .pop()
-            .unwrap_or_else(|| {
-                let command_buffer_allocate_info = vk::CommandBufferAllocateInfo::builder()
-                    .command_pool(self.queue_layout.graphics_container.command_pool)
-                    .level(vk::CommandBufferLevel::PRIMARY)
-                    .command_buffer_count(1);
-
-                unsafe {
-                    self.device
-                        .allocate_command_buffers(&command_buffer_allocate_info)
-                        .expect("Unable to allocate command buffer")[0]
-                }
-            });
-
-        let resources = self.resources.read().unwrap();
-        let color_attachments = desc.color_attachments.iter()
-            .map(|attachment| {
-                let image = resources.images.get(attachment.key)
-                    .ok_or("Unable to find image")?;
-
-                Ok(vk::RenderingAttachmentInfo {
-                    image_view:   image.image_view,
-                    image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
-                    load_op:      vk::AttachmentLoadOp::CLEAR,
-                    store_op:     vk::AttachmentStoreOp::STORE,
-                    clear_value:  vk::ClearValue {
-                        color: vk::ClearColorValue { float32: [ 0.0, 0.0, 0.0, 1.0 ] },
-                    },
-                    ..Default::default()
-                })
-            })
-            .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
-
-        let mut rendering_info = vk::RenderingInfo::builder()
-            .color_attachments(&color_attachments)
-            .layer_count(1)
-            .render_area(bounds);
-
-        let attachment_info = if let Some(depth_stencil_attachment) = desc.depth_stencil_attachment {
-            let image = resources.images.get(depth_stencil_attachment.key)
-                .ok_or("Unable to find image")?;
-
-            Some(vk::RenderingAttachmentInfo {
-                image_view:   image.image_view,
-                image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
-                load_op:      vk::AttachmentLoadOp::CLEAR,
-                store_op:     vk::AttachmentStoreOp::STORE,
-                clear_value:  vk::ClearValue {
-                    depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 },
-                },
-                ..Default::default()
-            })
-        } else {
-            None
+        let command_pool = match desc.pool_type {
+            CommandPoolType::Graphics => self.graphics_pools.next(),
+            CommandPoolType::Compute  => self.compute_pools.next(),
+            CommandPoolType::Transfer => self.transfer_pools.next(),
         };
 
-        if let Some(attachment_info) = attachment_info.as_ref() {
-            rendering_info = rendering_info
-                .depth_attachment(attachment_info)
-                .stencil_attachment(attachment_info);
+        unsafe {
+            device.reset_command_pool(command_pool.command_pool, vk::CommandPoolResetFlags::RELEASE_RESOURCES)?;
         }
 
-        let frame_image = resources.images.get(frame.swapchain_image.image_handle.key).ok_or("Unable to find image")?;
-        let image_memory_barrier = vk::ImageMemoryBarrier::builder()
-            .old_layout(vk::ImageLayout::UNDEFINED)
-            .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-            .dst_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
-            .image(frame_image.image)
-            .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask: vk::ImageAspectFlags::COLOR,
-                level_count: 1,
-                layer_count: 1,
-                ..Default::default()
-            })
-            .build();
+        let command_buffer = command_pool.primary_buffers.pop().unwrap_or_else(|| unsafe {
+            self.device.allocate_command_buffers(&vk::CommandBufferAllocateInfo::builder()
+                .command_pool(command_pool.command_pool)
+                .level(vk::CommandBufferLevel::PRIMARY)
+                .command_buffer_count(1)
+            ).unwrap()[0]
+        });
 
         unsafe {
             self.device.begin_command_buffer(command_buffer, &vk::CommandBufferBeginInfo::builder())?;
-            self.device.cmd_pipeline_barrier(
-                command_buffer,
-                vk::PipelineStageFlags::TOP_OF_PIPE,
-                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[ image_memory_barrier ],
-            );
-            self.device.cmd_begin_rendering(command_buffer, &rendering_info);
-            self.device.cmd_set_viewport(command_buffer, 0, &[ viewport ]);
-            self.device.cmd_set_scissor(command_buffer, 0, &[ scissor ]);
         }
 
-        Ok(VulkanRenderPass {
-            command_buffer,
-            frame,
-        })
-    }
+        let swapchain_image = desc.swapchain.map(|swapchain| -> Result<&SwapchainImage, Box<dyn Error>> {
+            unsafe {
+                self.device.wait_for_fences(&[ command_pool.sync_objects.in_flight_fence ], true, std::u64::MAX)?;
+                self.device.reset_fences(&[ command_pool.sync_objects.in_flight_fence ])?;
+            };
 
-    pub fn end_render_pass(
-        &mut self,
-        render_pass: VulkanRenderPass,
-    ) -> Result<(), Box<dyn Error>> {
-        let resources = self.resources.read().unwrap();
-        let frame_image = resources.images.get(render_pass.frame.swapchain_image.image_handle.key).ok_or("Unable to find image")?;
-        let image_memory_barrier = vk::ImageMemoryBarrier::builder()
-            .old_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-            .new_layout(vk::ImageLayout::PRESENT_SRC_KHR)
-            .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
-            .image(frame_image.image)
-            .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask: vk::ImageAspectFlags::COLOR,
-                level_count: 1,
-                layer_count: 1,
-                ..Default::default()
-            })
-            .build();
+            let swapchain: &VulkanSwapchain = swapchain.try_into()?;
+            let resources         = self.resources.read().unwrap();
+            let acquire_semaphore = resources.semaphores.get(command_pool.sync_objects.image_acquired.key).ok_or("Unable to find semaphore")?;
+            let swapchain_image   = swapchain.next_image(&acquire_semaphore)?;
 
-        let command_buffer    = render_pass.command_buffer;
-        let wait_semaphores   = [ render_pass.frame.sync_objects.image_acquired ];
-        let wait_mask         = [ vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT ];
-        let signal_semaphores = [ render_pass.frame.sync_objects.render_finished ];
-
-        unsafe {
-            self.device.cmd_end_rendering(command_buffer);
-            self.device.cmd_pipeline_barrier(
-                command_buffer,
-                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
-                vk::PipelineStageFlags::BOTTOM_OF_PIPE,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[ image_memory_barrier ],
-            );
-            self.device.end_command_buffer(command_buffer)?;
-            self.queue_layout.graphics_container.command_buffers.push(command_buffer);
-
-            let command_buffers = [ render_pass.command_buffer ];
-            let submit_info = vk::SubmitInfo::builder()
-                .wait_semaphores(&wait_semaphores)
-                .wait_dst_stage_mask(&wait_mask)
-                .command_buffers(&command_buffers)
-                .signal_semaphores(&signal_semaphores)
+            let image_memory_barrier = vk::ImageMemoryBarrier2::builder()
+                .old_layout(vk::ImageLayout::UNDEFINED)
+                .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+                .dst_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
+                .src_stage_mask(vk::PipelineStageFlags2KHR::TOP_OF_PIPE)
+                .dst_stage_mask(vk::PipelineStageFlags2KHR::COLOR_ATTACHMENT_OUTPUT)
+                .image(swapchain_image.image)
+                .subresource_range(vk::ImageSubresourceRange {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    level_count: 1,
+                    layer_count: 1,
+                    ..Default::default()
+                })
                 .build();
 
-            self.device
-                .queue_submit(
-                    self.queue_layout.graphics_container.queue,
-                    &[ submit_info ],
-                    render_pass.frame.sync_objects.in_flight_fence,
-                )
-                .expect("queue submit failed.");
+            let barriers = [ image_memory_barrier ];
+            let dependency_info = vk::DependencyInfo::builder()
+                .image_memory_barriers(&barriers);
 
-        }
-        Ok(())
+            unsafe {
+                self.device.cmd_pipeline_barrier2(
+                    command_buffer,
+                    &dependency_info,
+                );
+            }
+
+            Ok(swapchain_image)
+        }).transpose()?;
+
+        Ok(VulkanFrame {
+            device,
+            resources,
+            command_pool,
+            command_buffer,
+            swapchain_image,
+        })
     }
 }
 

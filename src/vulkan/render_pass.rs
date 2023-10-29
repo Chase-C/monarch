@@ -1,16 +1,14 @@
-use ash::vk;
 use std::error::Error;
 
-use crate::render_pass::{ DrawDesc, BackendRenderPass };
+use crate::render_pass::{ DrawDesc, BackendPassRenderer };
 
-use super::swapchain::VulkanFrame;
+use super::frame::VulkanFrame;
 
-pub(crate) struct VulkanRenderPass<'a> {
-    pub(crate) command_buffer: vk::CommandBuffer,
-    pub(crate) frame:          VulkanFrame<'a>,
+pub(crate) struct VulkanPassRenderer<'a, 'b, 'c> {
+    pub(crate) frame: &'a VulkanFrame<'b, 'c>,
 }
 
-impl<'a> VulkanRenderPass<'a> {
+impl<'a, 'b, 'c> VulkanPassRenderer<'a, 'b, 'c> {
     pub(crate) fn draw(
         &self,
         draw_desc: &DrawDesc,
@@ -19,4 +17,4 @@ impl<'a> VulkanRenderPass<'a> {
     }
 }
 
-impl<'a> BackendRenderPass for VulkanRenderPass<'a> { }
+impl<'a, 'b, 'c> BackendPassRenderer for VulkanPassRenderer<'a, 'b, 'c> { }

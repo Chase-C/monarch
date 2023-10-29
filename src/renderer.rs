@@ -19,6 +19,13 @@ pub struct RendererCreateDesc<'a> {
     pub enable_validation:   bool,
 }
 
+pub struct DeviceCreateDesc {
+    pub device_id:      DeviceId,
+    pub graphics_pools: u32,
+    pub compute_pools:  u32,
+    pub transfer_pools: u32,
+}
+
 pub(crate) trait BackendRenderer {
     type Backend:   Backend;
     type Device:    BackendDevice;
@@ -37,7 +44,7 @@ pub(crate) trait BackendRenderer {
 
     fn create_device(
         &self,
-        device_id: DeviceId,
+        create_desc: DeviceCreateDesc,
     ) -> Result<Self::Device, Box<dyn Error>>;
 
     fn get_surface_capabilities(

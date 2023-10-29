@@ -21,11 +21,11 @@ pub struct DrawArea {
     pub scissor:    Option<Rect2D<i32, u32>>,
 }
 
-pub struct RenderPassDesc<'a> {
-    pub frame:                    MonarchFrame<'a>,
+pub struct PassRendererDesc {
+    //pub frame:                    MonarchFrame,
     pub draw_area:                DrawArea,
     pub color_attachments:        Vec<Handle<Texture>>,
     pub depth_stencil_attachment: Option<Handle<Texture>>,
 }
 
-pub trait BackendRenderPass { }
+pub trait BackendPassRenderer { }

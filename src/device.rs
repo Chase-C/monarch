@@ -1,3 +1,5 @@
+use crate::{types::CommandPoolType, backend::MonarchSwapchain};
+
 pub type DeviceId = u32;
 pub type VendorId = u32;
 
@@ -27,6 +29,11 @@ pub struct DeviceDetails {
     pub multi_viewport:      bool,
     pub tessellation_shader: bool,
     pub geometry_shader:     bool,
+}
+
+pub struct BeginFrameDesc<'a> {
+    pub pool_type: CommandPoolType,
+    pub swapchain: Option<&'a MonarchSwapchain>,
 }
 
 pub trait BackendDevice {

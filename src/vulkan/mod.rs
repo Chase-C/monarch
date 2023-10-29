@@ -1,7 +1,10 @@
 pub mod allocate;
 pub mod backend;
+pub mod command_buffer;
 pub mod conversion;
 pub mod device;
+pub mod draw;
+pub mod frame;
 pub mod renderer;
 pub mod render_pass;
 //pub mod resource_manager;

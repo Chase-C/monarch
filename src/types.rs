@@ -66,6 +66,10 @@ impl Resource for BindGroup { }
 pub struct BindGroupLayout;
 impl Resource for BindGroupLayout { }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Semaphore;
+impl Resource for Semaphore { }
+
 /*
  * Other types
  */
@@ -198,6 +202,13 @@ pub enum WrapMode {
     ClampToEdge,
     MirroredClampToEdge,
     ClampToBorder,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CommandPoolType {
+    Graphics,
+    Compute,
+    Transfer,
 }
 
 pub struct ColorTarget {
