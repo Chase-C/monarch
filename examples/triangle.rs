@@ -24,8 +24,8 @@ use monarch::{
 use raw_window_handle::HasRawDisplayHandle;
 use winit::{
     // event::{ElementState, Event, KeyboardInput, VirtualKeyCode, WindowEvent},
-    event_loop::EventLoop,
-    // platform::run_return::EventLoopExtRunReturn,
+    event_loop::{EventLoop, ControlFlow},
+    platform::run_return::EventLoopExtRunReturn,
     window::WindowBuilder, event::{Event, WindowEvent},
 };
 
@@ -50,9 +50,9 @@ macro_rules! offset_of {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let title      = "Monarch Triangle Example";
-    let event_loop = EventLoop::new();
-    let window     = WindowBuilder::new()
+    let title          = "Monarch Triangle Example";
+    let mut event_loop = EventLoop::new();
+    let window         = WindowBuilder::new()
         .with_title(title)
         .with_inner_size(winit::dpi::LogicalSize::new(1920.0, 1080.0))
         .with_resizable(false)
@@ -125,8 +125,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     })?;
 
-    event_loop.run(move |event, _, control_flow| {
-        control_flow.set_wait();
+    event_loop.run_return(move |event, _, control_flow| {
+        *control_flow = ControlFlow::Poll;
 
         match event {
             Event::WindowEvent {
@@ -139,6 +139,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => (),
         }
     });
+
+    Ok(())
 }
 
 fn render(
@@ -146,12 +148,15 @@ fn render(
     swapchain: &mut MonarchSwapchain,
     shader:    Handle<Shader>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    println!("1");
     let frame = device.begin_frame(BeginFrameDesc {
         pool_type: CommandPoolType::Graphics,
         swapchain: Some(&swapchain),
     })?;
     
+    println!("2");
     let frame_image   = frame.swapchain_image_handle().ok_or("Unable to find swapchain image")?;
+    println!("3");
     let pass_renderer = frame.begin_rendering(PassRendererDesc {
         draw_area: DrawArea {
             draw_count: 1,                                   
@@ -163,13 +168,17 @@ fn render(
         depth_stencil_attachment: None,
     })?;
     
+    println!("4");
     pass_renderer.draw(&DrawDesc {
         shader,
         triangles: 1,
     })?;
     
+    println!("5");
     frame.end_rendering(pass_renderer)?;
+    println!("6");
     frame.submit()?;
+    println!("7");
 
     Ok(())
 }
