@@ -71,7 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let surface        = monarch.create_surface(&window)?;
     let device_details = monarch.enumerate_devices(Some(&surface))?;
     let device_id      = device_details.iter()
-        .find(|device_details| device_details.device_type != DeviceType::Discrete)
+        .find(|device_details| device_details.device_type == DeviceType::Discrete)
         .map(|device_details| {
             println!("Selected device details: {:?}", device_details);
             device_details.device_id
@@ -87,7 +87,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut swapchain = monarch.create_swapchain(SwapchainCreateDesc {
         device:        &device,
         surface:       &surface,
-        format:        ImageFormat::R8G8B8A8Srgb,
+        format:        ImageFormat::B8G8R8A8SRGB,
+        //format:        ImageFormat::R8G8B8A8SRGB,
         usage:         ImageUsage::Color,
         present_mode:  PresentMode::Fifo,
         image_count:   4,

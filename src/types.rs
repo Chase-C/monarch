@@ -167,7 +167,9 @@ pub enum PresentMode {
 pub enum ImageFormat {
     Undefined,
     R8G8B8A8Unorm,
-    R8G8B8A8Srgb,
+    R8G8B8A8SRGB,
+    B8G8R8A8Unorm,
+    B8G8R8A8SRGB,
     R32G32B32A32Float,
     R32G32B32Float,
     R32G32Float,

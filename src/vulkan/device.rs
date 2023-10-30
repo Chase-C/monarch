@@ -353,7 +353,16 @@ impl VulkanDevice {
         let (mut color_blend_state, attachments) = match &shader_desc.graphics_state.blend_state {
             None => {
                 let blend_attachments = shader_desc.graphics_state.color_formats.iter()
-                    .map(|_| vk::PipelineColorBlendAttachmentState { blend_enable: 0, ..Default::default() })
+                    .map(|_| vk::PipelineColorBlendAttachmentState {
+                        blend_enable: 0,
+                        src_color_blend_factor: vk::BlendFactor::ONE,
+                        dst_color_blend_factor: vk::BlendFactor::ZERO,
+                        color_blend_op:         vk::BlendOp::ADD,
+                        src_alpha_blend_factor: vk::BlendFactor::ONE,
+                        dst_alpha_blend_factor: vk::BlendFactor::ZERO,
+                        alpha_blend_op:         vk::BlendOp::ADD,
+                        color_write_mask:       ColorComponentFlags::RGBA,
+                    })
                     .collect::<Vec<_>>();
                 (vk::PipelineColorBlendStateCreateInfo::builder(), blend_attachments)
             },

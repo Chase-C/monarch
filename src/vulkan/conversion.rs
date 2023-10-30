@@ -241,7 +241,9 @@ impl From<types::ImageFormat> for vk::Format {
     fn from(format: types::ImageFormat) -> Self {
         match format {
             types::ImageFormat::R8G8B8A8Unorm     => vk::Format::R8G8B8A8_UNORM,
-            types::ImageFormat::R8G8B8A8Srgb      => vk::Format::R8G8B8A8_SRGB,
+            types::ImageFormat::R8G8B8A8SRGB      => vk::Format::R8G8B8A8_SRGB,
+            types::ImageFormat::B8G8R8A8Unorm     => vk::Format::B8G8R8A8_UNORM,
+            types::ImageFormat::B8G8R8A8SRGB      => vk::Format::B8G8R8A8_SRGB,
             types::ImageFormat::R32G32B32A32Float => vk::Format::R32G32B32A32_SFLOAT,
             types::ImageFormat::R32G32B32Float    => vk::Format::R32G32B32_SFLOAT,
             types::ImageFormat::R32G32Float       => vk::Format::R32G32_SFLOAT,
@@ -258,7 +260,9 @@ impl From<vk::Format> for types::ImageFormat {
     fn from(format: vk::Format) -> Self {
         match format {
             vk::Format::R8G8B8A8_UNORM      => types::ImageFormat::R8G8B8A8Unorm,
-            vk::Format::R8G8B8A8_SRGB       => types::ImageFormat::R8G8B8A8Srgb,
+            vk::Format::R8G8B8A8_SRGB       => types::ImageFormat::R8G8B8A8SRGB,
+            vk::Format::B8G8R8A8_UNORM      => types::ImageFormat::B8G8R8A8Unorm,
+            vk::Format::B8G8R8A8_SRGB       => types::ImageFormat::B8G8R8A8SRGB,
             vk::Format::R32G32B32A32_SFLOAT => types::ImageFormat::R32G32B32A32Float,
             vk::Format::R32G32B32_SFLOAT    => types::ImageFormat::R32G32B32Float,
             vk::Format::R32G32_SFLOAT       => types::ImageFormat::R32G32Float,
