@@ -17,7 +17,7 @@ use crate::types::{
 use super::super::allocate::allocator::Allocator;
 use super::allocate::VulkanAllocator;
 //use super::command_buffer::VulkanCommandPool;
-use super::frame::VulkanFrame;
+use super::frame::{VulkanFrame, SwapchainFrame};
 use super::swapchain::{SwapchainImage, VulkanSwapchain};
 //use super::backend::VulkanBackend;
 use super::types::{
@@ -457,7 +457,9 @@ impl VulkanDevice {
         };
 
         unsafe {
-            device.reset_command_pool(command_pool.command_pool, vk::CommandPoolResetFlags::RELEASE_RESOURCES)?;
+            self.device.wait_for_fences(&[ command_pool.sync_objects.in_flight_fence ], true, std::u64::MAX)?;
+            self.device.reset_fences(&[ command_pool.sync_objects.in_flight_fence ])?;
+            self.device.reset_command_pool(command_pool.command_pool, vk::CommandPoolResetFlags::RELEASE_RESOURCES)?;
         }
 
         let command_buffer = command_pool.primary_buffers.pop().unwrap_or_else(|| unsafe {
@@ -472,12 +474,7 @@ impl VulkanDevice {
             self.device.begin_command_buffer(command_buffer, &vk::CommandBufferBeginInfo::builder())?;
         }
 
-        let swapchain_image = desc.swapchain.map(|swapchain| -> Result<&SwapchainImage, Box<dyn Error>> {
-            unsafe {
-                self.device.wait_for_fences(&[ command_pool.sync_objects.in_flight_fence ], true, std::u64::MAX)?;
-                self.device.reset_fences(&[ command_pool.sync_objects.in_flight_fence ])?;
-            };
-
+        let swapchain = desc.swapchain.map(|swapchain| -> Result<SwapchainFrame, Box<dyn Error>> {
             let swapchain: &VulkanSwapchain = swapchain.try_into()?;
             let resources         = self.resources.read().unwrap();
             let acquire_semaphore = resources.semaphores.get(command_pool.sync_objects.image_acquired.key).ok_or("Unable to find semaphore")?;
@@ -487,9 +484,9 @@ impl VulkanDevice {
                 .old_layout(vk::ImageLayout::UNDEFINED)
                 .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
                 .src_access_mask(vk::AccessFlags2::NONE)
-                .src_stage_mask(vk::PipelineStageFlags2KHR::NONE)
+                .src_stage_mask(vk::PipelineStageFlags2::NONE)
                 .dst_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
-                .dst_stage_mask(vk::PipelineStageFlags2KHR::COLOR_ATTACHMENT_OUTPUT)
+                .dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
                 .image(swapchain_image.image)
                 .subresource_range(vk::ImageSubresourceRange {
                     aspect_mask: vk::ImageAspectFlags::COLOR,
@@ -507,7 +504,12 @@ impl VulkanDevice {
                 self.device.cmd_pipeline_barrier2(command_buffer, &dependency_info);
             }
 
-            Ok(swapchain_image)
+            Ok(SwapchainFrame {
+                swapchain_image,
+                swapchain:        &swapchain.swapchain,
+                swapchain_loader: &swapchain.swapchain_loader,
+                present_queue:    swapchain.present_queue,
+            })
         }).transpose()?;
 
         Ok(VulkanFrame {
@@ -515,7 +517,7 @@ impl VulkanDevice {
             resources,
             command_pool,
             command_buffer,
-            swapchain_image,
+            swapchain,
         })
     }
 }

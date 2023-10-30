@@ -1,6 +1,6 @@
 use std::{error::Error, sync::{RwLock, Arc}};
 
-use ash::vk;
+use ash::{vk, extensions::khr};
 
 use crate::render_pass::PassRendererDesc;
 
@@ -11,11 +11,18 @@ use super::{
 };
 
 pub(crate) struct VulkanFrame<'a> {
-    pub(crate) device:          &'a ash::Device,
-    pub(crate) resources:       &'a Arc<RwLock<DeviceResources>>,
-    pub(crate) command_pool:    &'a mut CommandPool,
-    pub(crate) command_buffer:  vk::CommandBuffer,
-    pub(crate) swapchain_image: Option<&'a SwapchainImage>,
+    pub(crate) device:         &'a ash::Device,
+    pub(crate) resources:      &'a Arc<RwLock<DeviceResources>>,
+    pub(crate) command_pool:   &'a mut CommandPool,
+    pub(crate) command_buffer: vk::CommandBuffer,
+    pub(crate) swapchain:      Option<SwapchainFrame<'a>>,
+}
+
+pub(crate) struct SwapchainFrame<'a> {
+    pub(crate) swapchain:        &'a vk::SwapchainKHR,
+    pub(crate) swapchain_loader: &'a khr::Swapchain,
+    pub(crate) swapchain_image:  &'a SwapchainImage,
+    pub(crate) present_queue:    vk::Queue,
 }
 
 impl<'a> VulkanFrame<'a> {
@@ -25,19 +32,19 @@ impl<'a> VulkanFrame<'a> {
     ) -> Result<VulkanPassRenderer, Box<dyn Error>> {
         let bounds = desc.draw_area.bounds
             .map(|bounds| bounds.into())
-            .or(self.swapchain_image.map(|image| vk::Rect2D {
+            .or(self.swapchain.as_ref().map(|frame| vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
-                extent: image.image_extent,
+                extent: frame.swapchain_image.image_extent,
             }))
             .ok_or("No given bounds")?;
 
         let viewport = desc.draw_area.viewport
             .map(|viewport| viewport.into())
-            .or(self.swapchain_image.map(|image| vk::Viewport {
+            .or(self.swapchain.as_ref().map(|frame| vk::Viewport {
                 x:         0.0,
                 y:         0.0,
-                width:     image.image_extent.width  as f32,
-                height:    image.image_extent.height as f32,
+                width:     frame.swapchain_image.image_extent.width  as f32,
+                height:    frame.swapchain_image.image_extent.height as f32,
                 min_depth: 0.0,
                 max_depth: 1.0,
             }))
@@ -45,9 +52,9 @@ impl<'a> VulkanFrame<'a> {
 
         let scissor = desc.draw_area.scissor
             .map(|scissor| scissor.into())
-            .or(self.swapchain_image.map(|image| vk::Rect2D {
+            .or(self.swapchain.as_ref().map(|frame| vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
-                extent: image.image_extent,
+                extent: frame.swapchain_image.image_extent,
             }))
             .ok_or("No given scissor")?;
 
@@ -60,7 +67,7 @@ impl<'a> VulkanFrame<'a> {
                 Ok(vk::RenderingAttachmentInfo {
                     image_view:   image.image_view,
                     image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
-                    load_op:      vk::AttachmentLoadOp::LOAD,
+                    load_op:      vk::AttachmentLoadOp::CLEAR,
                     store_op:     vk::AttachmentStoreOp::STORE,
                     clear_value:  vk::ClearValue {
                         color: vk::ClearColorValue { float32: [ 0.0, 0.0, 0.0, 1.0 ] },
@@ -82,7 +89,7 @@ impl<'a> VulkanFrame<'a> {
             Some(vk::RenderingAttachmentInfo {
                 image_view:   image.image_view,
                 image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
-                load_op:      vk::AttachmentLoadOp::LOAD,
+                load_op:      vk::AttachmentLoadOp::CLEAR,
                 store_op:     vk::AttachmentStoreOp::STORE,
                 clear_value:  vk::ClearValue {
                     depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 },
@@ -125,19 +132,15 @@ impl<'a> VulkanFrame<'a> {
     pub(crate) fn submit(
         self,
     ) -> Result<(), Box<dyn Error>> {
-        // unsafe {
-        //     self.device.cmd_end_rendering(self.command_buffer);
-        // }
-
-        self.swapchain_image.map(|image| {
+        self.swapchain.as_ref().map(|frame| {
             let image_memory_barrier = vk::ImageMemoryBarrier2::builder()
                 .old_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
                 .new_layout(vk::ImageLayout::PRESENT_SRC_KHR)
                 .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
-                .src_stage_mask(vk::PipelineStageFlags2KHR::COLOR_ATTACHMENT_OUTPUT)
+                .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
                 .dst_access_mask(vk::AccessFlags2::NONE)
-                .dst_stage_mask(vk::PipelineStageFlags2KHR::NONE)
-                .image(image.image)
+                .dst_stage_mask(vk::PipelineStageFlags2::NONE)
+                .image(frame.swapchain_image.image)
                 .subresource_range(vk::ImageSubresourceRange {
                     aspect_mask: vk::ImageAspectFlags::COLOR,
                     level_count: 1,
@@ -183,8 +186,23 @@ impl<'a> VulkanFrame<'a> {
                 &[ submit_info ],
                 self.command_pool.sync_objects.in_flight_fence,
             )?;
-
         }
+
+        self.swapchain.map(|frame| {
+            let wait_semaphors = [ *render_finished ];
+            let swapchains     = [ *frame.swapchain ];
+            let image_indices  = [ frame.swapchain_image.image_index ];
+            let present_info   = vk::PresentInfoKHR::builder()
+                .wait_semaphores(&wait_semaphors) // &base.rendering_complete_semaphore)
+                .swapchains(&swapchains)
+                .image_indices(&image_indices);
+
+            unsafe {
+                frame.swapchain_loader
+                    .queue_present(frame.present_queue, &present_info)
+                    .unwrap();
+            }
+        });
 
         Ok(())
     }

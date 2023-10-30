@@ -25,6 +25,17 @@ impl<'a> VulkanPassRenderer<'a> {
                 shader.pipeline,
             );
 
+            /*
+            self.frame.device.cmd_draw_indexed(
+                self.frame.command_buffer,
+                draw_desc.triangles * 3,
+                1,
+                0,
+                0,
+                0,
+            );
+            */
+
             self.frame.device.cmd_draw(
                 self.frame.command_buffer,
                 draw_desc.triangles * 3,

@@ -71,7 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let surface        = monarch.create_surface(&window)?;
     let device_details = monarch.enumerate_devices(Some(&surface))?;
     let device_id      = device_details.iter()
-        .find(|device_details| device_details.device_type == DeviceType::Discrete)
+        .find(|device_details| device_details.device_type != DeviceType::Discrete)
         .map(|device_details| {
             println!("Selected device details: {:?}", device_details);
             device_details.device_id
@@ -80,8 +80,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut device = monarch.create_device(DeviceCreateDesc {
         device_id: device_id.unwrap(),
         graphics_pools: 1,
-        compute_pools:  1,
-        transfer_pools: 1,
+        compute_pools:  0,
+        transfer_pools: 0,
     })?;
 
     let mut swapchain = monarch.create_swapchain(SwapchainCreateDesc {
@@ -106,7 +106,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             blend_state:        None,
             primitive_topology: PrimitiveTopology::TriangleList,
             enable_cull:        false,
-            front_face:         FrontFace::CounterClockwise,
+            front_face:         FrontFace::Clockwise,
             line_width:         1.0,
             polygon_mode:       PolygonMode::Fill,
             buffer_bindings:    Vec::new(),
@@ -125,6 +125,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     })?;
 
+    let mut frame = 0;
     event_loop.run_return(move |event, _, control_flow| {
         *control_flow = ControlFlow::Poll;
 
@@ -134,6 +135,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 window_id,
             } if window_id == window.id() => control_flow.set_exit(),
             Event::MainEventsCleared => {
+                println!("Frame: {}", frame);
+                frame += 1;
+
                 render(&mut device, &mut swapchain, shader).unwrap();
             }
             _ => (),
@@ -148,15 +152,12 @@ fn render(
     swapchain: &mut MonarchSwapchain,
     shader:    Handle<Shader>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    println!("1");
     let frame = device.begin_frame(BeginFrameDesc {
         pool_type: CommandPoolType::Graphics,
         swapchain: Some(&swapchain),
     })?;
     
-    println!("2");
     let frame_image   = frame.swapchain_image_handle().ok_or("Unable to find swapchain image")?;
-    println!("3");
     let pass_renderer = frame.begin_rendering(PassRendererDesc {
         draw_area: DrawArea {
             draw_count: 1,                                   
@@ -168,17 +169,13 @@ fn render(
         depth_stencil_attachment: None,
     })?;
     
-    println!("4");
     pass_renderer.draw(&DrawDesc {
         shader,
         triangles: 1,
     })?;
     
-    println!("5");
     frame.end_rendering(pass_renderer)?;
-    println!("6");
     frame.submit()?;
-    println!("7");
 
     Ok(())
 }

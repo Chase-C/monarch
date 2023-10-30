@@ -71,7 +71,7 @@ impl MonarchSwapchain {
 impl<'a> MonarchFrame<'a> {
     pub fn swapchain_image_handle(&self) -> Option<Handle<Texture>> {
         match &self.0 {
-            FrameVariant::Vulkan(frame) => frame.swapchain_image.map(|image| image.image_handle).into(),
+            FrameVariant::Vulkan(frame) => frame.swapchain.as_ref().map(|frame| frame.swapchain_image.image_handle).into(),
         }
     }
 

@@ -272,18 +272,24 @@ impl BackendRenderer for VulkanRenderer {
         if compute_info.is_none()  { return Err("Could not find compute queue".into()); }
         if transfer_info.is_none() { return Err("Could not find transfer queue".into()); }
 
-        let graphics_queue_family = graphics_info.unwrap().0;
-        let compute_queue_family  = compute_info.unwrap().0;
-        let transfer_queue_family = transfer_info.unwrap().0;
+        let graphics_info = graphics_info.unwrap();
+        let compute_info  = compute_info.unwrap();
+        let transfer_info = transfer_info.unwrap();
 
-        let graphics_queue_index = queue_families[graphics_queue_family];
-        queue_families[graphics_queue_family] += 1;
+        queue_families[graphics_info.0] += 1;
+        let graphics_queue_index = queue_families[graphics_info.0] - 1;
 
-        let compute_queue_index = queue_families[compute_queue_family];
-        queue_families[compute_queue_family] += 1;
+        queue_families[compute_info.0] += 1;
+        if queue_families[compute_info.0] > compute_info.1 {
+            queue_families[compute_info.0] = compute_info.1;
+        }
+        let compute_queue_index = queue_families[compute_info.0] - 1;
 
-        let transfer_queue_index = queue_families[transfer_queue_family];
-        queue_families[transfer_queue_family] += 1;
+        queue_families[transfer_info.0] += 1;
+        if queue_families[transfer_info.0] > transfer_info.1 {
+            queue_families[transfer_info.0] = transfer_info.1;
+        }
+        let transfer_queue_index = queue_families[transfer_info.0] - 1;
 
         let queue_priorities: Vec<_> = queue_families.iter()
             .enumerate()
@@ -407,9 +413,9 @@ impl BackendRenderer for VulkanRenderer {
             physical_device: *physical_device,
             memory_properties,
             allocator,
-            graphics_pools: create_pool_selector(graphics_queue_family, graphics_queue_index, create_desc.graphics_pools)?,
-            compute_pools:  create_pool_selector(compute_queue_family,  compute_queue_index,  create_desc.compute_pools)?,
-            transfer_pools: create_pool_selector(transfer_queue_family, transfer_queue_index, create_desc.transfer_pools)?,
+            graphics_pools: create_pool_selector(graphics_info.0, graphics_queue_index, create_desc.graphics_pools)?,
+            compute_pools:  create_pool_selector(compute_info.0,  compute_queue_index,  create_desc.compute_pools)?,
+            transfer_pools: create_pool_selector(transfer_info.0, transfer_queue_index, create_desc.transfer_pools)?,
             resources,
         })
     }

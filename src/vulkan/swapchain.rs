@@ -1,7 +1,7 @@
 use std::error::Error;
 
 use ash::vk;
-use ash::extensions::khr::Swapchain;
+use ash::extensions::khr;
 
 use crate::{
     swapchain::BackendSwapchain,
@@ -21,7 +21,7 @@ pub(crate) struct VulkanSwapchain {
     pub(crate) device:        ash::Device,
     pub(crate) present_queue: vk::Queue,
 
-    pub(crate) swapchain_loader: Swapchain,
+    pub(crate) swapchain_loader: khr::Swapchain,
     pub(crate) swapchain:        vk::SwapchainKHR,
     pub(crate) image_format:     vk::Format,
     pub(crate) image_usage:      vk::ImageUsageFlags,
