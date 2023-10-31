@@ -5,10 +5,10 @@ use monarch::{
 
 use raw_window_handle::HasRawDisplayHandle;
 use winit::{
-    // event::{ElementState, Event, KeyboardInput, VirtualKeyCode, WindowEvent},
-    event_loop::{EventLoop, ControlFlow},
+    event::{ Event, WindowEvent },
+    event_loop::{ EventLoop, ControlFlow },
     platform::run_return::EventLoopExtRunReturn,
-    window::WindowBuilder, event::{Event, WindowEvent},
+    window::WindowBuilder,
 };
 
 // use monarch::vulkan::swapchain::MonarchSwapchain;
@@ -70,7 +70,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         device:        &device,
         surface:       &surface,
         format:        types::ImageFormat::B8G8R8A8SRGB,
-        //format:        ImageFormat::R8G8B8A8SRGB,
         usage:         types::ImageUsage::Color,
         present_mode:  types::PresentMode::Fifo,
         image_count:   4,
@@ -84,15 +83,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         fragment_shader: types::ShaderEntry { byte_code: include_bytes!("assets/shaders/bin/triangle.frag.spv").to_vec(), entry_point: "main".to_string() },
         bind_groups:     Vec::new(),
         graphics_state:  types::GraphicsStateDesc {
-            depth_test:         None,
-            stencil_test:       None,
-            blend_state:        None,
-            primitive_topology: types::PrimitiveTopology::TriangleList,
-            enable_cull:        false,
-            front_face:         types::FrontFace::Clockwise,
-            line_width:         1.0,
-            polygon_mode:       types::PolygonMode::Fill,
-            buffer_bindings:    Vec::new(),
             //buffer_bindings:    vec![
             //    BufferBinding {
             //        stride:     size_of::<Vertex>(),
@@ -104,7 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             //    },
             //],
             color_formats: vec![ swapchain.image_format() ],
-            depth_stencil_format: None,
+            ..Default::default()
         },
     })?;
 
@@ -142,14 +132,8 @@ fn render(
     
     let frame_image   = frame.swapchain_image_handle().ok_or("Unable to find swapchain image")?;
     let pass_renderer = frame.begin_rendering(types::PassRendererDesc {
-        draw_area: types::DrawArea {
-            draw_count: 1,                                   
-            bounds:     None,
-            viewport:   None,
-            scissor:    None,
-        },
-        color_attachments:        vec![ frame_image ],
-        depth_stencil_attachment: None,
+        color_attachments: vec![ frame_image ],
+        ..Default::default()
     })?;
     
     pass_renderer.draw(&types::DrawDesc {

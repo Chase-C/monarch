@@ -44,10 +44,10 @@ impl<D: DeviceAllocator> Allocator<D> {
             .or_insert(BlockHeap {
                 memory_blocks: Vec::new(),
                 memory_type,
-                alignment:     requirements.alignment(),
-                block_size:    self.allocation_sizes.memblock_size_for_location(create_desc.location),
-                max_size:      0,
-                mappable:      create_desc.location != MemoryLocation::GpuOnly,
+                alignment:  requirements.alignment(),
+                block_size: self.allocation_sizes.memblock_size_for_location(create_desc.location),
+                max_size:   0,
+                mappable:   create_desc.location != MemoryLocation::GpuOnly,
             });
 
         block_heap.allocate(create_desc, &self.device, requirements.size())

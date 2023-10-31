@@ -3,6 +3,66 @@ use crate::{
     types::{ compound_types::*, primitive_types::* },
 };
 
+impl Default for ShaderDesc {
+    fn default() -> Self {
+        Self {
+            debug_name:      None,
+            vertex_shader:   ShaderEntry::default(),
+            fragment_shader: ShaderEntry::default(),
+            bind_groups:     Vec::new(),
+            graphics_state:  GraphicsStateDesc::default(),
+        }
+    }
+}
+
+impl Default for ShaderEntry {
+    fn default() -> Self {
+        Self {
+            byte_code:   Vec::new(),
+            entry_point: "main".to_string(),
+        }
+    }
+}
+
+impl Default for GraphicsStateDesc {
+    fn default() -> Self {
+        Self {
+            depth_test:           None,
+            stencil_test:         None,
+            blend_state:          None,
+            primitive_topology:   PrimitiveTopology::TriangleList,
+            enable_cull:          false,
+            front_face:           FrontFace::Clockwise,
+            line_width:           1.0,
+            polygon_mode:         PolygonMode::Fill,
+            buffer_bindings:      Vec::new(),
+            color_formats:        Vec::new(),
+            depth_stencil_format: None,
+        }
+    }
+}
+
+impl Default for PassRendererDesc {
+    fn default() -> Self {
+        Self {
+            draw_area:                DrawArea::default(),
+            color_attachments:        Vec::new(),
+            depth_stencil_attachment: None,
+        }
+    }
+}
+
+impl Default for DrawArea {
+    fn default() -> Self {
+        Self {
+            draw_count: 1,
+            bounds:     None,
+            viewport:   None,
+            scissor:    None,
+        }
+    }
+}
+
 impl Default for ColorTarget {
     fn default() -> Self {
         Self {
