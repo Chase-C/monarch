@@ -8,20 +8,17 @@ use std::io::Cursor;
 use std::sync::{RwLock, Arc};
 
 //use crate::backend::BackendRenderPassDesc;
-use crate::device::{BackendDevice, BeginFrameDesc};
-use crate::types::{
-    Handle,
-    BlendState, Shader, ShaderDesc, BindGroupLayout, BindGroupLayoutDesc, BindGroup, BindGroupDesc, CommandPoolType, Semaphore,
+use crate::{
+    allocate::allocator::Allocator,
+    monarch::{ MonarchDevice, DeviceVariant},
+    types::{ Handle, BeginFrameDesc, BlendState, Shader, ShaderDesc, BindGroupLayout, BindGroupLayoutDesc, BindGroup, BindGroupDesc, FrameType, Semaphore },
 };
 
-use super::super::allocate::allocator::Allocator;
-use super::allocate::VulkanAllocator;
-//use super::command_buffer::VulkanCommandPool;
-use super::frame::{VulkanFrame, SwapchainFrame};
-use super::swapchain::{SwapchainImage, VulkanSwapchain};
-//use super::backend::VulkanBackend;
-use super::types::{
-    VkBuffer, VkImage, VkShader, VkBindGroupLayout, VkBindGroup, VkSemaphore,
+use super::{
+    allocate::VulkanAllocator,
+    frame::{ VulkanFrame, SwapchainFrame },
+    swapchain::VulkanSwapchain,
+    types::{ VkBuffer, VkImage, VkShader, VkBindGroupLayout, VkBindGroup, VkSemaphore },
 };
 
 pub(crate) struct VulkanDevice {
@@ -66,8 +63,6 @@ pub(crate) struct SyncObjects {
     pub(crate) render_finished: Handle<Semaphore>,
     pub(crate) in_flight_fence: vk::Fence,
 }
-
-impl BackendDevice for VulkanDevice { }
 
 impl CommandPoolSelector {
     pub(crate) fn next(&mut self) -> &mut CommandPool {
@@ -460,9 +455,9 @@ impl VulkanDevice {
         let resources = &self.resources;
 
         let command_pool = match desc.pool_type {
-            CommandPoolType::Graphics => self.graphics_pools.next(),
-            CommandPoolType::Compute  => self.compute_pools.next(),
-            CommandPoolType::Transfer => self.transfer_pools.next(),
+            FrameType::Graphics => self.graphics_pools.next(),
+            FrameType::Compute  => self.compute_pools.next(),
+            FrameType::Transfer => self.transfer_pools.next(),
         };
 
         unsafe {
@@ -535,6 +530,17 @@ impl Drop for VulkanDevice {
     fn drop(&mut self) {
         unsafe {
             self.device.destroy_device(None);
+        }
+    }
+}
+
+impl<'a> TryFrom<&'a MonarchDevice> for &'a VulkanDevice {
+    type Error = Box<dyn Error>;
+
+    fn try_from(device: &'a MonarchDevice) -> Result<Self, Self::Error> {
+        match &device.0 {
+            DeviceVariant::Vulkan(device) => Ok(&device),
+            //_ => Err("device is not a Vulkan device".into()),
         }
     }
 }

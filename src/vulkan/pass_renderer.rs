@@ -2,7 +2,10 @@ use std::error::Error;
 
 use ash::vk;
 
-use crate::render_pass::{ DrawDesc, BackendPassRenderer };
+use crate::{
+    monarch::{ MonarchPassRenderer, PassRendererVariant },
+    types::DrawDesc,
+};
 
 use super::frame::VulkanFrame;
 
@@ -25,17 +28,6 @@ impl<'a> VulkanPassRenderer<'a> {
                 shader.pipeline,
             );
 
-            /*
-            self.frame.device.cmd_draw_indexed(
-                self.frame.command_buffer,
-                draw_desc.triangles * 3,
-                1,
-                0,
-                0,
-                0,
-            );
-            */
-
             self.frame.device.cmd_draw(
                 self.frame.command_buffer,
                 draw_desc.triangles * 3,
@@ -49,4 +41,24 @@ impl<'a> VulkanPassRenderer<'a> {
     }
 }
 
-impl<'a> BackendPassRenderer for VulkanPassRenderer<'a> { }
+impl<'a> TryFrom<&'a MonarchPassRenderer<'a>> for &'a VulkanPassRenderer<'a> {
+    type Error = Box<dyn Error>;
+
+    fn try_from(render_pass: &'a MonarchPassRenderer<'a>) -> Result<Self, Self::Error> {
+        match &render_pass.0 {
+            PassRendererVariant::Vulkan(render_pass) => Ok(&render_pass),
+            //_ => Err("render pass is not a Vulkan render pass".into()),
+        }
+    }
+}
+
+impl<'a> TryFrom<MonarchPassRenderer<'a>> for VulkanPassRenderer<'a> {
+    type Error = Box<dyn Error>;
+
+    fn try_from(render_pass: MonarchPassRenderer<'a>) -> Result<Self, Self::Error> {
+        match render_pass.0 {
+            PassRendererVariant::Vulkan(render_pass) => Ok(render_pass),
+            //_ => Err("render pass is not a Vulkan render pass".into()),
+        }
+    }
+}

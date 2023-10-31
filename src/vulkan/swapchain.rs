@@ -4,7 +4,7 @@ use ash::vk;
 use ash::extensions::khr;
 
 use crate::{
-    swapchain::BackendSwapchain,
+    monarch::{ MonarchSwapchain, SwapchainVariant },
     types::{ Texture, Handle },
 };
 
@@ -28,8 +28,6 @@ pub(crate) struct VulkanSwapchain {
     pub(crate) image_extent:     vk::Extent2D,
     pub(crate) images:           Vec<SwapchainImage>,
 }
-
-impl BackendSwapchain for VulkanSwapchain { }
 
 impl VulkanSwapchain {
     pub(crate) fn next_image<'a>(
@@ -57,6 +55,17 @@ impl Drop for VulkanSwapchain {
             }
 
             self.swapchain_loader.destroy_swapchain(self.swapchain, None);
+        }
+    }
+}
+
+impl<'a> TryFrom<&'a MonarchSwapchain> for &'a VulkanSwapchain {
+    type Error = Box<dyn Error>;
+
+    fn try_from(swapchain: &'a MonarchSwapchain) -> Result<Self, Self::Error> {
+        match &swapchain.0 {
+            SwapchainVariant::Vulkan(swapchain) => Ok(&swapchain),
+            //_ => Err("swapchain is not a Vulkan swapchain".into()),
         }
     }
 }

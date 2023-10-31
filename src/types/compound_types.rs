@@ -1,0 +1,289 @@
+use raw_window_handle::RawDisplayHandle;
+
+use crate::{
+    allocate::types::MemoryLocation,
+    monarch::{ MonarchDevice, MonarchSurface, MonarchSwapchain },
+    types::{ primitive_types::*, resources::* },
+};
+
+pub struct RendererCreateDesc<'a> {
+    pub application_name:    &'a str,
+    pub application_version: u32,
+    pub raw_display_handle:  Option<RawDisplayHandle>,
+    pub enable_validation:   bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceCreateDesc {
+    pub device_id:      DeviceId,
+    pub graphics_pools: u32,
+    pub compute_pools:  u32,
+    pub transfer_pools: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceDetails {
+    pub device_name: String,
+    pub device_type: DeviceType,
+    pub device_id:   DeviceId,
+    pub vendor_id:   VendorId,
+
+    pub supports_surface: Option<bool>,
+
+    pub supports_graphics:       bool,
+    pub supports_compute:        bool,
+    pub supports_transfer:       bool,
+    pub supports_sparse_binding: bool,
+
+    pub multi_viewport:      bool,
+    pub tessellation_shader: bool,
+    pub geometry_shader:     bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SurfaceDetails {
+    pub supported_formats: Vec<ImageFormat>,
+    pub supported_usages:  Vec<ImageUsage>,
+    pub present_modes:     Vec<PresentMode>,
+    pub min_image_count:   u32,
+    pub max_image_count:   u32,
+    pub min_extent:        Extent2D<u32>,
+    pub max_extent:        Extent2D<u32>,
+    pub current_extent:    Extent2D<u32>,
+}
+
+pub struct SwapchainCreateDesc<'a> {
+    pub device:        &'a MonarchDevice,
+    pub surface:       &'a MonarchSurface,
+    pub format:        ImageFormat,
+    pub usage:         ImageUsage,
+    pub present_mode:  PresentMode,
+    pub image_count:   u32,
+    pub extent:        Extent2D<u32>,
+    pub old_swapchain: Option<&'a MonarchSwapchain>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColorTarget {
+    pub load_op:     LoadOp,
+    pub store_op:    StoreOp,
+    pub next_usage:  TextureLayout,
+    pub clear_color: Rgba<f32>,
+    pub texture:     Handle<Texture>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DepthTarget {
+    pub load_op:          LoadOp,
+    pub store_op:         StoreOp,
+    pub stencil_load_op:  LoadOp,
+    pub stencil_store_op: StoreOp,
+    pub next_usage:       TextureLayout,
+    pub clear_depth:      f32,
+    pub clear_stencil:    u32,
+    pub texture:          Handle<Texture>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SubpassDesc {
+    pub depth_target:  bool,
+    pub depth_input:   bool,
+    pub color_targets: Vec<usize>,
+    pub color_inputs:  Vec<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SamplerDesc {
+    pub debug_name:        Option<String>,
+    pub mag_filter:        Filter,
+    pub min_filter:        Filter,
+    pub wrap_mode:         WrapMode,
+    pub compare_op:        Option<CompareOp>,
+    pub enable_anisotropy: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextureDesc {
+    pub debug_name: Option<String>,
+    pub dimensions: [ u32; 3 ],
+    pub mip_levels: u32,
+    pub format:     ImageFormat,
+    pub usage:      ImageUsage,
+    pub sampler:    Option<SamplerDesc>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BufferDesc {
+    pub debug_name: Option<String>,
+    pub size:       usize,
+    pub usage:      BufferUsage,
+    pub location:   MemoryLocation,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextureUploadDesc {
+    pub texture:     Handle<Texture>,
+    pub buffer:      Handle<Buffer>,
+    pub byte_offset: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Binding {
+    Sampler(Handle<Texture>),
+    CombinedImageSampler(Handle<Texture>),
+    SampledImage(Handle<Texture>),
+    StorageImage(Handle<Texture>),
+    UniformTexelBuffer(Handle<Buffer>),
+    StorageTexelBuffer(Handle<Buffer>),
+    UniformBuffer(Handle<Buffer>),
+    StorageBuffer(Handle<Buffer>),
+    InputAttachment(Handle<Texture>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BindingLayout {
+    pub binding_type: BindingType,
+    pub count:        u32,
+    pub shader_stage: ShaderStage,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BindGroupLayoutDesc {
+    pub bindings:         Vec<BindingLayout>,
+    pub variable_binding: Option<BindingLayout>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BindGroupDesc {
+    pub layout:   Handle<BindGroupLayout>,
+    pub bindings: Vec<Binding>,
+}
+
+pub struct ShaderDesc {
+    pub debug_name:      Option<String>,
+    pub vertex_shader:   ShaderEntry,
+    pub fragment_shader: ShaderEntry,
+    pub bind_groups:     Vec<Handle<BindGroupLayout>>,
+    pub graphics_state:  GraphicsStateDesc,
+}
+
+pub struct GraphicsStateDesc {
+    pub depth_test:           Option<DepthTest>,
+    pub stencil_test:         Option<StencilTest>,
+    pub blend_state:          Option<BlendState>,
+    pub primitive_topology:   PrimitiveTopology,
+    pub enable_cull:          bool,
+    pub front_face:           FrontFace,
+    pub line_width:           f32,
+    pub polygon_mode:         PolygonMode,
+    pub buffer_bindings:      Vec<BufferBinding>,
+    pub color_formats:        Vec<ImageFormat>,
+    pub depth_stencil_format: Option<ImageFormat>,
+}
+
+pub struct ShaderEntry {
+    pub byte_code:   Vec<u8>,
+    pub entry_point: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BufferAttributes {
+    pub offset: u32,
+    pub format: ImageFormat,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BufferBinding {
+    pub stride:     u32,
+    pub attributes: Vec<BufferAttributes>,
+    pub input_rate: VertexInputRate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DepthBias {
+    pub constant_factor: f32,
+    pub clamp:           f32,
+    pub slope_factor:    f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DepthBounds {
+    pub min: f32,
+    pub max: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DepthTest {
+    pub compare: CompareOp,
+    pub write:   bool,
+    pub bounds:  Option<DepthBounds>,
+    pub bias:    Option<DepthBias>,
+    pub clamp:   bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StencilOpDesc {
+    pub compare:      CompareOp,
+    pub fail:         StencilOp,
+    pub pass:         StencilOp,
+    pub depth_fail:   StencilOp,
+    pub compare_mask: u32,
+    pub write_mask:   u32,
+    pub reference:    u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StencilTest {
+    pub front: StencilOpDesc,
+    pub back:  StencilOpDesc,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BlendAttachment {
+    pub src_color_factor: BlendFactor,
+    pub dst_color_factor: BlendFactor,
+    pub color_op:         BlendOp,
+    pub src_alpha_factor: BlendFactor,
+    pub dst_alpha_factor: BlendFactor,
+    pub alpha_op:         BlendOp,
+    pub color_write_mask: u8,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BlendState {
+    pub attachments:    Vec<Option<BlendAttachment>>,
+    pub constant_color: Option<Rgba<f32>>,
+}
+
+pub struct BeginFrameDesc<'a> {
+    pub pool_type: FrameType,
+    pub swapchain: Option<&'a MonarchSwapchain>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DrawDesc {
+    pub shader:    Handle<Shader>,
+    pub triangles: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Viewport {
+    pub bounds:    Rect2D<f32, f32>,
+    pub min_depth: f32,
+    pub max_depth: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawArea {
+    pub draw_count: u32,
+    pub bounds:     Option<Rect2D<i32, u32>>,
+    pub viewport:   Option<Viewport>,
+    pub scissor:    Option<Rect2D<i32, u32>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PassRendererDesc {
+    pub draw_area:                DrawArea,
+    pub color_attachments:        Vec<Handle<Texture>>,
+    pub depth_stencil_attachment: Option<Handle<Texture>>,
+}

@@ -1,37 +1,27 @@
-use ash::extensions::khr::{DynamicRendering, Synchronization2};
 use ash::vk;
 use ash::extensions::{
     ext::DebugUtils,
-    khr::{Surface, Swapchain},
+    khr::{ DynamicRendering, Surface, Swapchain, Synchronization2 },
 };
-//use gpu_allocator::vulkan::*;
-use raw_window_handle::{HasRawDisplayHandle, HasRawWindowHandle};
+
+use raw_window_handle::{ HasRawDisplayHandle, HasRawWindowHandle };
 use std::borrow::Cow;
 use std::error::Error;
-use std::ffi::{CStr, CString};
+use std::ffi::{ CStr, CString };
 use std::os::raw::c_char;
-use std::sync::{Arc, RwLock};
+use std::sync::{ Arc, RwLock };
 
-use crate::renderer::DeviceCreateDesc;
-use crate::types::Handle;
 use crate::{
     allocate::allocator::{ AllocatorCreateDesc, Allocator },
-    backend::BackendSwapchainCreateDesc,
-    device::DeviceDetails,
-    renderer::{ BackendRenderer, RendererCreateDesc },
-    surface::SurfaceDetails,
-    types,
+    types::{ Handle, DeviceCreateDesc, DeviceDetails, ImageUsage, RendererCreateDesc, SurfaceDetails, SwapchainCreateDesc },
 };
 
-use super::device::{CommandPoolSelector, DeviceResources, CommandPool, SyncObjects};
-use super::swapchain::SwapchainImage;
-use super::types::VkImage;
 use super::{
     allocate::VulkanAllocator,
-    backend::VulkanBackend,
-    device::VulkanDevice,
+    device::{ CommandPoolSelector, CommandPool, DeviceResources, SyncObjects, VulkanDevice },
+    swapchain::{ SwapchainImage, VulkanSwapchain },
     surface::VulkanSurface,
-    swapchain::VulkanSwapchain,
+    types::VkImage,
 };
 
 pub struct VulkanRenderer {
@@ -43,8 +33,6 @@ pub struct VulkanRenderer {
 }
 
 pub struct Texture {
-    device: Arc<VulkanDevice>,
-
     pub texture_image:        vk::Image,
     pub texture_image_memory: vk::DeviceMemory,
     pub texture_image_view:   vk::ImageView,
@@ -135,18 +123,11 @@ impl VulkanRenderer {
             debug_callback,
         })
     }
-}
 
-impl BackendRenderer for VulkanRenderer {
-    type Backend   = VulkanBackend;
-    type Device    = VulkanDevice;
-    type Surface   = VulkanSurface;
-    type Swapchain = VulkanSwapchain;
-
-    fn create_surface<W: HasRawWindowHandle + HasRawDisplayHandle>(
+    pub(crate) fn create_surface<W: HasRawWindowHandle + HasRawDisplayHandle>(
         &self,
         window_handle: &W,
-    ) -> Result<Self::Surface, Box<dyn Error>> {
+    ) -> Result<VulkanSurface, Box<dyn Error>> {
         let surface = unsafe {
             ash_window::create_surface(
                 &self.entry,
@@ -163,9 +144,9 @@ impl BackendRenderer for VulkanRenderer {
         })
     }
 
-    fn enumerate_devices(
+    pub(crate) fn enumerate_devices(
         &self,
-        surface: Option<&Self::Surface>,
+        surface: Option<&VulkanSurface>,
     ) -> Result<Vec<DeviceDetails>, Box<dyn Error>> {
         let physical_devices = unsafe {
             self.instance
@@ -216,10 +197,10 @@ impl BackendRenderer for VulkanRenderer {
         Ok(details)
     }
 
-    fn create_device(
+    pub(crate) fn create_device(
         &self,
         create_desc: DeviceCreateDesc,
-    ) -> Result<Self::Device, Box<dyn Error>> {
+    ) -> Result<VulkanDevice, Box<dyn Error>> {
         let physical_devices = unsafe {
             self.instance
                 .enumerate_physical_devices()
@@ -420,10 +401,10 @@ impl BackendRenderer for VulkanRenderer {
         })
     }
 
-    fn get_surface_capabilities(
+    pub(crate) fn get_surface_capabilities(
         &self,
-        surface: &Self::Surface,
-        device:  &Self::Device,
+        surface: &VulkanSurface,
+        device:  &VulkanDevice,
     ) -> Result<SurfaceDetails, Box<dyn Error>> {
         let surface_formats = unsafe {
             surface.surface_loader.get_physical_device_surface_formats(device.physical_device, surface.surface)?
@@ -439,28 +420,28 @@ impl BackendRenderer for VulkanRenderer {
 
         let mut usages = Vec::new();
         if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) {
-            usages.push(types::ImageUsage::Color);
+            usages.push(ImageUsage::Color);
         }
         if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT) {
-            usages.push(types::ImageUsage::DepthStencil);
+            usages.push(ImageUsage::DepthStencil);
         }
         if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::SAMPLED) {
-            usages.push(types::ImageUsage::Sampled);
+            usages.push(ImageUsage::Sampled);
         }
         if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::STORAGE) {
-            usages.push(types::ImageUsage::Storage);
+            usages.push(ImageUsage::Storage);
         }
         if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::TRANSFER_SRC) {
-            usages.push(types::ImageUsage::TransferSrc);
+            usages.push(ImageUsage::TransferSrc);
         }                                                      
         if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::TRANSFER_DST) {
-            usages.push(types::ImageUsage::TransferDst);
+            usages.push(ImageUsage::TransferDst);
         }
         if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::TRANSIENT_ATTACHMENT) {
-            usages.push(types::ImageUsage::Transient);
+            usages.push(ImageUsage::Transient);
         }
         if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::INPUT_ATTACHMENT) {
-            usages.push(types::ImageUsage::Input);
+            usages.push(ImageUsage::Input);
         }
 
         Ok(SurfaceDetails {
@@ -475,14 +456,20 @@ impl BackendRenderer for VulkanRenderer {
         })
     }
 
-    fn create_swapchain<'a>(
+    pub(crate) fn create_swapchain<'a>(
         &self,
-        create_desc: BackendSwapchainCreateDesc<'a, Self::Backend>
-    ) -> Result<Self::Swapchain, Box<dyn Error>> {
+        create_desc: SwapchainCreateDesc<'a>
+    ) -> Result<VulkanSwapchain, Box<dyn Error>> {
+        let device:  &VulkanDevice  = create_desc.device.try_into()?;
+        let surface: &VulkanSurface = create_desc.surface.try_into()?;
+        let old_swapchain: Option<&VulkanSwapchain> = create_desc.old_swapchain
+            .map(|swapchain| swapchain.try_into())
+            .transpose()?;
+
         let surface_formats = unsafe {
-            create_desc.surface.surface_loader.get_physical_device_surface_formats(
-                create_desc.device.physical_device,
-                create_desc.surface.surface,
+            surface.surface_loader.get_physical_device_surface_formats(
+                device.physical_device,
+                surface.surface,
             )?
         };
 
@@ -490,9 +477,9 @@ impl BackendRenderer for VulkanRenderer {
             format.format == create_desc.format.into()
         }).expect("Could not find suitable surface format");
 
-        let swapchain_loader = Swapchain::new(&self.instance, &create_desc.device.device);
+        let swapchain_loader = Swapchain::new(&self.instance, &device.device);
         let swapchain_builder = vk::SwapchainCreateInfoKHR::builder()
-            .surface(create_desc.surface.surface)
+            .surface(surface.surface)
             .min_image_count(create_desc.image_count)
             .image_color_space(selected_format.color_space)
             .image_format(create_desc.format.into())
@@ -505,7 +492,7 @@ impl BackendRenderer for VulkanRenderer {
             .clipped(true)
             .image_array_layers(1);
 
-        let swapchain_create_info = if let Some(old_swapchain) = &create_desc.old_swapchain {
+        let swapchain_create_info = if let Some(old_swapchain) = old_swapchain {
             swapchain_builder.old_swapchain(old_swapchain.swapchain)
         } else {
             swapchain_builder
@@ -515,7 +502,7 @@ impl BackendRenderer for VulkanRenderer {
             swapchain_loader.create_swapchain(&swapchain_create_info, None).unwrap()
         };
 
-        let mut resources = create_desc.device.resources.write().unwrap();
+        let mut resources = device.resources.write().unwrap();
         let present_images = unsafe { swapchain_loader.get_swapchain_images(swapchain).unwrap() };
         let swapchain_images: Vec<_> = present_images
             .iter()
@@ -541,7 +528,7 @@ impl BackendRenderer for VulkanRenderer {
                     .build();
 
                 let image_view = unsafe {
-                    create_desc.device.device.create_image_view(&create_view_info, None).unwrap()
+                    device.device.create_image_view(&create_view_info, None).unwrap()
                 };
 
                 let vulkan_image = VkImage {
@@ -553,7 +540,7 @@ impl BackendRenderer for VulkanRenderer {
                 };
 
                 let image_key    = resources.images.insert(vulkan_image);
-                let image_handle = types::Handle::new(image_key);
+                let image_handle = Handle::new(image_key);
 
                 SwapchainImage {
                     image: image.clone(),
@@ -565,8 +552,8 @@ impl BackendRenderer for VulkanRenderer {
             }).collect();
 
         Ok(VulkanSwapchain {
-            device: create_desc.device.device.clone(),
-            present_queue: create_desc.device.graphics_pools.pools[0].queue,
+            device:        device.device.clone(),
+            present_queue: device.graphics_pools.pools[0].queue,
             swapchain_loader,
             swapchain,
             image_format: create_desc.format.into(),

@@ -1,12 +1,18 @@
-use std::{error::Error, sync::{RwLock, Arc}};
+use ash::{ vk, extensions::khr };
 
-use ash::{vk, extensions::khr};
+use std::{
+    error::Error,
+    sync::{ RwLock, Arc },
+};
 
-use crate::render_pass::PassRendererDesc;
+use crate::{
+    monarch::{ MonarchFrame, FrameVariant },
+    types::PassRendererDesc,
+};
 
 use super::{
     device::{ CommandPool, DeviceResources },
-    render_pass::VulkanPassRenderer,
+    pass_renderer::VulkanPassRenderer,
     swapchain::SwapchainImage,
 };
 
@@ -205,5 +211,27 @@ impl<'a> VulkanFrame<'a> {
         });
 
         Ok(())
+    }
+}
+
+impl<'a> TryFrom<&'a MonarchFrame<'a>> for &'a VulkanFrame<'a> {
+    type Error = Box<dyn Error>;
+
+    fn try_from(frame: &'a MonarchFrame<'a>) -> Result<Self, Self::Error> {
+        match &frame.0 {
+            FrameVariant::Vulkan(frame) => Ok(&frame),
+            //_ => Err("frame is not a Vulkan frame".into()),
+        }
+    }
+}
+
+impl<'a> TryFrom<MonarchFrame<'a>> for VulkanFrame<'a> {
+    type Error = Box<dyn Error>;
+
+    fn try_from(frame: MonarchFrame<'a>) -> Result<Self, Self::Error> {
+        match frame.0 {
+            FrameVariant::Vulkan(frame) => Ok(frame),
+            //_ => Err("frame is not a Vulkan frame".into()),
+        }
     }
 }

@@ -1,8 +1,5 @@
 use ash::vk;
-
-use crate::device::DeviceType;
-
-use super::super::{ types, render_pass };
+use crate::types;
 
 impl From<vk::Extent2D> for types::Extent2D<u32> {
     fn from(extent: vk::Extent2D) -> Self {
@@ -60,15 +57,15 @@ impl From<types::Rect2D<i32, u32>> for vk::Rect2D {
     }
 }
 
-impl From<vk::PhysicalDeviceType> for DeviceType {
+impl From<vk::PhysicalDeviceType> for types::DeviceType {
     fn from(device_type: vk::PhysicalDeviceType) -> Self {
         match device_type {
-            vk::PhysicalDeviceType::OTHER          => DeviceType::Unknown,
-            vk::PhysicalDeviceType::DISCRETE_GPU   => DeviceType::Discrete,
-            vk::PhysicalDeviceType::INTEGRATED_GPU => DeviceType::Integrated,
-            vk::PhysicalDeviceType::VIRTUAL_GPU    => DeviceType::Virtual,
-            vk::PhysicalDeviceType::CPU            => DeviceType::CPU,
-            _                                      => DeviceType::Unknown,
+            vk::PhysicalDeviceType::OTHER          => types::DeviceType::Unknown,
+            vk::PhysicalDeviceType::DISCRETE_GPU   => types::DeviceType::Discrete,
+            vk::PhysicalDeviceType::INTEGRATED_GPU => types::DeviceType::Integrated,
+            vk::PhysicalDeviceType::VIRTUAL_GPU    => types::DeviceType::Virtual,
+            vk::PhysicalDeviceType::CPU            => types::DeviceType::CPU,
+            _                                      => types::DeviceType::Unknown,
         }
     }
 }
@@ -478,8 +475,8 @@ impl From<types::ShaderStage> for vk::ShaderStageFlags {
     }
 }
 
-impl From<render_pass::Viewport> for vk::Viewport {
-    fn from(viewport: render_pass::Viewport) -> Self {
+impl From<types::Viewport> for vk::Viewport {
+    fn from(viewport: types::Viewport) -> Self {
         Self {
             x:         viewport.bounds.offset.x,
             y:         viewport.bounds.offset.y,

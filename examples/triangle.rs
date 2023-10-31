@@ -1,24 +1,6 @@
-//use monarch::vulkan::Monarch;
-
-// use ash::util::*;
-// use ash::vk;
-// use monarch::*;
-// use std::default::Default;
-// use std::ffi::CStr;
-// use std::io::Cursor;
-// use std::mem;
-// use std::mem::align_of;
-
-//use std::mem::size_of;
-
 use monarch::{
-    device::{DeviceType, BeginFrameDesc},
-    monarch::Monarch,
-    renderer::{RendererCreateDesc, DeviceCreateDesc},
-    swapchain::SwapchainCreateDesc,
-    types::{ MonarchBackend, ImageFormat, ImageUsage, PresentMode, Extent2D, ShaderDesc, ShaderEntry, GraphicsStateDesc, BlendState, PrimitiveTopology, FrontFace, PolygonMode, Shader, Handle, CommandPoolType, },
-    render_pass::{DrawDesc, DrawArea, PassRendererDesc},
-    backend::{MonarchDevice, MonarchSwapchain},
+    monarch::{ Monarch, MonarchBackend, MonarchDevice, MonarchSwapchain },
+    types,
 };
 
 use raw_window_handle::HasRawDisplayHandle;
@@ -60,7 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let monarch = Monarch::initialize(
         MonarchBackend::Vulkan,
-        RendererCreateDesc {
+        types::RendererCreateDesc {
             application_name:    title,
             application_version: 1,
             raw_display_handle:  Some(window.raw_display_handle()),
@@ -71,45 +53,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let surface        = monarch.create_surface(&window)?;
     let device_details = monarch.enumerate_devices(Some(&surface))?;
     let device_id      = device_details.iter()
-        .find(|device_details| device_details.device_type == DeviceType::Discrete)
+        .find(|device_details| device_details.device_type == types::DeviceType::Discrete)
         .map(|device_details| {
             println!("Selected device details: {:?}", device_details);
             device_details.device_id
         });
 
-    let mut device = monarch.create_device(DeviceCreateDesc {
+    let mut device = monarch.create_device(types::DeviceCreateDesc {
         device_id: device_id.unwrap(),
         graphics_pools: 1,
         compute_pools:  0,
         transfer_pools: 0,
     })?;
 
-    let mut swapchain = monarch.create_swapchain(SwapchainCreateDesc {
+    let mut swapchain = monarch.create_swapchain(types::SwapchainCreateDesc {
         device:        &device,
         surface:       &surface,
-        format:        ImageFormat::B8G8R8A8SRGB,
+        format:        types::ImageFormat::B8G8R8A8SRGB,
         //format:        ImageFormat::R8G8B8A8SRGB,
-        usage:         ImageUsage::Color,
-        present_mode:  PresentMode::Fifo,
+        usage:         types::ImageUsage::Color,
+        present_mode:  types::PresentMode::Fifo,
         image_count:   4,
-        extent:        Extent2D { width: 1920, height: 1080 },
+        extent:        types::Extent2D { width: 1920, height: 1080 },
         old_swapchain: None,
     })?;
 
-    let shader = device.create_shader(&ShaderDesc {
+    let shader = device.create_shader(&types::ShaderDesc {
         debug_name:      Some("triangle".to_string()),
-        vertex_shader:   ShaderEntry { byte_code: include_bytes!("assets/shaders/bin/triangle.vert.spv").to_vec(), entry_point: "main".to_string() },
-        fragment_shader: ShaderEntry { byte_code: include_bytes!("assets/shaders/bin/triangle.frag.spv").to_vec(), entry_point: "main".to_string() },
+        vertex_shader:   types::ShaderEntry { byte_code: include_bytes!("assets/shaders/bin/triangle.vert.spv").to_vec(), entry_point: "main".to_string() },
+        fragment_shader: types::ShaderEntry { byte_code: include_bytes!("assets/shaders/bin/triangle.frag.spv").to_vec(), entry_point: "main".to_string() },
         bind_groups:     Vec::new(),
-        graphics_state:  GraphicsStateDesc {
+        graphics_state:  types::GraphicsStateDesc {
             depth_test:         None,
             stencil_test:       None,
             blend_state:        None,
-            primitive_topology: PrimitiveTopology::TriangleList,
+            primitive_topology: types::PrimitiveTopology::TriangleList,
             enable_cull:        false,
-            front_face:         FrontFace::Clockwise,
+            front_face:         types::FrontFace::Clockwise,
             line_width:         1.0,
-            polygon_mode:       PolygonMode::Fill,
+            polygon_mode:       types::PolygonMode::Fill,
             buffer_bindings:    Vec::new(),
             //buffer_bindings:    vec![
             //    BufferBinding {
@@ -151,16 +133,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn render(
     device:    &mut MonarchDevice,
     swapchain: &mut MonarchSwapchain,
-    shader:    Handle<Shader>,
+    shader:    types::Handle<types::Shader>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let frame = device.begin_frame(BeginFrameDesc {
-        pool_type: CommandPoolType::Graphics,
+    let frame = device.begin_frame(types::BeginFrameDesc {
+        pool_type: types::FrameType::Graphics,
         swapchain: Some(&swapchain),
     })?;
     
     let frame_image   = frame.swapchain_image_handle().ok_or("Unable to find swapchain image")?;
-    let pass_renderer = frame.begin_rendering(PassRendererDesc {
-        draw_area: DrawArea {
+    let pass_renderer = frame.begin_rendering(types::PassRendererDesc {
+        draw_area: types::DrawArea {
             draw_count: 1,                                   
             bounds:     None,
             viewport:   None,
@@ -170,7 +152,7 @@ fn render(
         depth_stencil_attachment: None,
     })?;
     
-    pass_renderer.draw(&DrawDesc {
+    pass_renderer.draw(&types::DrawDesc {
         shader,
         triangles: 1,
     })?;
