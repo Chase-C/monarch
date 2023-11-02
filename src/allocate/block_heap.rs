@@ -17,7 +17,7 @@ pub(crate) struct BlockHeap<D: DeviceAllocator> {
 impl<D: DeviceAllocator> BlockHeap<D> {
     pub(crate) fn allocate(
         &mut self,
-        create_desc: AllocationCreateDesc<'_>,
+        create_desc: AllocationCreateDesc<'_, D::Buffer, D::Texture>,
         device:      &D,
         size:        u32,
     ) -> Result<Allocation<D>, AllocationError> {
@@ -47,7 +47,7 @@ impl<D: DeviceAllocator> BlockHeap<D> {
             }
         }
 
-        let block_size = if is_dedicated { size } else { self.block_size };
+        let block_size = if is_dedicated || personal_block { size } else { self.block_size };
         let mut mem_block = MemoryBlock::new(
             MemoryBlockCreateDesc {
                 device,
@@ -87,8 +87,8 @@ impl<D: DeviceAllocator> BlockHeap<D> {
             memory_block_index: block_index as u32,
             device_memory,
             heap_type,
-            is_dedicated:       false,
-            name:               Some(create_desc.name.into()),
+            is_dedicated: false,
+            name:         Some(create_desc.name.into()),
         })
     }
 

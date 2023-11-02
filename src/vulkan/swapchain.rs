@@ -1,4 +1,4 @@
-use std::error::Error;
+use std::{error::Error, sync::Arc};
 
 use ash::vk;
 use ash::extensions::khr;
@@ -18,7 +18,7 @@ pub(crate) struct SwapchainImage {
 }
 
 pub(crate) struct VulkanSwapchain {
-    pub(crate) device:        ash::Device,
+    pub(crate) device:        Arc<ash::Device>,
     pub(crate) present_queue: vk::Queue,
 
     pub(crate) swapchain_loader: khr::Swapchain,

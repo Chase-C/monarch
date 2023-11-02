@@ -11,26 +11,6 @@ use winit::{
     window::WindowBuilder,
 };
 
-// use monarch::vulkan::swapchain::MonarchSwapchain;
-
-// #[derive(Clone, Debug, Copy)]
-// struct Vertex {
-//     pos: [f32; 4],
-//     color: [f32; 4],
-// }
-
-// Simple offset_of macro akin to C++ offsetof
-#[macro_export]
-macro_rules! offset_of {
-    ($base:path, $field:ident) => {{
-        #[allow(unused_unsafe)]
-        unsafe {
-            let b: $base = mem::zeroed();
-            (&b.$field as *const _ as isize) - (&b as *const _ as isize)
-        }
-    }};
-}
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let title          = "Monarch Triangle Example";
     let mut event_loop = EventLoop::new();
@@ -79,20 +59,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let shader = device.create_shader(&types::ShaderDesc {
         debug_name:      Some("triangle".to_string()),
-        vertex_shader:   types::ShaderEntry { byte_code: include_bytes!("assets/shaders/bin/triangle.vert.spv").to_vec(), entry_point: "main".to_string() },
-        fragment_shader: types::ShaderEntry { byte_code: include_bytes!("assets/shaders/bin/triangle.frag.spv").to_vec(), entry_point: "main".to_string() },
+        vertex_shader:   types::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle.vert.spv").to_vec(), entry_point: "main".to_string() },
+        fragment_shader: types::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle.frag.spv").to_vec(), entry_point: "main".to_string() },
         bind_groups:     Vec::new(),
         graphics_state:  types::GraphicsStateDesc {
-            //buffer_bindings:    vec![
-            //    BufferBinding {
-            //        stride:     size_of::<Vertex>(),
-            //        input_rate: VertexInputRate::Vertex,
-            //        attributes: vec![
-            //            BufferAttributes { offset: offset_of!(Vertex, pos)   as u32, format: ImageFormat::R32G32B32A32Float },
-            //            BufferAttributes { offset: offset_of!(Vertex, color) as u32, format: ImageFormat::R32G32B32A32Float },
-            //        ],
-            //    },
-            //],
             color_formats: vec![ swapchain.image_format() ],
             ..Default::default()
         },

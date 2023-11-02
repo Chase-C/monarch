@@ -2,8 +2,6 @@ use std::fmt::Debug;
 
 use thiserror::Error;
 
-use super::super::types::{ Handle, Buffer, Texture };
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MemoryLocation {
     GpuOnly,
@@ -12,14 +10,14 @@ pub enum MemoryLocation {
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum AllocationScheme {
-    DedicatedBuffer(Handle<Buffer>),
-    DedicatedImage(Handle<Texture>),
-    ManagedBuffer(Handle<Buffer>),
-    ManagedImage(Handle<Texture>),
+pub enum AllocationScheme<Buffer, Texture> {
+    DedicatedBuffer(Buffer),
+    DedicatedImage(Texture),
+    ManagedBuffer(Buffer),
+    ManagedImage(Texture),
 }
 
-impl AllocationScheme {
+impl<Buffer, Texture> AllocationScheme<Buffer, Texture> {
     pub fn is_dedicated(&self) -> bool {
         match self {
             Self::DedicatedBuffer(_) | Self::DedicatedImage(_) => true,
@@ -40,7 +38,7 @@ pub trait DeviceMemoryRequirements {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct AllocationCreateDesc<'a> {
+pub struct AllocationCreateDesc<'a, Buffer, Texture> {
     // Name of the allocation, for tracking and debugging purposes
     pub name: &'a str,
     // Location where the memory allocation should be stored
@@ -48,7 +46,7 @@ pub struct AllocationCreateDesc<'a> {
     // If the resource is linear (buffer / linear texture) or a regular (tiled) texture.
     pub layout: MemoryLayout,
     // Determines how this allocation should be managed.
-    pub scheme: AllocationScheme,
+    pub scheme: AllocationScheme<Buffer, Texture>,
 }
 
 pub type Alignment = u32;
@@ -76,9 +74,12 @@ pub trait DeviceAllocator {
     type MemoryRequirements: DeviceMemoryRequirements + Copy + Debug;
     type MemoryType:         Copy + Debug;
 
+    type Buffer;
+    type Texture;
+
     fn memory_requirements(
         &self,
-        scheme: AllocationScheme,
+        scheme: &AllocationScheme<Self::Buffer, Self::Texture>,
     ) -> Self::MemoryRequirements;
 
     fn memory_type_for_usage(
@@ -91,7 +92,7 @@ pub trait DeviceAllocator {
         &self,
         size:        u32,
         memory_type: Self::MemoryType,
-        scheme:      AllocationScheme,
+        scheme:      &AllocationScheme<Self::Buffer, Self::Texture>,
         mapped:      bool,
     ) -> Result<Self::Memory, AllocationError>;
 

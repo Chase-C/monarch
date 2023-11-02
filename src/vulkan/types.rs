@@ -4,7 +4,7 @@ use crate::allocate::allocation::Allocation;
 
 use super::allocate::VulkanAllocator;
 
-pub(crate) struct VkImage {
+pub(crate) struct VkTexture {
     pub(crate) image:      vk::Image,
     pub(crate) image_view: vk::ImageView,
     pub(crate) format:     vk::Format,
@@ -16,7 +16,6 @@ pub(crate) struct VkBuffer {
     pub(crate) buffer:     vk::Buffer,
     pub(crate) allocation: Option<Allocation<VulkanAllocator>>,
     pub(crate) size:       u64,
-    pub(crate) mapped_ptr: *mut u8,
 }
 
 pub(crate) struct VkFramebuffer {

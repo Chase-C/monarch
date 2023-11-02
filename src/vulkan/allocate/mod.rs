@@ -1,11 +1,13 @@
+use std::sync::Arc;
+
 use ash::vk;
 
-use crate::allocate::types::{
+use crate::allocate::{
     AllocationScheme, AllocationError, DeviceAllocator, DeviceMemory, SendSyncPtr, DeviceMemoryRequirements, MemoryLocation,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct VulkanMemory {
+pub(crate) struct VulkanMemory {
     pub(crate) device_memory: vk::DeviceMemory,
     pub(crate) mapped_ptr:    Option<SendSyncPtr>,
 }
@@ -17,26 +19,26 @@ impl DeviceMemory for VulkanMemory {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct VulkanMemoryRequirements(vk::MemoryRequirements);
+pub(crate) struct VulkanMemoryRequirements(vk::MemoryRequirements);
 
 impl DeviceMemoryRequirements for VulkanMemoryRequirements {
     fn size(&self)      -> u32 { self.0.size      as _ }
     fn alignment(&self) -> u32 { self.0.alignment as _ }
 }
 
-pub struct VulkanAllocator {
-    device:       ash::Device,
+pub(crate) struct VulkanAllocator {
+    device:       Arc<ash::Device>,
     memory_types: Vec<vk::MemoryType>,
 }
 
 impl VulkanAllocator {
-    pub fn new(
+    pub(crate) fn new(
         instance:        ash::Instance,
-        device:          ash::Device,
-        physical_device: vk::PhysicalDevice,
+        device:          Arc<ash::Device>,
+        physical_device: &vk::PhysicalDevice,
     ) -> Self {
         let mem_props = unsafe {
-            instance.get_physical_device_memory_properties(physical_device)
+            instance.get_physical_device_memory_properties(*physical_device)
         };
 
         let memory_types = mem_props.memory_types[..mem_props.memory_type_count as _].into();
@@ -64,19 +66,23 @@ impl DeviceAllocator for VulkanAllocator {
     type MemoryRequirements = VulkanMemoryRequirements;
     type MemoryType         = u32;
 
+    type Buffer  = vk::Buffer;
+    type Texture = vk::Image;
+
     fn memory_requirements(
         &self,
-        scheme: AllocationScheme,
+        scheme: &AllocationScheme<Self::Buffer, Self::Texture>
     ) -> Self::MemoryRequirements {
-        /*
         match scheme {
-            AllocationScheme::DedicatedBuffer(buffer) | AllocationScheme::ManagedBuffer(buffer) =>
-                unsafe { self.device.get_buffer_memory_requirements(buffer) }
-            AllocationScheme::DedicatedImage(image) | AllocationScheme::ManagedImage(image) =>
-                unsafe { self.device.get_image_memory_requirements(image) }
+            AllocationScheme::DedicatedBuffer(buffer) | AllocationScheme::ManagedBuffer(buffer) => {
+                let requirements = unsafe { self.device.get_buffer_memory_requirements(*buffer) };
+                VulkanMemoryRequirements(requirements)
+            },
+            AllocationScheme::DedicatedImage(image) | AllocationScheme::ManagedImage(image) => {
+                let requirements = unsafe { self.device.get_image_memory_requirements(*image) };
+                VulkanMemoryRequirements(requirements)
+            },
         }
-        */
-        todo!()
     }
 
     fn memory_type_for_usage(
@@ -116,10 +122,10 @@ impl DeviceAllocator for VulkanAllocator {
         &self,
         size:        u32,
         memory_type: Self::MemoryType,
-        scheme:      AllocationScheme,
+        scheme:      &AllocationScheme<Self::Buffer, Self::Texture>,
         mapped:      bool,
     ) -> Result<Self::Memory, AllocationError> {
-        let (dedicated_allocation, device_memory) = {
+        let (_dedicated_allocation, device_memory) = {
             let allocation_flags = vk::MemoryAllocateFlags::DEVICE_ADDRESS;
             let mut flags_info   = vk::MemoryAllocateFlagsInfo::builder().flags(allocation_flags);
             let alloc_info       = vk::MemoryAllocateInfo::builder()
@@ -131,24 +137,21 @@ impl DeviceAllocator for VulkanAllocator {
             let mut dedicated_memory_info = vk::MemoryDedicatedAllocateInfo::builder();
             let (dedicated_allocation, alloc_info) = match scheme {
                 AllocationScheme::DedicatedBuffer(buffer) => {
-                    //dedicated_memory_info = dedicated_memory_info.buffer(buffer);
-                    //(true, alloc_info.push_next(&mut dedicated_memory_info))
-                    todo!()
+                    dedicated_memory_info = dedicated_memory_info.buffer(*buffer);
+                    (true, alloc_info.push_next(&mut dedicated_memory_info))
                 }
                 AllocationScheme::DedicatedImage(image) => {
-                    //dedicated_memory_info = dedicated_memory_info.image(image);
-                    //(true, alloc_info.push_next(&mut dedicated_memory_info))
-                    todo!()
+                    dedicated_memory_info = dedicated_memory_info.image(*image);
+                    (true, alloc_info.push_next(&mut dedicated_memory_info))
                 }
                 _ => (false, alloc_info),
             };
 
-            let device_memory = unsafe { self.device.allocate_memory(&alloc_info, None) }.map_err(|e| match e {
+            let device_memory = unsafe {
+                self.device.allocate_memory(&alloc_info, None)
+            }.map_err(|e| match e {
                 vk::Result::ERROR_OUT_OF_DEVICE_MEMORY => AllocationError::OutOfMemory,
-                e => AllocationError::Internal(format!(
-                    "Unexpected error in vkAllocateMemory: {:?}",
-                    e
-                )),
+                e => AllocationError::Internal(format!("Unexpected error in vkAllocateMemory: {:?}", e)),
             })?;
 
             (dedicated_allocation, device_memory)
@@ -157,7 +160,7 @@ impl DeviceAllocator for VulkanAllocator {
         let mapped_ptr = mapped.then(|| unsafe {
             self.device.map_memory(device_memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())
                 .map_err(|e| {
-                    unsafe { self.device.free_memory(device_memory, None) };
+                    self.device.free_memory(device_memory, None);
                     AllocationError::FailedToMap(e.to_string())
                 })
                 .and_then(|p| {

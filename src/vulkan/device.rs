@@ -1,6 +1,5 @@
 use ash::util::read_spv;
-use ash::vk::{ ColorComponentFlags, DescriptorBindingFlags };
-use ash::{ Device, vk };
+use ash::vk;
 use slotmap::{ SlotMap, DefaultKey };
 use std::error::Error;
 use std::ffi::CString;
@@ -9,23 +8,23 @@ use std::sync::{RwLock, Arc};
 
 //use crate::backend::BackendRenderPassDesc;
 use crate::{
-    allocate::allocator::Allocator,
+    allocate,
     monarch::{ MonarchDevice, DeviceVariant},
-    types::{ Handle, BeginFrameDesc, BlendState, Shader, ShaderDesc, BindGroupLayout, BindGroupLayoutDesc, BindGroup, BindGroupDesc, FrameType, Semaphore },
+    types,
 };
 
 use super::{
     allocate::VulkanAllocator,
     frame::{ VulkanFrame, SwapchainFrame },
     swapchain::VulkanSwapchain,
-    types::{ VkBuffer, VkImage, VkShader, VkBindGroupLayout, VkBindGroup, VkSemaphore },
+    types::{ VkBuffer, VkTexture, VkShader, VkBindGroupLayout, VkBindGroup, VkSemaphore },
 };
 
 pub(crate) struct VulkanDevice {
-    pub(crate) device:            Device,
+    pub(crate) device:            Arc<ash::Device>,
     pub(crate) physical_device:   vk::PhysicalDevice,
     pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
-    pub(crate) allocator:         Allocator<VulkanAllocator>,
+    pub(crate) allocator:         allocate::Allocator<VulkanAllocator>,
     pub(crate) graphics_pools:    CommandPoolSelector,
     pub(crate) compute_pools:     CommandPoolSelector,
     pub(crate) transfer_pools:    CommandPoolSelector,
@@ -36,7 +35,7 @@ pub(crate) struct VulkanDevice {
 pub(crate) struct DeviceResources {
     pub(crate) shaders:            SlotMap<DefaultKey, VkShader>,
     pub(crate) buffers:            SlotMap<DefaultKey, VkBuffer>,
-    pub(crate) images:             SlotMap<DefaultKey, VkImage>,
+    pub(crate) textures:           SlotMap<DefaultKey, VkTexture>,
     pub(crate) bind_group_layouts: SlotMap<DefaultKey, VkBindGroupLayout>,
     pub(crate) bind_groups:        SlotMap<DefaultKey, VkBindGroup>,
     pub(crate) semaphores:         SlotMap<DefaultKey, VkSemaphore>,
@@ -59,8 +58,8 @@ pub(crate) struct CommandPool {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SyncObjects {
-    pub(crate) image_acquired:  Handle<Semaphore>,
-    pub(crate) render_finished: Handle<Semaphore>,
+    pub(crate) image_acquired:  types::Handle<types::Semaphore>,
+    pub(crate) render_finished: types::Handle<types::Semaphore>,
     pub(crate) in_flight_fence: vk::Fence,
 }
 
@@ -76,8 +75,8 @@ impl CommandPoolSelector {
 impl VulkanDevice {
     pub fn create_bind_group_layout(
         &self,
-        layout_desc: &BindGroupLayoutDesc,
-    ) -> Result<Handle<BindGroupLayout>, Box<dyn Error>> {
+        layout_desc: &types::BindGroupLayoutDesc,
+    ) -> Result<types::Handle<types::BindGroupLayout>, Box<dyn Error>> {
         let mut bindings = layout_desc.bindings
             .iter()
             .enumerate()
@@ -100,7 +99,7 @@ impl VulkanDevice {
                 ..Default::default()
             });
 
-            let mut flags = layout_desc.bindings.iter().map(|_| { DescriptorBindingFlags::empty() }).collect::<Vec<_>>();
+            let mut flags = layout_desc.bindings.iter().map(|_| { vk::DescriptorBindingFlags::empty() }).collect::<Vec<_>>();
             flags.push(
                 // Use a variable number of descriptors in an array
                 vk::DescriptorBindingFlags::VARIABLE_DESCRIPTOR_COUNT |
@@ -134,13 +133,13 @@ impl VulkanDevice {
             update_after_bind: layout_desc.variable_binding.is_some(),
         });
 
-        Ok(Handle::new(key))
+        Ok(types::Handle::new(key))
     }
 
     pub fn create_bind_group(
         &self,
-        bind_group_desc: &BindGroupDesc,
-    ) -> Result<Handle<BindGroup>, Box<dyn Error>> {
+        bind_group_desc: &types::BindGroupDesc,
+    ) -> Result<types::Handle<types::BindGroup>, Box<dyn Error>> {
         let resources = self.resources.read().unwrap();
         let bind_group_layout = resources.bind_group_layouts
             .get(bind_group_desc.layout.key)
@@ -196,13 +195,13 @@ impl VulkanDevice {
             descriptor_set,
         });
 
-        Ok(Handle::new(key))
+        Ok(types::Handle::new(key))
     }
 
     pub fn create_shader(
         &self,
-        shader_desc: &ShaderDesc,
-    ) -> Result<Handle<Shader>, Box<dyn Error>> {
+        shader_desc: &types::ShaderDesc,
+    ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
         let resources = self.resources.read().unwrap();
         let bind_group_layouts = shader_desc.bind_groups
             .iter()
@@ -356,12 +355,12 @@ impl VulkanDevice {
                         src_alpha_blend_factor: vk::BlendFactor::ONE,
                         dst_alpha_blend_factor: vk::BlendFactor::ZERO,
                         alpha_blend_op:         vk::BlendOp::ADD,
-                        color_write_mask:       ColorComponentFlags::RGBA,
+                        color_write_mask:       vk::ColorComponentFlags::RGBA,
                     })
                     .collect::<Vec<_>>();
                 (vk::PipelineColorBlendStateCreateInfo::builder(), blend_attachments)
             },
-            Some(BlendState { attachments, constant_color }) => {
+            Some(types::BlendState { attachments, constant_color }) => {
                 let blend_attachments = attachments
                     .iter()
                     .map(|attachment| match attachment {
@@ -374,7 +373,7 @@ impl VulkanDevice {
                                 src_alpha_blend_factor: attachment.src_alpha_factor.into(),
                                 dst_alpha_blend_factor: attachment.dst_alpha_factor.into(),
                                 alpha_blend_op:         attachment.alpha_op.into(),
-                                color_write_mask:       ColorComponentFlags::RGBA,
+                                color_write_mask:       vk::ColorComponentFlags::RGBA,
                         }
                     })
                     .collect::<Vec<_>>();
@@ -444,20 +443,20 @@ impl VulkanDevice {
             pipeline: graphic_pipeline,
         });
 
-        Ok(Handle::new(key))
+        Ok(types::Handle::new(key))
     }
 
     pub(crate) fn begin_frame<'a>(
         &'a mut self,
-        desc: BeginFrameDesc<'a>,
+        desc: types::BeginFrameDesc<'a>,
     ) -> Result<VulkanFrame<'a>, Box<dyn Error>> {
         let device    = &self.device;
         let resources = &self.resources;
 
         let command_pool = match desc.pool_type {
-            FrameType::Graphics => self.graphics_pools.next(),
-            FrameType::Compute  => self.compute_pools.next(),
-            FrameType::Transfer => self.transfer_pools.next(),
+            types::FrameType::Graphics => self.graphics_pools.next(),
+            types::FrameType::Compute  => self.compute_pools.next(),
+            types::FrameType::Transfer => self.transfer_pools.next(),
         };
 
         unsafe {
@@ -523,6 +522,140 @@ impl VulkanDevice {
             command_buffer,
             swapchain,
         })
+    }
+
+    pub fn create_buffer(
+        &mut self,
+        buffer_desc: &types::BufferDesc,
+    ) -> Result<types::Handle<types::Buffer>, Box<dyn Error>> {
+        let buffer_create_info = vk::BufferCreateInfo::builder()
+            .size(buffer_desc.size as u64)
+            .usage(buffer_desc.usage.into())
+            .sharing_mode(vk::SharingMode::EXCLUSIVE);
+
+        let buffer = unsafe {
+            self.device.create_buffer(&buffer_create_info, None)?
+        };
+
+        let allocation = self.allocator.allocate(allocate::AllocationCreateDesc {
+            name:     &buffer_desc.debug_name.clone().unwrap_or("Unnamed Buffer".into()),
+            location: buffer_desc.location.into(),
+            layout:   allocate::MemoryLayout::Linear,
+            scheme:   allocate::AllocationScheme::ManagedBuffer(buffer),
+        })?;
+
+        unsafe {
+            self.device.bind_buffer_memory(
+                buffer,
+                allocation.memory().device_memory,
+                allocation.offset(),
+            )?
+        };
+
+        let size      = allocation.size() as u64;
+        let vk_buffer = VkBuffer { buffer, allocation: Some(allocation), size };
+        let key       = self.resources.write().unwrap().buffers.insert(vk_buffer);
+
+        Ok(types::Handle::new(key))
+    }
+
+    pub fn create_texture(
+        &mut self,
+        texture_desc: &types::TextureDesc,
+    ) -> Result<types::Handle<types::Buffer>, Box<dyn Error>> {
+        let (image_type, view_type) = if texture_desc.dimensions[2] > 1 {
+            (vk::ImageType::TYPE_3D, vk::ImageViewType::TYPE_3D)
+        } else if texture_desc.dimensions[1] > 1 {
+            (vk::ImageType::TYPE_2D, vk::ImageViewType::TYPE_2D)
+        } else {
+            (vk::ImageType::TYPE_1D, vk::ImageViewType::TYPE_1D)
+        };
+
+        let image_create_info = vk::ImageCreateInfo::builder()
+            .image_type(image_type)
+            .format(texture_desc.format.into())
+            .extent(vk::Extent3D {
+                width:  texture_desc.dimensions[0],
+                height: texture_desc.dimensions[1],
+                depth:  texture_desc.dimensions[2],
+            })
+            .mip_levels(texture_desc.mip_levels)
+            //.array_layers(image_desc.array_layers)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(texture_desc.usage.into())
+            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .initial_layout(vk::ImageLayout::UNDEFINED);
+
+        let image = unsafe {
+            self.device.create_image(&image_create_info, None)?
+        };
+
+        let allocation = self.allocator.allocate(allocate::AllocationCreateDesc {
+            name:     &texture_desc.debug_name.clone().unwrap_or("Unnamed Buffer".into()),
+            location: allocate::MemoryLocation::GpuOnly,
+            layout:   allocate::MemoryLayout::Tiled,
+            scheme:   allocate::AllocationScheme::ManagedImage(image),
+        })?;
+
+        unsafe {
+            self.device.bind_image_memory(
+                image,
+                allocation.memory().device_memory,
+                allocation.offset(),
+            )?
+        };
+
+        let image_view_create_info = vk::ImageViewCreateInfo::builder()
+            .image(image)
+            .view_type(view_type)
+            .format(texture_desc.format.into())
+            .subresource_range(vk::ImageSubresourceRange {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                base_mip_level: 0,
+                level_count: texture_desc.mip_levels,
+                base_array_layer: 0,
+                layer_count: 1,
+            });
+
+        let image_view = unsafe {
+            self.device.create_image_view(&image_view_create_info, None)?
+        };
+
+        let sampler = texture_desc.sampler.as_ref().map(|sampler_desc| {
+            let sampler_create_info = vk::SamplerCreateInfo::builder()
+                .mag_filter(sampler_desc.mag_filter.into())
+                .min_filter(sampler_desc.min_filter.into())
+                .mipmap_mode(vk::SamplerMipmapMode::LINEAR)
+                .address_mode_u(sampler_desc.wrap_mode.into())
+                .address_mode_v(sampler_desc.wrap_mode.into())
+                .address_mode_w(sampler_desc.wrap_mode.into())
+                .anisotropy_enable(sampler_desc.enable_anisotropy)
+                .max_anisotropy(16.0)
+                .border_color(vk::BorderColor::INT_OPAQUE_BLACK)
+                .unnormalized_coordinates(false)
+                .compare_enable(sampler_desc.compare_op.is_some())
+                .compare_op(sampler_desc.compare_op.unwrap_or(types::CompareOp::Always).into())
+                .mipmap_mode(vk::SamplerMipmapMode::LINEAR)
+                .min_lod(0.0)
+                .max_lod(0.0)
+                .mip_lod_bias(0.0);
+
+            unsafe {
+                self.device.create_sampler(&sampler_create_info, None)
+            }
+        }).transpose()?;
+
+        let texture = VkTexture {
+            image,
+            image_view,
+            format: texture_desc.format.into(),
+            sampler,
+            allocation: Some(allocation),
+        };
+
+        let key = self.resources.write().unwrap().textures.insert(texture);
+        Ok(types::Handle::new(key))
     }
 }
 

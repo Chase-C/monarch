@@ -67,11 +67,11 @@ impl<'a> VulkanFrame<'a> {
         let resources = self.resources.read().unwrap();
         let color_attachments = desc.color_attachments.iter()
             .map(|attachment| {
-                let image = resources.images.get(attachment.key)
+                let texture = resources.textures.get(attachment.key)
                     .ok_or("Unable to find attachment image")?;
 
                 Ok(vk::RenderingAttachmentInfo {
-                    image_view:   image.image_view,
+                    image_view:   texture.image_view,
                     image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
                     load_op:      vk::AttachmentLoadOp::CLEAR,
                     store_op:     vk::AttachmentStoreOp::STORE,
@@ -89,11 +89,11 @@ impl<'a> VulkanFrame<'a> {
             .render_area(bounds);
 
         let attachment_info = if let Some(depth_stencil_attachment) = desc.depth_stencil_attachment {
-            let image = resources.images.get(depth_stencil_attachment.key)
+            let texture = resources.textures.get(depth_stencil_attachment.key)
                 .ok_or("Unable to find image")?;
 
             Some(vk::RenderingAttachmentInfo {
-                image_view:   image.image_view,
+                image_view:   texture.image_view,
                 image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
                 load_op:      vk::AttachmentLoadOp::CLEAR,
                 store_op:     vk::AttachmentStoreOp::STORE,
@@ -113,7 +113,6 @@ impl<'a> VulkanFrame<'a> {
         }
 
         unsafe {
-            //self.device.begin_command_buffer(self.command_buffer, &vk::CommandBufferBeginInfo::builder())?;
             self.device.cmd_begin_rendering(self.command_buffer, &rendering_info);
             self.device.cmd_set_viewport(self.command_buffer, 0, &[ viewport ]);
             self.device.cmd_set_scissor(self.command_buffer, 0, &[ scissor ]);

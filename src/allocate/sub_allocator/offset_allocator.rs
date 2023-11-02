@@ -1,3 +1,7 @@
+use log::{ debug, warn };
+//use test_log::test;
+//use env_logger;
+
 use super::super::small_float::*;
 
 const NUM_TOP_BINS:         u32 = 32;
@@ -66,6 +70,18 @@ struct Node {
 
 impl Node {
     const UNUSED: u32 = 0xffffffff;
+
+    fn uninitialized() -> Self {
+        Self {
+            data_offset:   0,
+            data_size:     0,
+            bin_list_prev: Self::UNUSED,
+            bin_list_next: Self::UNUSED,
+            neighbor_prev: Self::UNUSED,
+            neighbor_next: Self::UNUSED,
+            used:          false,
+        }
+    }
 }
 
 impl Default for Node {
@@ -137,12 +153,8 @@ impl OffsetAllocator {
             self.bin_indices[i] = Node::UNUSED;
         }
 
-        self.nodes.resize(self.max_allocs as usize, Node::default());
-        self.free_nodes.resize(self.max_allocs as usize, 0);
-
-        for i in 0..self.max_allocs {
-            self.free_nodes[i as usize] = self.max_allocs - i - 1;
-        }
+        self.nodes      = (0..self.max_allocs).map(|_| Node::default()).collect();
+        self.free_nodes = (0..self.max_allocs).rev().collect();
 
         self.insert_node_into_bin(self.size, 0);
     }
@@ -154,12 +166,12 @@ impl OffsetAllocator {
 
         let min_bin_index      = uint_to_float_round_up(size);
         let min_top_bin_index  = min_bin_index >> TOP_BINS_INDEX_SHIFT;
-        let min_leaf_bin_index = min_bin_index & LEAF_BINS_INDEX_MASK;
+        let min_leaf_bin_index = min_bin_index  & LEAF_BINS_INDEX_MASK;
 
         let mut top_bin_index  = min_top_bin_index;
         let mut leaf_bin_index = OffsetAllocation::NO_SPACE;
 
-        if self.used_bins_top & (1 << top_bin_index) != 0 {
+        if (self.used_bins_top & (1 << top_bin_index)) != 0 {
             leaf_bin_index = find_lowest_set_bit_after(
                 self.used_bins[top_bin_index as usize] as u32,
                 min_leaf_bin_index,
@@ -181,11 +193,16 @@ impl OffsetAllocator {
             let nodes_ptr       = self.nodes.as_mut_ptr();
             let bin_index       = (top_bin_index << TOP_BINS_INDEX_SHIFT) | leaf_bin_index;
             let node_index      = self.bin_indices[bin_index as usize];
-            let node            = &mut nodes_ptr.add(node_index as usize).read();
+            let node            = nodes_ptr.add(node_index as usize).as_mut().unwrap();
             let node_total_size = node.data_size;
 
             node.data_size = size;
             node.used      = true;
+
+            {
+                let test_node = &self.nodes[node_index as usize];
+                warn!("1: Allocated node {}: {:?}", node_index, test_node);
+            }
 
             self.bin_indices[bin_index as usize] = node.bin_list_next;
             if node.bin_list_next != Node::UNUSED {
@@ -193,6 +210,8 @@ impl OffsetAllocator {
             }
 
             self.free_storage -= node_total_size;
+            debug!("Free storage: {} (-{}) (allocate)", self.free_storage, node_total_size);
+
             if self.bin_indices[bin_index as usize] == Node::UNUSED {
                 self.used_bins[top_bin_index as usize] &= !(1 << leaf_bin_index);
                 if self.used_bins[top_bin_index as usize] == 0 {
@@ -212,6 +231,13 @@ impl OffsetAllocator {
                 node.neighbor_next = new_node_index;
             }
 
+            warn!("Allocating node {} (offset: {}, size: {})", node_index, node.data_offset, node.data_size);
+
+            {
+                let test_node = &self.nodes[node_index as usize];
+                warn!("2: Allocated node {}: {:?}", node_index, test_node);
+            }
+
             Some(OffsetAllocation {
                 offset:   node.data_offset,
                 metadata: node_index,
@@ -228,15 +254,16 @@ impl OffsetAllocator {
         unsafe {
             let node_index = allocation.metadata;
             let nodes_ptr  = self.nodes.as_mut_ptr();
-            let node       = &mut nodes_ptr.add(node_index as usize).read();
+            let node            = nodes_ptr.add(node_index as usize).as_mut().unwrap();
 
+            warn!("Freeing node {} (offset: {}, size: {})", node_index, node.data_offset, node.data_size);
             assert!(node.used);
 
             let mut offset = node.data_offset;
             let mut size   = node.data_size;
 
             if node.neighbor_prev != Node::UNUSED && !self.nodes[node.neighbor_prev as usize].used {
-                let prev_node = &mut nodes_ptr.add(node.neighbor_prev as usize).read();
+                let prev_node = nodes_ptr.add(node.neighbor_prev as usize).as_mut().unwrap();
                 offset = prev_node.data_offset;
                 size += prev_node.data_size;
 
@@ -247,7 +274,7 @@ impl OffsetAllocator {
             }
 
             if node.neighbor_next != Node::UNUSED && !self.nodes[node.neighbor_next as usize].used {
-                let next_node = &mut nodes_ptr.add(node.neighbor_next as usize).read();
+                let next_node = nodes_ptr.add(node.neighbor_next as usize).as_mut().unwrap();
                 size += next_node.data_size;
 
                 self.remove_node_from_bin(node.neighbor_next);
@@ -259,8 +286,9 @@ impl OffsetAllocator {
             let neighbor_next = node.neighbor_next;
             let neighbor_prev = node.neighbor_prev;
 
-            self.free_nodes[self.free_offset as usize + 1] = node_index;
+            debug!("Putting node {} into freelist[{}] (free)", node_index, self.free_offset + 1);
             self.free_offset += 1;
+            self.free_nodes[self.free_offset as usize] = node_index;
 
             let combined_node_index = self.insert_node_into_bin(size, offset);
 
@@ -294,7 +322,7 @@ impl OffsetAllocator {
             free_storage = self.free_storage;
             if self.used_bins_top != 0 {
                 let top_bin_index   = 31 - self.used_bins_top.leading_zeros();
-                let leaf_bin_index  = 31 - self.used_bins[top_bin_index as usize].leading_zeros();
+                let leaf_bin_index  = 31 - (self.used_bins[top_bin_index as usize] as u32).leading_zeros();
                 largest_free_region = float_to_uint((top_bin_index << TOP_BINS_INDEX_SHIFT) | leaf_bin_index);
                 assert!(free_storage >= largest_free_region);
             }
@@ -338,12 +366,14 @@ impl OffsetAllocator {
 
         if self.bin_indices[bin_index as usize] == Node::UNUSED {
             self.used_bins[top_bin_index as usize] |= 1 << leaf_bin_index;
-            self.used_bins_top |= 1 << top_bin_index;
+            self.used_bins_top                     |= 1 << top_bin_index;
         }
 
         let top_node_index = self.bin_indices[bin_index as usize];
         let node_index     = self.free_nodes[self.free_offset as usize];
-        self.free_offset -= 1;
+        debug!("Getting node {} from free list[{}]", node_index, self.free_offset);
+
+        self.free_offset  -= 1;
 
         self.nodes[node_index as usize] = Node {
             data_offset,
@@ -355,16 +385,18 @@ impl OffsetAllocator {
         if top_node_index != Node::UNUSED {
             self.nodes[top_node_index as usize].bin_list_prev = node_index;
         }
+
         self.bin_indices[bin_index as usize] = node_index;
         self.free_storage += size;
 
+        debug!("Free storage: {} (+{}) (insert_node_into_bin)", self.free_storage, size);
         node_index
     }
 
     fn remove_node_from_bin(&mut self, node_index: u32) {
         unsafe {
             let nodes_ptr = self.nodes.as_mut_ptr();
-            let node      = &mut nodes_ptr.add(node_index as usize).read();
+            let node      = nodes_ptr.add(node_index as usize).as_mut().unwrap();
 
             if node.bin_list_prev != Node::UNUSED {
                 self.nodes[node.bin_list_prev as usize].bin_list_next = node.bin_list_next;
@@ -400,8 +432,15 @@ impl OffsetAllocator {
 
 #[cfg(test)]
 mod tests {
+    use log::{ LevelFilter };
+    use env_logger;
+
     #[test]
     fn the_first_allocation_has_an_offset_of_zero() {
+        // let _ = env_logger::builder()
+        //     .filter_level(LevelFilter::Debug)
+        //     .try_init();
+
         let mut storage = super::OffsetAllocator::new(1024 * 1024 * 256, 10);
         let allocation = storage.allocate(100);
         match allocation {

@@ -21,7 +21,7 @@ use super::{
     device::{ CommandPoolSelector, CommandPool, DeviceResources, SyncObjects, VulkanDevice },
     swapchain::{ SwapchainImage, VulkanSwapchain },
     surface::VulkanSurface,
-    types::VkImage,
+    types::VkTexture,
 };
 
 pub struct VulkanRenderer {
@@ -315,26 +315,24 @@ impl VulkanRenderer {
             .build();
 
         let device = unsafe {
-            self.instance
-                .create_device(*physical_device, &device_create_info, None)
-                .unwrap()
+            Arc::new(self.instance.create_device(*physical_device, &device_create_info, None)?)
         };
 
         let memory_properties = unsafe {
             self.instance.get_physical_device_memory_properties(*physical_device)
         };
 
+        let resources = Arc::new(RwLock::<DeviceResources>::default());
         let allocator = Allocator::new(AllocatorCreateDesc {
             device: VulkanAllocator::new(
                 self.instance.clone(),
                 device.clone(),
-                *physical_device,
+                physical_device,
             ),
             buffer_device_address: false,
             allocation_sizes: Default::default(),
         });
 
-        let resources = Arc::new(RwLock::<DeviceResources>::default());
         let create_pool_selector = |queue_family: usize, queue_index: u32, num_pools: u32| -> Result<_, Box<dyn Error>> {
             let queue = unsafe { device.get_device_queue(queue_family as _, queue_index) };
 
@@ -531,7 +529,7 @@ impl VulkanRenderer {
                     device.device.create_image_view(&create_view_info, None).unwrap()
                 };
 
-                let vulkan_image = VkImage {
+                let vulkan_texture = VkTexture {
                     image: image.clone(),
                     image_view,
                     format:     create_desc.format.into(),
@@ -539,7 +537,7 @@ impl VulkanRenderer {
                     allocation: None,
                 };
 
-                let image_key    = resources.images.insert(vulkan_image);
+                let image_key    = resources.textures.insert(vulkan_texture);
                 let image_handle = Handle::new(image_key);
 
                 SwapchainImage {

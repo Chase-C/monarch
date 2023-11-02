@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 
 use super::{
-   block_heap::BlockHeap,
-   types::{
-      DeviceAllocator, AllocationSizes, AllocationError, AllocationCreateDesc, HeapType, MemoryLocation, DeviceMemoryRequirements,
-   }, allocation::Allocation,
+    allocation::Allocation,
+    block_heap::BlockHeap,
+    types::{
+        DeviceAllocator, AllocationSizes, AllocationError, AllocationCreateDesc, HeapType, MemoryLocation, DeviceMemoryRequirements,
+    },
 };
 
 pub struct AllocatorCreateDesc<D: DeviceAllocator> {
@@ -32,9 +33,9 @@ impl<D: DeviceAllocator> Allocator<D> {
 
     pub fn allocate(
         &mut self,
-        create_desc: AllocationCreateDesc<'_>,
+        create_desc: AllocationCreateDesc<'_, D::Buffer, D::Texture>,
     ) -> Result<Allocation<D>, AllocationError> {
-        let requirements = self.device.memory_requirements(create_desc.scheme);
+        let requirements = self.device.memory_requirements(&create_desc.scheme);
         let memory_type  = self.device
             .memory_type_for_usage(requirements, create_desc.location)
             .ok_or(AllocationError::NoCompatibleMemoryTypeFound)?;
