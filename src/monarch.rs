@@ -143,15 +143,6 @@ impl MonarchDevice {
         }
     }
 
-    pub fn create_bind_group(
-        &self,
-        bind_group_desc: &types::BindGroupDesc,
-    ) -> Result<types::Handle<types::BindGroup>, Box<dyn Error>> {
-        match &self.0 {
-            DeviceVariant::Vulkan(device) => device.create_bind_group(bind_group_desc),
-        }
-    }
-
     pub fn create_shader(
         &mut self,
         shader_desc: &types::ShaderDesc,

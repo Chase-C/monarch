@@ -1,5 +1,5 @@
-use ash::util::read_spv;
-use ash::vk;
+use ash::{ vk, util::read_spv };
+use log::debug;
 use slotmap::{ SlotMap, DefaultKey };
 use std::error::Error;
 use std::ffi::CString;
@@ -13,6 +13,7 @@ use crate::{
     types,
 };
 
+use super::swapchain::SwapchainInfo;
 use super::{
     allocate::VulkanAllocator,
     frame::{ VulkanFrame, SwapchainFrame },
@@ -29,6 +30,7 @@ pub(crate) struct VulkanDevice {
     pub(crate) compute_pools:     CommandPoolSelector,
     pub(crate) transfer_pools:    CommandPoolSelector,
     pub(crate) resources:         Arc<RwLock<DeviceResources>>,
+    pub(crate) swapchain_info:    Option<Arc<SwapchainInfo>>,
 }
 
 #[derive(Default)]
@@ -441,6 +443,11 @@ impl VulkanDevice {
         let mut resources = self.resources.write().unwrap();
         let key = resources.shaders.insert(VkShader {
             pipeline: graphic_pipeline,
+            pipeline_layout,
+            shader_modules: vec![
+                vertex_shader_module,
+                fragment_shader_module,
+            ],
         });
 
         Ok(types::Handle::new(key))
@@ -509,8 +516,8 @@ impl VulkanDevice {
 
             Ok(SwapchainFrame {
                 swapchain_image,
-                swapchain:        &swapchain.swapchain,
-                swapchain_loader: &swapchain.swapchain_loader,
+                swapchain:        &swapchain.swapchain_info.swapchain,
+                swapchain_loader: &swapchain.swapchain_info.swapchain_loader,
                 present_queue:    swapchain.present_queue,
             })
         }).transpose()?;
@@ -651,7 +658,8 @@ impl VulkanDevice {
             image_view,
             format: texture_desc.format.into(),
             sampler,
-            allocation: Some(allocation),
+            allocation:      Some(allocation),
+            swapchain_image: false,
         };
 
         let key = self.resources.write().unwrap().textures.insert(texture);
@@ -662,6 +670,63 @@ impl VulkanDevice {
 impl Drop for VulkanDevice {
     fn drop(&mut self) {
         unsafe {
+            debug!("Dropping VulkanDevice");
+            self.device.device_wait_idle().unwrap();
+
+            self.graphics_pools.pools.iter().for_each(|pool| {
+                self.device.destroy_command_pool(pool.command_pool, None);
+                self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
+            });
+
+            self.compute_pools.pools.iter().for_each(|pool| {
+                self.device.destroy_command_pool(pool.command_pool, None);
+                self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
+            });
+
+            self.transfer_pools.pools.iter().for_each(|pool| {
+                self.device.destroy_command_pool(pool.command_pool, None);
+                self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
+            });
+
+            let resources = self.resources.write().unwrap();
+            resources.shaders.iter().for_each(|(_, shader)| {
+                shader.shader_modules.iter().for_each(|module| {
+                    self.device.destroy_shader_module(*module, None);
+                });
+                self.device.destroy_pipeline_layout(shader.pipeline_layout, None);
+                self.device.destroy_pipeline(shader.pipeline, None);
+            });
+
+            resources.buffers.iter().for_each(|(_, buffer)| {
+                self.device.destroy_buffer(buffer.buffer, None);
+            });
+
+            resources.textures.iter().for_each(|(_, texture)| {
+                self.device.destroy_image_view(texture.image_view, None);
+                if let Some(sampler) = texture.sampler {
+                    self.device.destroy_sampler(sampler, None);
+                }
+                if !texture.swapchain_image {
+                    self.device.destroy_image(texture.image, None);
+                }
+            });
+
+            resources.bind_group_layouts.iter().for_each(|(_, layout)| {
+                self.device.destroy_descriptor_set_layout(layout.descriptor_set_layout, None);
+            });
+
+            resources.bind_groups.iter().for_each(|(_, group)| {
+                self.device.destroy_descriptor_pool(group.descriptor_pool, None);
+            });
+
+            resources.semaphores.iter().for_each(|(_, semaphore)| {
+                self.device.destroy_semaphore(*semaphore, None);
+            });
+
+            self.swapchain_info.as_ref().map(|swapchain_info| {
+                swapchain_info.swapchain_loader.destroy_swapchain(swapchain_info.swapchain, None);
+            });
+
             self.device.destroy_device(None);
         }
     }
@@ -672,7 +737,18 @@ impl<'a> TryFrom<&'a MonarchDevice> for &'a VulkanDevice {
 
     fn try_from(device: &'a MonarchDevice) -> Result<Self, Self::Error> {
         match &device.0 {
-            DeviceVariant::Vulkan(device) => Ok(&device),
+            DeviceVariant::Vulkan(device) => Ok(device),
+            //_ => Err("device is not a Vulkan device".into()),
+        }
+    }
+}
+
+impl<'a> TryFrom<&'a mut MonarchDevice> for &'a mut VulkanDevice {
+    type Error = Box<dyn Error>;
+
+    fn try_from(device: &'a mut MonarchDevice) -> Result<Self, Self::Error> {
+        match &mut device.0 {
+            DeviceVariant::Vulkan(device) => Ok(device),
             //_ => Err("device is not a Vulkan device".into()),
         }
     }

@@ -16,6 +16,7 @@ use crate::{
     types::{ Handle, DeviceCreateDesc, DeviceDetails, ImageUsage, RendererCreateDesc, SurfaceDetails, SwapchainCreateDesc },
 };
 
+use super::swapchain::SwapchainInfo;
 use super::{
     allocate::VulkanAllocator,
     device::{ CommandPoolSelector, CommandPool, DeviceResources, SyncObjects, VulkanDevice },
@@ -388,7 +389,7 @@ impl VulkanRenderer {
         };
 
         Ok(VulkanDevice {
-            device: device.clone(),
+            device:          device.clone(),
             physical_device: *physical_device,
             memory_properties,
             allocator,
@@ -396,6 +397,7 @@ impl VulkanRenderer {
             compute_pools:  create_pool_selector(compute_info.0,  compute_queue_index,  create_desc.compute_pools)?,
             transfer_pools: create_pool_selector(transfer_info.0, transfer_queue_index, create_desc.transfer_pools)?,
             resources,
+            swapchain_info: None,
         })
     }
 
@@ -458,8 +460,8 @@ impl VulkanRenderer {
         &self,
         create_desc: SwapchainCreateDesc<'a>
     ) -> Result<VulkanSwapchain, Box<dyn Error>> {
-        let device:  &VulkanDevice  = create_desc.device.try_into()?;
-        let surface: &VulkanSurface = create_desc.surface.try_into()?;
+        let device:  &mut VulkanDevice = create_desc.device.try_into()?;
+        let surface: &VulkanSurface    = create_desc.surface.try_into()?;
         let old_swapchain: Option<&VulkanSwapchain> = create_desc.old_swapchain
             .map(|swapchain| swapchain.try_into())
             .transpose()?;
@@ -491,7 +493,7 @@ impl VulkanRenderer {
             .image_array_layers(1);
 
         let swapchain_create_info = if let Some(old_swapchain) = old_swapchain {
-            swapchain_builder.old_swapchain(old_swapchain.swapchain)
+            swapchain_builder.old_swapchain(old_swapchain.swapchain_info.swapchain)
         } else {
             swapchain_builder
         }.build();
@@ -532,9 +534,10 @@ impl VulkanRenderer {
                 let vulkan_texture = VkTexture {
                     image: image.clone(),
                     image_view,
-                    format:     create_desc.format.into(),
-                    sampler:    None,
-                    allocation: None,
+                    format:          create_desc.format.into(),
+                    sampler:         None,
+                    allocation:      None,
+                    swapchain_image: true,
                 };
 
                 let image_key    = resources.textures.insert(vulkan_texture);
@@ -545,19 +548,24 @@ impl VulkanRenderer {
                     image_handle,
                     image_view,
                     image_extent: create_desc.extent.into(),
-                    image_index: idx as _,
+                    image_index:  idx as _,
                 }
             }).collect();
 
-        Ok(VulkanSwapchain {
-            device:        device.device.clone(),
-            present_queue: device.graphics_pools.pools[0].queue,
-            swapchain_loader,
+        let swapchain_info = Arc::new(SwapchainInfo {
+            swapchain_loader: swapchain_loader.clone(),
             swapchain,
-            image_format: create_desc.format.into(),
-            image_usage:  create_desc.usage.into(),
-            image_extent: create_desc.extent.into(),
-            images:       swapchain_images,
+        });
+
+        device.swapchain_info = Some(swapchain_info.clone());
+
+        Ok(VulkanSwapchain {
+            present_queue: device.graphics_pools.pools[0].queue,
+            image_format:  create_desc.format.into(),
+            image_usage:   create_desc.usage.into(),
+            image_extent:  create_desc.extent.into(),
+            images:        swapchain_images,
+            swapchain_info,
         })
     }
 }

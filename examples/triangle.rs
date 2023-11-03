@@ -1,3 +1,4 @@
+use log::LevelFilter;
 use monarch::{
     monarch::{ Monarch, MonarchBackend, MonarchDevice, MonarchSwapchain },
     types,
@@ -12,6 +13,10 @@ use winit::{
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let _ = env_logger::builder()
+        .filter_level(LevelFilter::Debug)
+        .try_init();
+
     let title          = "Monarch Triangle Example";
     let mut event_loop = EventLoop::new();
     let window         = WindowBuilder::new()
@@ -47,7 +52,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
 
     let mut swapchain = monarch.create_swapchain(types::SwapchainCreateDesc {
-        device:        &device,
+        device:        &mut device,
         surface:       &surface,
         format:        types::ImageFormat::B8G8R8A8SRGB,
         usage:         types::ImageUsage::Color,

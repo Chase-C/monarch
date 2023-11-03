@@ -432,8 +432,8 @@ impl OffsetAllocator {
 
 #[cfg(test)]
 mod tests {
-    use log::{ LevelFilter };
-    use env_logger;
+    // use log::{ LevelFilter };
+    // use env_logger;
 
     #[test]
     fn the_first_allocation_has_an_offset_of_zero() {

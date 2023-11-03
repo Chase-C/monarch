@@ -53,7 +53,7 @@ pub struct SurfaceDetails {
 }
 
 pub struct SwapchainCreateDesc<'a> {
-    pub device:        &'a MonarchDevice,
+    pub device:        &'a mut MonarchDevice,
     pub surface:       &'a MonarchSurface,
     pub format:        ImageFormat,
     pub usage:         ImageUsage,

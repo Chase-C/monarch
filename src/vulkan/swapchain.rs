@@ -1,4 +1,7 @@
-use std::{error::Error, sync::Arc};
+use std::{
+    error::Error,
+    sync::Arc,
+};
 
 use ash::vk;
 use ash::extensions::khr;
@@ -17,16 +20,18 @@ pub(crate) struct SwapchainImage {
     pub(crate) image_index:  u32,
 }
 
-pub(crate) struct VulkanSwapchain {
-    pub(crate) device:        Arc<ash::Device>,
-    pub(crate) present_queue: vk::Queue,
-
+pub(crate) struct SwapchainInfo {
     pub(crate) swapchain_loader: khr::Swapchain,
     pub(crate) swapchain:        vk::SwapchainKHR,
-    pub(crate) image_format:     vk::Format,
-    pub(crate) image_usage:      vk::ImageUsageFlags,
-    pub(crate) image_extent:     vk::Extent2D,
-    pub(crate) images:           Vec<SwapchainImage>,
+}
+
+pub(crate) struct VulkanSwapchain {
+    pub(crate) swapchain_info: Arc<SwapchainInfo>,
+    pub(crate) present_queue:  vk::Queue,
+    pub(crate) image_format:   vk::Format,
+    pub(crate) image_usage:    vk::ImageUsageFlags,
+    pub(crate) image_extent:   vk::Extent2D,
+    pub(crate) images:         Vec<SwapchainImage>,
 }
 
 impl VulkanSwapchain {
@@ -35,8 +40,8 @@ impl VulkanSwapchain {
         acquire_semaphore: &vk::Semaphore,
     ) -> Result<&'a SwapchainImage, Box<dyn Error>> {
         let (image_index, _) = unsafe {
-            self.swapchain_loader.acquire_next_image(
-                self.swapchain,
+            self.swapchain_info.swapchain_loader.acquire_next_image(
+                self.swapchain_info.swapchain,
                 std::u64::MAX,
                 *acquire_semaphore,
                 vk::Fence::null(),
@@ -44,18 +49,6 @@ impl VulkanSwapchain {
         };
 
         Ok(&self.images[image_index as usize])
-    }
-}
-
-impl Drop for VulkanSwapchain {
-    fn drop(&mut self) {
-        unsafe {
-            for image in self.images.iter() {
-                self.device.destroy_image_view(image.image_view, None);
-            }
-
-            self.swapchain_loader.destroy_swapchain(self.swapchain, None);
-        }
     }
 }
 

@@ -5,11 +5,12 @@ use crate::allocate::allocation::Allocation;
 use super::allocate::VulkanAllocator;
 
 pub(crate) struct VkTexture {
-    pub(crate) image:      vk::Image,
-    pub(crate) image_view: vk::ImageView,
-    pub(crate) format:     vk::Format,
-    pub(crate) sampler:    Option<vk::Sampler>,
-    pub(crate) allocation: Option<Allocation<VulkanAllocator>>,
+    pub(crate) image:           vk::Image,
+    pub(crate) image_view:      vk::ImageView,
+    pub(crate) format:          vk::Format,
+    pub(crate) sampler:         Option<vk::Sampler>,
+    pub(crate) allocation:      Option<Allocation<VulkanAllocator>>,
+    pub(crate) swapchain_image: bool,
 }
 
 pub(crate) struct VkBuffer {
@@ -34,7 +35,9 @@ pub(crate) struct VkBindGroup {
 }
 
 pub(crate) struct VkShader {
-    pub(crate) pipeline: vk::Pipeline,
+    pub(crate) pipeline:        vk::Pipeline,
+    pub(crate) pipeline_layout: vk::PipelineLayout,
+    pub(crate) shader_modules:  Vec<vk::ShaderModule>,
 }
 
 pub(crate) type VkSemaphore = vk::Semaphore;
