@@ -31,12 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let surface        = monarch.create_surface(&window)?;
     let device_details = monarch.enumerate_devices(Some(&surface))?;
-    let device_id      = device_details.iter()
-        .find(|device_details| device_details.device_type != types::DeviceType::Discrete)
-        .map(|device_details| {
-            println!("Selected device details: {:?}", device_details);
-            device_details.device_id
-        });
+    let device_id      = device_details.iter().next().map(|details| { details.device_id });
 
     let mut device = monarch.create_device(types::DeviceCreateDesc {
         device_id: device_id.unwrap(),
