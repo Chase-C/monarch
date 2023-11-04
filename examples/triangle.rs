@@ -1,9 +1,5 @@
 use log::LevelFilter;
-use monarch::{
-    monarch::{ Monarch, MonarchBackend, MonarchDevice, MonarchSwapchain },
-    types,
-};
-
+use monarch::{ Monarch, MonarchBackend, MonarchDevice, MonarchSwapchain, types };
 use raw_window_handle::HasRawDisplayHandle;
 use winit::{
     event::{ Event, WindowEvent },
@@ -13,9 +9,7 @@ use winit::{
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let _ = env_logger::builder()
-        .filter_level(LevelFilter::Debug)
-        .try_init();
+    env_logger::builder().filter_level(LevelFilter::Debug).try_init()?;
 
     let title          = "Monarch Triangle Example";
     let mut event_loop = EventLoop::new();
@@ -38,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let surface        = monarch.create_surface(&window)?;
     let device_details = monarch.enumerate_devices(Some(&surface))?;
     let device_id      = device_details.iter()
-        .find(|device_details| device_details.device_type == types::DeviceType::Discrete)
+        .find(|device_details| device_details.device_type != types::DeviceType::Discrete)
         .map(|device_details| {
             println!("Selected device details: {:?}", device_details);
             device_details.device_id
@@ -114,6 +108,7 @@ fn render(
     pass_renderer.draw(&types::DrawDesc {
         shader,
         triangles: 1,
+        ..Default::default()
     })?;
     
     frame.end_rendering(pass_renderer)?;

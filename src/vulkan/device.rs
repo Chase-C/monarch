@@ -1,3 +1,4 @@
+use ash::util::Align;
 use ash::{ vk, util::read_spv };
 use log::debug;
 use slotmap::{ SlotMap, DefaultKey };
@@ -6,7 +7,6 @@ use std::ffi::CString;
 use std::io::Cursor;
 use std::sync::{RwLock, Arc};
 
-//use crate::backend::BackendRenderPassDesc;
 use crate::{
     allocate,
     monarch::{ MonarchDevice, DeviceVariant},
@@ -243,13 +243,13 @@ impl VulkanDevice {
             vk::PipelineShaderStageCreateInfo {
                 module: vertex_shader_module,
                 p_name: vertex_entry_name.as_ptr(),
-                stage: vk::ShaderStageFlags::VERTEX,
+                stage:  vk::ShaderStageFlags::VERTEX,
                 ..Default::default()
             },
             vk::PipelineShaderStageCreateInfo {
                 module: fragment_shader_module,
                 p_name: fragment_entry_name.as_ptr(),
-                stage: vk::ShaderStageFlags::FRAGMENT,
+                stage:  vk::ShaderStageFlags::FRAGMENT,
                 ..Default::default()
             },
         ];
@@ -266,17 +266,17 @@ impl VulkanDevice {
 
         for (i, buffer_binding) in shader_desc.graphics_state.buffer_bindings.iter().enumerate() {
             vertex_input_binding_descriptions.push(vk::VertexInputBindingDescription {
-                binding: i as u32,
-                stride: buffer_binding.stride,
+                binding:    i as u32,
+                stride:     buffer_binding.stride,
                 input_rate: buffer_binding.input_rate.into(),
             });
 
             for (j, attribute) in buffer_binding.attributes.iter().enumerate() {
                 vertex_input_attribute_descriptions.push(vk::VertexInputAttributeDescription {
                     location: j as u32,
-                    binding: i as u32,
-                    format: attribute.format.into(),
-                    offset: attribute.offset,
+                    binding:  i as u32,
+                    format:   attribute.format.into(),
+                    offset:   attribute.offset,
                 });
             }
         }
@@ -531,7 +531,7 @@ impl VulkanDevice {
         })
     }
 
-    pub fn create_buffer(
+    pub(crate) fn create_buffer(
         &mut self,
         buffer_desc: &types::BufferDesc,
     ) -> Result<types::Handle<types::Buffer>, Box<dyn Error>> {
@@ -566,10 +566,10 @@ impl VulkanDevice {
         Ok(types::Handle::new(key))
     }
 
-    pub fn create_texture(
+    pub(crate) fn create_texture(
         &mut self,
         texture_desc: &types::TextureDesc,
-    ) -> Result<types::Handle<types::Buffer>, Box<dyn Error>> {
+    ) -> Result<types::Handle<types::Texture>, Box<dyn Error>> {
         let (image_type, view_type) = if texture_desc.dimensions[2] > 1 {
             (vk::ImageType::TYPE_3D, vk::ImageViewType::TYPE_3D)
         } else if texture_desc.dimensions[1] > 1 {
@@ -664,6 +664,29 @@ impl VulkanDevice {
 
         let key = self.resources.write().unwrap().textures.insert(texture);
         Ok(types::Handle::new(key))
+    }
+
+    pub(crate) fn copy_slice_to_buffer<T>(
+        &self,
+        buffer: types::Handle<types::Buffer>,
+        slice:  &[T],
+    ) -> Result<(), Box<dyn Error>> {
+        let resources = self.resources.read().unwrap();
+        let buffer    = resources.buffers.get(buffer.key).unwrap();
+
+        if let Some(buffer_ptr) = buffer.allocation.as_ref().and_then(|alloc| alloc.mapped_ptr()) {
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    slice.as_ptr(),
+                    buffer_ptr.as_ptr() as *mut T,
+                    slice.len(),
+                );
+            }
+        } else {
+            return Err("Buffer is not mappable".into());
+        }
+
+        Ok(())
     }
 }
 

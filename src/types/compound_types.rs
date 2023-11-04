@@ -196,7 +196,7 @@ pub struct BufferAttributes {
 pub struct BufferBinding {
     pub stride:     u32,
     pub attributes: Vec<BufferAttributes>,
-    pub input_rate: VertexInputRate,
+    pub input_rate: InputRate,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -260,10 +260,14 @@ pub struct BeginFrameDesc<'a> {
     pub swapchain: Option<&'a MonarchSwapchain>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DrawDesc {
-    pub shader:    Handle<Shader>,
-    pub triangles: u32,
+    pub shader:        Handle<Shader>,
+    pub triangles:     u32,
+    pub vertex_offset: u32,
+    pub index_offset:  u32,
+    pub vertex_buffer: Option<Handle<Buffer>>,
+    pub index_buffer:  Option<Handle<Buffer>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -1,3 +1,5 @@
+use log::error;
+
 use super::{
     allocation::Allocation,
     memory_block::{ MemoryBlock, MemoryBlockCreateDesc },
@@ -21,7 +23,8 @@ impl<D: DeviceAllocator> BlockHeap<D> {
         device:      &D,
         size:        u32,
     ) -> Result<Allocation<D>, AllocationError> {
-        if size > self.max_size {
+        if self.max_size > 0 && size > self.max_size {
+            error!("Allocation size {} is greater than max size {}.", size, self.max_size);
             return Err(AllocationError::OutOfMemory);
         }
 
@@ -61,6 +64,7 @@ impl<D: DeviceAllocator> BlockHeap<D> {
 
         let sub_allocation = mem_block.sub_allocator.allocate(size);
         if !sub_allocation.is_valid() {
+            error!("Failed to allocate {} bytes from memory block.", size);
             return Err(AllocationError::OutOfMemory);
         }
 

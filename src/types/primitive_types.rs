@@ -152,7 +152,7 @@ pub enum FrameType {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum VertexInputRate {
+pub enum InputRate {
     Vertex,
     Instance,
 }

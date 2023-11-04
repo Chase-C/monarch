@@ -1,6 +1,6 @@
 use crate::{
     allocate::types::MemoryLocation,
-    types::{ compound_types::*, primitive_types::* },
+    types::{ compound_types::*, primitive_types::*, resources::* },
 };
 
 impl Default for ShaderDesc {
@@ -48,6 +48,19 @@ impl Default for PassRendererDesc {
             draw_area:                DrawArea::default(),
             color_attachments:        Vec::new(),
             depth_stencil_attachment: None,
+        }
+    }
+}
+
+impl Default for DrawDesc {
+    fn default() -> Self {
+        Self {
+            shader:        Handle::default(),
+            triangles:     0,
+            vertex_offset: 0,
+            index_offset:  0,
+            vertex_buffer: None,
+            index_buffer:  None,
         }
     }
 }

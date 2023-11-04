@@ -1,8 +1,5 @@
-use monarch::{
-    monarch::{ Monarch, MonarchBackend, MonarchDevice, MonarchSwapchain },
-    types,
-};
-
+use log::LevelFilter;
+use monarch::{ Monarch, MonarchBackend, MonarchDevice, MonarchSwapchain, types };
 use raw_window_handle::HasRawDisplayHandle;
 use winit::{
     event::{ Event, WindowEvent },
@@ -11,13 +8,26 @@ use winit::{
     window::WindowBuilder,
 };
 
-// use monarch::vulkan::swapchain::MonarchSwapchain;
+#[derive(Clone, Debug, Copy)]
+struct Vertex {
+    pos:   [ f32; 4 ],
+    color: [ f32; 4 ],
+}
 
-// #[derive(Clone, Debug, Copy)]
-// struct Vertex {
-//     pos: [f32; 4],
-//     color: [f32; 4],
-// }
+const VERTICES: [ Vertex; 3 ] = [
+    Vertex {
+        pos:   [ -1.0, 1.0, 0.0, 1.0 ],
+        color: [  0.0, 1.0, 0.0, 1.0 ],
+    },
+    Vertex {
+        pos:   [ 1.0, 1.0, 0.0, 1.0 ],
+        color: [ 0.0, 0.0, 1.0, 1.0 ],
+    },
+    Vertex {
+        pos:   [ 0.0, -1.0, 0.0, 1.0 ],
+        color: [ 1.0,  0.0, 0.0, 1.0 ],
+    },
+];
 
 // Simple offset_of macro akin to C++ offsetof
 #[macro_export]
@@ -25,14 +35,16 @@ macro_rules! offset_of {
     ($base:path, $field:ident) => {{
         #[allow(unused_unsafe)]
         unsafe {
-            let b: $base = mem::zeroed();
+            let b: $base = std::mem::zeroed();
             (&b.$field as *const _ as isize) - (&b as *const _ as isize)
         }
     }};
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let title          = "Monarch Triangle Example";
+    env_logger::builder().filter_level(LevelFilter::Debug).try_init()?;
+
+    let title          = "Monarch Triangle Vertices Example";
     let mut event_loop = EventLoop::new();
     let window         = WindowBuilder::new()
         .with_title(title)
@@ -53,7 +65,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let surface        = monarch.create_surface(&window)?;
     let device_details = monarch.enumerate_devices(Some(&surface))?;
     let device_id      = device_details.iter()
-        .find(|device_details| device_details.device_type == types::DeviceType::Discrete)
+        .find(|device_details| device_details.device_type != types::DeviceType::Discrete)
         .map(|device_details| {
             println!("Selected device details: {:?}", device_details);
             device_details.device_id
@@ -67,7 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
 
     let mut swapchain = monarch.create_swapchain(types::SwapchainCreateDesc {
-        device:        &device,
+        device:        &mut device,
         surface:       &surface,
         format:        types::ImageFormat::B8G8R8A8SRGB,
         usage:         types::ImageUsage::Color,
@@ -79,24 +91,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let shader = device.create_shader(&types::ShaderDesc {
         debug_name:      Some("triangle".to_string()),
-        vertex_shader:   types::ShaderEntry { byte_code: include_bytes!("assets/shaders/bin/triangle.vert.spv").to_vec(), entry_point: "main".to_string() },
-        fragment_shader: types::ShaderEntry { byte_code: include_bytes!("assets/shaders/bin/triangle.frag.spv").to_vec(), entry_point: "main".to_string() },
+        vertex_shader:   types::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle_vertices.vert.spv").to_vec(), entry_point: "main".to_string() },
+        fragment_shader: types::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle.frag.spv").to_vec(),          entry_point: "main".to_string() },
         bind_groups:     Vec::new(),
         graphics_state:  types::GraphicsStateDesc {
-            //buffer_bindings:    vec![
-            //    BufferBinding {
-            //        stride:     size_of::<Vertex>(),
-            //        input_rate: VertexInputRate::Vertex,
-            //        attributes: vec![
-            //            BufferAttributes { offset: offset_of!(Vertex, pos)   as u32, format: ImageFormat::R32G32B32A32Float },
-            //            BufferAttributes { offset: offset_of!(Vertex, color) as u32, format: ImageFormat::R32G32B32A32Float },
-            //        ],
-            //    },
-            //],
             color_formats: vec![ swapchain.image_format() ],
+            buffer_bindings: vec![
+               types::BufferBinding {
+                   stride:     std::mem::size_of::<Vertex>() as _,
+                   input_rate: types::InputRate::Vertex,
+                   attributes: vec![
+                       types::BufferAttributes { offset: offset_of!(Vertex, pos)   as u32, format: types::ImageFormat::R32G32B32A32Float },
+                       types::BufferAttributes { offset: offset_of!(Vertex, color) as u32, format: types::ImageFormat::R32G32B32A32Float },
+                   ],
+               },
+            ],
             ..Default::default()
         },
     })?;
+
+    let vertex_buffer = device.create_buffer(&types::BufferDesc {
+        debug_name: Some("triangle vertex buffer".to_string()),
+        size:       3 * std::mem::size_of::<Vertex>(),
+        usage:      types::BufferUsage::Vertex,
+        location:   types::MemoryLocation::CpuToGpu,
+    })?;
+
+    device.copy_slice_to_buffer(vertex_buffer, &VERTICES)?;
 
     let mut frame = 0;
     event_loop.run_return(move |event, _, control_flow| {
@@ -111,7 +132,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("Frame: {}", frame);
                 frame += 1;
 
-                render(&mut device, &mut swapchain, shader).unwrap();
+                render(
+                    &mut device,
+                    &mut swapchain,
+                    shader,
+                    vertex_buffer,
+                ).unwrap();
             }
             _ => (),
         }
@@ -121,9 +147,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn render(
-    device:    &mut MonarchDevice,
-    swapchain: &mut MonarchSwapchain,
-    shader:    types::Handle<types::Shader>,
+    device:        &mut MonarchDevice,
+    swapchain:     &mut MonarchSwapchain,
+    shader:        types::Handle<types::Shader>,
+    vertex_buffer: types::Handle<types::Buffer>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let frame = device.begin_frame(types::BeginFrameDesc {
         pool_type: types::FrameType::Graphics,
@@ -139,6 +166,8 @@ fn render(
     pass_renderer.draw(&types::DrawDesc {
         shader,
         triangles: 1,
+        vertex_buffer: Some(vertex_buffer),
+        ..Default::default()
     })?;
     
     frame.end_rendering(pass_renderer)?;

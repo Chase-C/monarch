@@ -143,6 +143,15 @@ impl MonarchDevice {
         }
     }
 
+    pub fn create_bind_group(
+        &self,
+        group_desc: &types::BindGroupDesc,
+    ) -> Result<types::Handle<types::BindGroup>, Box<dyn Error>> {
+        match &self.0 {
+            DeviceVariant::Vulkan(device) => device.create_bind_group(group_desc),
+        }
+    }
+
     pub fn create_shader(
         &mut self,
         shader_desc: &types::ShaderDesc,
@@ -161,6 +170,34 @@ impl MonarchDevice {
                 let frame = device.begin_frame(desc)?;
                 Ok(MonarchFrame(FrameVariant::Vulkan(frame)))
             }
+        }
+    }
+
+    pub fn create_buffer(
+        &mut self,
+        buffer_desc: &types::BufferDesc,
+    ) -> Result<types::Handle<types::Buffer>, Box<dyn Error>> {
+        match &mut self.0 {
+            DeviceVariant::Vulkan(device) => device.create_buffer(buffer_desc),
+        }
+    }
+
+    pub fn create_texture(
+        &mut self,
+        texture_desc: &types::TextureDesc,
+    ) -> Result<types::Handle<types::Texture>, Box<dyn Error>> {
+        match &mut self.0 {
+            DeviceVariant::Vulkan(device) => device.create_texture(texture_desc),
+        }
+    }
+
+    pub fn copy_slice_to_buffer<T>(
+        &self,
+        buffer: types::Handle<types::Buffer>,
+        slice:  &[T],
+    ) -> Result<(), Box<dyn Error>> {
+        match &self.0 {
+            DeviceVariant::Vulkan(device) => device.copy_slice_to_buffer(buffer, slice),
         }
     }
 }

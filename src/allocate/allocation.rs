@@ -56,7 +56,7 @@ impl<D: DeviceAllocator> Allocation<D> {
         self.size
     }
 
-    fn mapped_ptr(&self) -> Option<std::ptr::NonNull<std::ffi::c_void>> {
+    pub fn mapped_ptr(&self) -> Option<std::ptr::NonNull<std::ffi::c_void>> {
         self.device_memory.mapped_ptr().map(|SendSyncPtr(p)| p)
     }
 

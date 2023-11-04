@@ -308,11 +308,11 @@ impl From<types::WrapMode> for vk::SamplerAddressMode {
     }
 }
 
-impl From<types::VertexInputRate> for vk::VertexInputRate {
-    fn from(input_rate: types::VertexInputRate) -> Self {
+impl From<types::InputRate> for vk::VertexInputRate {
+    fn from(input_rate: types::InputRate) -> Self {
         match input_rate {
-            types::VertexInputRate::Vertex   => vk::VertexInputRate::VERTEX,
-            types::VertexInputRate::Instance => vk::VertexInputRate::INSTANCE,
+            types::InputRate::Vertex   => vk::VertexInputRate::VERTEX,
+            types::InputRate::Instance => vk::VertexInputRate::INSTANCE,
         }
     }
 }
