@@ -1,6 +1,6 @@
-use ash::util::Align;
 use ash::{ vk, util::read_spv };
 use log::debug;
+use presser::Slab;
 use slotmap::{ SlotMap, DefaultKey };
 use std::error::Error;
 use std::ffi::CString;
@@ -10,6 +10,7 @@ use std::sync::{RwLock, Arc};
 use crate::{
     allocate,
     monarch::{ MonarchDevice, DeviceVariant},
+    temp_allocator,
     types,
 };
 
@@ -31,6 +32,7 @@ pub(crate) struct VulkanDevice {
     pub(crate) transfer_pools:    CommandPoolSelector,
     pub(crate) resources:         Arc<RwLock<DeviceResources>>,
     pub(crate) swapchain_info:    Option<Arc<SwapchainInfo>>,
+    pub(crate) temp_allocator:    temp_allocator::TempAllocator,
 }
 
 #[derive(Default)]
@@ -687,6 +689,97 @@ impl VulkanDevice {
         }
 
         Ok(())
+    }
+
+    pub(crate) fn create_temp_buffer(
+        &mut self,
+        bytes: u32,
+    ) -> Result<temp_allocator::TempBuffer, Box<dyn Error>> {
+        self.temp_allocator.allocate(
+            bytes,
+            256,
+            || {
+                let buffer = self.create_buffer(&types::BufferDesc {
+                    debug_name: Some("Monarch Temp Buffer".into()),
+                    size:       self.temp_allocator.block_size as _,
+                    usage:      types::BufferUsage::TransferSrc,
+                    location:   types::MemoryLocation::CpuToGpu,
+                })?;
+
+                let vk_buffer = self.resources.read().unwrap().buffers.get(buffer.key).unwrap();
+                Ok(temp_allocator::MemoryBlock {
+                    buffer,
+                    data: vk_buffer.allocation.unwrap().base_ptr_mut(),
+                })
+            },
+        )
+    }
+
+    pub(crate) fn upload_texture(
+        &mut self,
+        upload_desc: &types::TextureUploadDesc,
+    ) -> Result<(), Box<dyn Error>> {
+        let resources = self.resources.read().unwrap();
+        let texture   = resources.textures.get(texture.key).unwrap();
+
+        let staging_buffer = self.create_buffer(&types::BufferDesc {
+            debug_name: Some("Staging Buffer".into()),
+            size:       data.len() as _,
+            usage:      types::BufferUsage::TransferSrc,
+            location:   types::MemoryLocation::CpuToGpu,
+        })?;
+
+        let staging_buffer = resources.buffers.get(staging_buffer.key).unwrap();
+
+        if let Some(staging_ptr) = staging_buffer.allocation.as_ref().and_then(|alloc| alloc.mapped_ptr()) {
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    data.as_ptr(),
+                    staging_ptr.as_ptr(),
+                    data.len(),
+                );
+            }
+        } else {
+            return Err("Buffer is not mappable".into());
+        }
+
+        let mut command_buffer = self.begin_single_time_commands()?;
+
+        let mut barrier = vk::ImageMemoryBarrier::builder()
+            .image(texture.image)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .subresource_range(vk::ImageSubresourceRange {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                base_mip_level: 0,
+                level_count: 1,
+                base_array_layer: 0,
+                layer_count: 1,
+            });
+
+        barrier = barrier
+            .src_access_mask(vk::AccessFlags::empty())
+            .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+            .old_layout(vk::ImageLayout::UNDEFINED)
+            .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL);
+
+        unsafe {
+            self.device.cmd_pipeline_barrier(
+                command_buffer,
+                vk::PipelineStageFlags::TOP_OF_PIPE,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[barrier.build()],
+            );
+        }
+
+        let mut region = vk::BufferImageCopy::builder()
+            .buffer_offset(0)
+            .buffer_row_length(0)
+            .buffer_image_height(0)
+            .image_subresource(vk::ImageSub
     }
 }
 
