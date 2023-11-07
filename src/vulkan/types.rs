@@ -2,20 +2,20 @@ use ash::vk;
 
 use crate::allocate::allocation::Allocation;
 
-use super::allocate::VulkanAllocator;
+use super::allocate::VulkanMemory;
 
 pub(crate) struct VkTexture {
     pub(crate) image:           vk::Image,
     pub(crate) image_view:      vk::ImageView,
     pub(crate) format:          vk::Format,
     pub(crate) sampler:         Option<vk::Sampler>,
-    pub(crate) allocation:      Option<Allocation<VulkanAllocator>>,
+    pub(crate) allocation:      Option<Allocation<VulkanMemory>>,
     pub(crate) swapchain_image: bool,
 }
 
 pub(crate) struct VkBuffer {
     pub(crate) buffer:     vk::Buffer,
-    pub(crate) allocation: Option<Allocation<VulkanAllocator>>,
+    pub(crate) allocation: Option<Allocation<VulkanMemory>>,
     pub(crate) size:       u64,
 }
 

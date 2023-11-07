@@ -34,7 +34,7 @@ impl<D: DeviceAllocator> Allocator<D> {
     pub fn allocate(
         &mut self,
         create_desc: AllocationCreateDesc<'_, D::Buffer, D::Texture>,
-    ) -> Result<Allocation<D>, AllocationError> {
+    ) -> Result<Allocation<D::Memory>, AllocationError> {
         let requirements = self.device.memory_requirements(&create_desc.scheme);
         let memory_type  = self.device
             .memory_type_for_usage(requirements, create_desc.location)
@@ -56,7 +56,7 @@ impl<D: DeviceAllocator> Allocator<D> {
 
     pub fn free(
         &mut self,
-        allocation: Allocation<D>,
+        allocation: Allocation<D::Memory>,
     ) -> Result<(), AllocationError> {
         if allocation.is_null() {
             return Ok(());

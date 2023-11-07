@@ -191,7 +191,7 @@ impl MonarchDevice {
         }
     }
 
-    pub fn copy_slice_to_buffer<T>(
+    pub fn copy_slice_to_buffer<T: Copy>(
         &self,
         buffer: types::Handle<types::Buffer>,
         slice:  &[T],

@@ -22,7 +22,7 @@ impl<D: DeviceAllocator> BlockHeap<D> {
         create_desc: AllocationCreateDesc<'_, D::Buffer, D::Texture>,
         device:      &D,
         size:        u32,
-    ) -> Result<Allocation<D>, AllocationError> {
+    ) -> Result<Allocation<D::Memory>, AllocationError> {
         if self.max_size > 0 && size > self.max_size {
             error!("Allocation size {} is greater than max size {}.", size, self.max_size);
             return Err(AllocationError::OutOfMemory);
@@ -98,7 +98,7 @@ impl<D: DeviceAllocator> BlockHeap<D> {
 
     pub(crate) fn free(
         &mut self,
-        allocation: Allocation<D>,
+        allocation: Allocation<D::Memory>,
         device:     &D,
     ) -> Result<(), AllocationError> {
         let block_idx = allocation.memory_block_index;

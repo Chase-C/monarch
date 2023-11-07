@@ -557,7 +557,7 @@ impl VulkanDevice {
             self.device.bind_buffer_memory(
                 buffer,
                 allocation.memory().device_memory,
-                allocation.offset(),
+                allocation.offset() as _,
             )?
         };
 
@@ -611,7 +611,7 @@ impl VulkanDevice {
             self.device.bind_image_memory(
                 image,
                 allocation.memory().device_memory,
-                allocation.offset(),
+                allocation.offset() as _,
             )?
         };
 
@@ -668,7 +668,7 @@ impl VulkanDevice {
         Ok(types::Handle::new(key))
     }
 
-    pub(crate) fn copy_slice_to_buffer<T>(
+    pub(crate) fn copy_slice_to_buffer<T: Copy>(
         &self,
         buffer: types::Handle<types::Buffer>,
         slice:  &[T],
@@ -676,14 +676,8 @@ impl VulkanDevice {
         let resources = self.resources.read().unwrap();
         let buffer    = resources.buffers.get(buffer.key).unwrap();
 
-        if let Some(buffer_ptr) = buffer.allocation.as_ref().and_then(|alloc| alloc.mapped_ptr()) {
-            unsafe {
-                std::ptr::copy_nonoverlapping(
-                    slice.as_ptr(),
-                    buffer_ptr.as_ptr() as *mut T,
-                    slice.len(),
-                );
-            }
+        if let Some(mut slab) = buffer.allocation.as_ref().and_then(|alloc| alloc.mapped_slab()) {
+            presser::copy_from_slice_to_offset(slice, &mut slab, 0);
         } else {
             return Err("Buffer is not mappable".into());
         }
@@ -695,21 +689,43 @@ impl VulkanDevice {
         &mut self,
         bytes: u32,
     ) -> Result<temp_allocator::TempBuffer, Box<dyn Error>> {
+        let block_size = self.temp_allocator.block_size as u64;
         self.temp_allocator.allocate(
             bytes,
             256,
             || {
-                let buffer = self.create_buffer(&types::BufferDesc {
-                    debug_name: Some("Monarch Temp Buffer".into()),
-                    size:       self.temp_allocator.block_size as _,
-                    usage:      types::BufferUsage::TransferSrc,
-                    location:   types::MemoryLocation::CpuToGpu,
+                let buffer_create_info = vk::BufferCreateInfo::builder()
+                    .size(block_size)
+                    .usage(types::BufferUsage::TransferSrc.into())
+                    .sharing_mode(vk::SharingMode::EXCLUSIVE);
+
+                let buffer = unsafe {
+                    self.device.create_buffer(&buffer_create_info, None)?
+                };
+
+                let allocation = self.allocator.allocate(allocate::AllocationCreateDesc {
+                    name:     &"Monarch Temp Buffer",
+                    location: types::MemoryLocation::CpuToGpu.into(),
+                    layout:   allocate::MemoryLayout::Linear,
+                    scheme:   allocate::AllocationScheme::ManagedBuffer(buffer),
                 })?;
 
-                let vk_buffer = self.resources.read().unwrap().buffers.get(buffer.key).unwrap();
+                unsafe {
+                    self.device.bind_buffer_memory(
+                        buffer,
+                        allocation.memory().device_memory,
+                        allocation.offset() as _,
+                    )?
+                };
+
+                let size      = allocation.size() as u64;
+                let vk_buffer = VkBuffer { buffer, allocation: Some(allocation), size };
+                let data      = vk_buffer.allocation.as_ref().unwrap().mapped_slab().ok_or("Buffer is not mappable")?;
+                let key       = self.resources.write().unwrap().buffers.insert(vk_buffer);
+
                 Ok(temp_allocator::MemoryBlock {
-                    buffer,
-                    data: vk_buffer.allocation.unwrap().base_ptr_mut(),
+                    buffer: types::Handle::new(key),
+                    data,
                 })
             },
         )
@@ -719,6 +735,7 @@ impl VulkanDevice {
         &mut self,
         upload_desc: &types::TextureUploadDesc,
     ) -> Result<(), Box<dyn Error>> {
+        /*
         let resources = self.resources.read().unwrap();
         let texture   = resources.textures.get(texture.key).unwrap();
 
@@ -780,6 +797,8 @@ impl VulkanDevice {
             .buffer_row_length(0)
             .buffer_image_height(0)
             .image_subresource(vk::ImageSub
+        */
+        todo!()
     }
 }
 

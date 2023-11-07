@@ -65,12 +65,12 @@ unsafe impl Send for SendSyncPtr { }
 // `mapped_ptr` themselves.
 unsafe impl Sync for SendSyncPtr { }
 
-pub trait DeviceMemory {
+pub trait DeviceMemory: Copy {
     fn mapped_ptr(&self) -> Option<SendSyncPtr>;
 }
 
 pub trait DeviceAllocator {
-    type Memory:             DeviceMemory + Copy + Debug;
+    type Memory:             DeviceMemory + Debug;
     type MemoryRequirements: DeviceMemoryRequirements + Copy + Debug;
     type MemoryType:         Copy + Debug;
 

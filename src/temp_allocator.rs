@@ -1,16 +1,16 @@
 use std::error::Error;
 
-use crate::types;
+use crate::{types, allocate::allocation::MappedAllocation};
 
 pub struct TempBuffer {
     pub buffer: types::Handle<types::Buffer>,
-    pub data:   *mut u8,
+    pub data:   MappedAllocation,
     pub offset: u32,
 }
 
 pub(crate) struct MemoryBlock {
     pub(crate) buffer: types::Handle<types::Buffer>,
-    pub(crate) data:   *mut u8,
+    pub(crate) data:   MappedAllocation,
 }
 
 pub(crate) struct TempAllocator {
@@ -47,7 +47,10 @@ impl TempAllocator {
         let current_block = self.blocks.last().unwrap();
         Ok(TempBuffer {
             buffer: current_block.buffer,
-            data:   unsafe { current_block.data.add(offset as _) },
+            data:   MappedAllocation {
+                ptr: unsafe { current_block.data.ptr.add(offset as _) },
+                size: size as _,
+            },
             offset,
         })
     }

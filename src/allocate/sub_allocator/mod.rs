@@ -26,6 +26,20 @@ impl SubAllocation {
             _             => true,
         }
     }
+
+    pub fn offset(&self) -> u32 {
+        match self {
+            Self::Offset(allocation) => allocation.offset,
+            _                        => 0,
+        }
+    }
+
+    pub fn chunk_id(&self) -> u32 {
+        match self {
+            Self::Offset(allocation) => allocation.metadata,
+            _                        => 0,
+        }
+    }
 }
 
 impl From<Option<OffsetAllocation>> for SubAllocation {

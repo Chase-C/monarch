@@ -11,6 +11,7 @@ use std::ffi::{ CStr, CString };
 use std::os::raw::c_char;
 use std::sync::{ Arc, RwLock };
 
+use crate::temp_allocator;
 use crate::{
     allocate::allocator::{ AllocatorCreateDesc, Allocator },
     types::{ Handle, DeviceCreateDesc, DeviceDetails, ImageUsage, RendererCreateDesc, SurfaceDetails, SwapchainCreateDesc },
@@ -398,6 +399,12 @@ impl VulkanRenderer {
             transfer_pools: create_pool_selector(transfer_info.0, transfer_queue_index, create_desc.transfer_pools)?,
             resources,
             swapchain_info: None,
+            temp_allocator: temp_allocator::TempAllocator {
+                blocks:      Vec::new(),
+                unused:      Vec::new(),
+                block_size:  64 * 1024 * 1024, // 64MB blocks
+                byte_offset: 0,
+            },
         })
     }
 
