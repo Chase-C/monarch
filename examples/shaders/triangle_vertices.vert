@@ -6,6 +6,7 @@ layout (location = 0) in vec4 pos;
 layout (location = 1) in vec4 color;
 
 layout (location = 0) out vec3 out_color;
+
 void main() {
     gl_Position = pos;
     out_color = color.xyz;

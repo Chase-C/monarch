@@ -1,3 +1,5 @@
+use std::marker::PhantomData;
+
 use log::LevelFilter;
 use monarch::{ Monarch, MonarchBackend, MonarchDevice, MonarchSwapchain, types };
 use raw_window_handle::HasRawDisplayHandle;
@@ -141,12 +143,66 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+struct Graphics;
+struct Compute;
+//struct Transfer;
+//struct Present;
+//struct All;
+//struct None;
+
+trait MonarchContext {
+    type Context;
+}
+
+struct Helper;
+
+impl MonarchContext for Graphics { type Context = Helper; }
+impl MonarchContext for Compute { type Context = Helper; }
+//impl MonarchContext for Transfer { type Context = TransferContext; }
+//impl MonarchContext for Present { type Context = PresentContext; }
+//impl MonarchContext for All { type Context = GraphicsContext + ComputeContext + TransferContext + PresentContext; }
+//impl MonarchContext for None { type Context = (); }
+
+trait GraphicsContext { }
+trait ComputeContext { }
+//trait TransferContext { }
+//trait PresentContext { }
+
+impl<T> MonarchContext for (Graphics, T) { type Context = Helper; }
+
+struct Test;
+
+impl GraphicsContext for Test { }
+impl ComputeContext for Test { }
+//impl TransferContext for Test { }
+//impl PresentContext for Test { }
+
+type ContextType<C> = <C as MonarchContext>::Context;
+
+fn test<C1, C2>() -> Test
+    where C1: MonarchContext,
+          C2: MonarchContext,
+{
+    Test { }
+}
+
+fn _test_test() {
+    let _ = test::<Graphics, (Graphics, Graphics)>();
+}
+
 fn render(
     device:        &mut MonarchDevice,
     swapchain:     &mut MonarchSwapchain,
     shader:        types::Handle<types::Shader>,
     vertex_buffer: types::Handle<types::Buffer>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // let present_context = device.create_context(types::ContextCreateDesc {
+    //     context_type: types::ContextType::Present | types::ContextType::Graphics | types::ContextType::Compute | types::ContextType::Transfer,
+    //     frames: 4,
+    // });
+    // let present_context = device.create_context<types::PresentContext, types::GraphicsContext>();
+    // let compute_context = device.create_context<types::ComputeContext>();
+    //
     let frame = device.begin_frame(types::BeginFrameDesc {
         pool_type: types::FrameType::Graphics,
         swapchain: Some(&swapchain),

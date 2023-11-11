@@ -1,11 +1,10 @@
 use ash::{ vk, util::read_spv };
 use log::debug;
-use presser::Slab;
 use slotmap::{ SlotMap, DefaultKey };
 use std::error::Error;
 use std::ffi::CString;
 use std::io::Cursor;
-use std::sync::{RwLock, Arc};
+use std::sync::{ RwLock, Arc };
 
 use crate::{
     allocate,
@@ -33,6 +32,11 @@ pub(crate) struct VulkanDevice {
     pub(crate) resources:         Arc<RwLock<DeviceResources>>,
     pub(crate) swapchain_info:    Option<Arc<SwapchainInfo>>,
     pub(crate) temp_allocator:    temp_allocator::TempAllocator,
+}
+
+pub(crate) struct TransferOperation {
+    pub(crate) fence:     vk::Fence,
+    pub(crate) semaphore: vk::Semaphore,
 }
 
 #[derive(Default)]
