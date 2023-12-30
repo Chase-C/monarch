@@ -1,6 +1,6 @@
 use std::error::Error;
 
-use crate::{types, allocate::allocation::MappedAllocation};
+use crate::{ allocate::allocation::MappedAllocation, types };
 
 pub struct TempBuffer {
     pub buffer: types::Handle<types::Buffer>,

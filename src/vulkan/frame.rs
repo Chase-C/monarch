@@ -6,7 +6,7 @@ use std::{
 };
 
 use crate::{
-    monarch::{ MonarchFrame, FrameVariant },
+    frame::{ MonarchFrame, FrameVariant },
     types::PassRendererDesc,
 };
 
@@ -213,22 +213,22 @@ impl<'a> VulkanFrame<'a> {
     }
 }
 
-impl<'a> TryFrom<&'a MonarchFrame<'a>> for &'a VulkanFrame<'a> {
+impl<'a, G, C, T, P> TryFrom<&'a MonarchFrame<'a, G, C, T, P>> for &'a VulkanFrame<'a> {
     type Error = Box<dyn Error>;
 
-    fn try_from(frame: &'a MonarchFrame<'a>) -> Result<Self, Self::Error> {
-        match &frame.0 {
+    fn try_from(frame: &'a MonarchFrame<'a, G, C, T, P>) -> Result<Self, Self::Error> {
+        match &frame.variant {
             FrameVariant::Vulkan(frame) => Ok(&frame),
             //_ => Err("frame is not a Vulkan frame".into()),
         }
     }
 }
 
-impl<'a> TryFrom<MonarchFrame<'a>> for VulkanFrame<'a> {
+impl<'a, G, C, T, P> TryFrom<MonarchFrame<'a, G, C, T, P>> for VulkanFrame<'a> {
     type Error = Box<dyn Error>;
 
-    fn try_from(frame: MonarchFrame<'a>) -> Result<Self, Self::Error> {
-        match frame.0 {
+    fn try_from(frame: MonarchFrame<'a, G, C, T, P>) -> Result<Self, Self::Error> {
+        match frame.variant {
             FrameVariant::Vulkan(frame) => Ok(frame),
             //_ => Err("frame is not a Vulkan frame".into()),
         }

@@ -1,5 +1,7 @@
 use ash::vk;
-use crate::types;
+use crate::{types, frame};
+
+use super::device::FrameType;
 
 impl From<vk::Extent2D> for types::Extent2D<u32> {
     fn from(extent: vk::Extent2D) -> Self {
@@ -485,5 +487,54 @@ impl From<types::Viewport> for vk::Viewport {
             min_depth: viewport.min_depth,
             max_depth: viewport.max_depth,
         }
+    }
+}
+
+// impl From<types::DispatcherDesc> for FrameType {
+//     fn from(desc: types::DispatcherDesc) -> Self {
+//         Self {
+//             capabilities: desc.capabilities,
+//             priority:     desc.priority,
+//         }
+//     }
+// }
+
+impl From<frame::Capabilities> for vk::QueueFlags {
+    fn from(capabilities: frame::Capabilities) -> Self {
+        let mut flags = vk::QueueFlags::empty();
+
+        if capabilities.contains(frame::Capabilities::Graphics) {
+            flags |= vk::QueueFlags::GRAPHICS;
+        }
+
+        if capabilities.contains(frame::Capabilities::Compute) {
+            flags |= vk::QueueFlags::COMPUTE;
+        }
+
+        if capabilities.contains(frame::Capabilities::Transfer) {
+            flags |= vk::QueueFlags::TRANSFER;
+        }
+
+        flags
+    }
+}
+
+impl From<vk::QueueFlags> for frame::Capabilities {
+    fn from(queue_flags: vk::QueueFlags) -> Self {
+        let mut capabilities = frame::Capabilities::empty();
+
+        if queue_flags.contains(vk::QueueFlags::GRAPHICS) {
+            capabilities |= frame::Capabilities::Graphics;
+        }
+
+        if queue_flags.contains(vk::QueueFlags::COMPUTE) {
+            capabilities |= frame::Capabilities::Compute;
+        }
+
+        if queue_flags.contains(vk::QueueFlags::TRANSFER) {
+            capabilities |= frame::Capabilities::Transfer;
+        }
+
+        capabilities
     }
 }

@@ -2,8 +2,9 @@ use raw_window_handle::RawDisplayHandle;
 
 use crate::{
     allocate::types::MemoryLocation,
+    frame,
     monarch::{ MonarchDevice, MonarchSurface, MonarchSwapchain },
-    types::{ primitive_types::*, resources::* },
+    types::{ primitives::*, resources::* },
 };
 
 pub struct RendererCreateDesc<'a> {
@@ -15,10 +16,15 @@ pub struct RendererCreateDesc<'a> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceCreateDesc {
-    pub device_id:      DeviceId,
-    pub graphics_pools: u32,
-    pub compute_pools:  u32,
-    pub transfer_pools: u32,
+    pub device_id:   DeviceId,
+    pub dispatchers: Vec<DispatcherDesc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+//pub struct FrameDesc {
+pub struct DispatcherDesc {
+    pub capabilities: frame::Capabilities,
+    pub priority:     Priority,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,9 +261,11 @@ pub struct BlendState {
     pub constant_color: Option<Rgba<f32>>,
 }
 
-pub struct BeginFrameDesc<'a> {
-    pub pool_type: FrameType,
-    pub swapchain: Option<&'a MonarchSwapchain>,
+//pub struct BeginFrameDesc<'a, T: FrameType<'a>> {
+pub struct BeginFrameDesc<'a, T> {
+    pub frame_type:    T,
+    pub swapchain:     Option<&'a MonarchSwapchain>,
+    pub priority_hint: Priority,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

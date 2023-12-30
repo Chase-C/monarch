@@ -1,6 +1,6 @@
 use crate::{
     allocate::types::MemoryLocation,
-    types::{ compound_types::*, primitive_types::*, resources::* },
+    types::{ compound::*, primitives::*, resources::* }, frame::{FrameType, self},
 };
 
 impl Default for ShaderDesc {
@@ -48,6 +48,81 @@ impl Default for PassRendererDesc {
             draw_area:                DrawArea::default(),
             color_attachments:        Vec::new(),
             depth_stencil_attachment: None,
+        }
+    }
+}
+
+impl<'a> Default for BeginFrameDesc<'a, frame::Graphics> {
+    fn default() -> Self {
+        Self {
+            frame_type:    frame::Graphics,
+            swapchain:     None,
+            priority_hint: Priority::High,
+        }
+    }
+}
+
+impl<'a> Default for BeginFrameDesc<'a, frame::Compute> {
+    fn default() -> Self {
+        Self {
+            frame_type:    frame::Compute,
+            swapchain:     None,
+            priority_hint: Priority::High,
+        }
+    }
+}
+
+impl<'a> Default for BeginFrameDesc<'a, frame::Transfer> {
+    fn default() -> Self {
+        Self {
+            frame_type:    frame::Transfer,
+            swapchain:     None,
+            priority_hint: Priority::High,
+        }
+    }
+}
+
+impl<'a, T1, T2> Default for BeginFrameDesc<'a, (T1, T2)> 
+    where T1: FrameType<'a> + Default,
+          T2: FrameType<'a> + Default,
+          (T1, T2): FrameType<'a>,
+{
+    fn default() -> Self {
+        Self {
+            frame_type:    (T1::default(), T2::default()),
+            swapchain:     None,
+            priority_hint: Priority::High,
+        }
+    }
+}
+
+impl<'a, T1, T2, T3> Default for BeginFrameDesc<'a, (T1, T2, T3)> 
+    where T1: FrameType<'a> + Default,
+          T2: FrameType<'a> + Default,
+          T3: FrameType<'a> + Default,
+          (T1, T2, T3): FrameType<'a>,
+{
+    fn default() -> Self {
+        Self {
+            frame_type:    (T1::default(), T2::default(), T3::default()),
+            swapchain:     None,
+            priority_hint: Priority::High,
+        }
+    }
+}
+
+impl<'a, T1, T2, T3, T4> Default for BeginFrameDesc<'a, (T1, T2, T3, T4)> 
+    where T1: FrameType<'a> + Default,
+          T2: FrameType<'a> + Default,
+          T3: FrameType<'a> + Default,
+          T4: FrameType<'a> + Default,
+          (T1, T2, T3, T4): FrameType<'a>,
+{
+    fn default() -> Self {
+        Self {
+            frame_type:    (T1::default(), T2::default(), T3::default(), T4::default()),
+            swapchain:     None,
+            priority_hint: Priority::High,
         }
     }
 }

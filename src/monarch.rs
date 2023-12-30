@@ -1,12 +1,16 @@
-use std::error::Error;
+use std::{
+    marker::PhantomData,
+    error::Error,
+};
 
 use raw_window_handle::{ HasRawWindowHandle, HasRawDisplayHandle };
 
 use crate::{
+    frame::{ FrameType, FrameVariant, self },
     types,
     vulkan::{
         device::VulkanDevice,
-        frame::VulkanFrame,
+        // frame::VulkanFrame,
         pass_renderer::VulkanPassRenderer,
         renderer::VulkanRenderer,
         surface::VulkanSurface,
@@ -25,7 +29,7 @@ pub struct Monarch {
 pub struct MonarchDevice(pub(crate) DeviceVariant);
 pub struct MonarchSurface(pub(crate) SurfaceVariant);
 pub struct MonarchSwapchain(pub(crate) SwapchainVariant);
-pub struct MonarchFrame<'a>(pub(crate) FrameVariant<'a>);
+//pub struct MonarchFrame<'a>(pub(crate) FrameVariant<'a>);
 pub struct MonarchPassRenderer<'a>(pub(crate) PassRendererVariant<'a>);
 
 pub(crate) enum RendererVariant {
@@ -44,9 +48,9 @@ pub(crate) enum SwapchainVariant {
     Vulkan(VulkanSwapchain),
 }
 
-pub(crate) enum FrameVariant<'a> {
-    Vulkan(VulkanFrame<'a>),
-}
+// pub(crate) enum FrameVariant<'a> {
+//     Vulkan(VulkanFrame<'a>),
+// }
 
 pub(crate) enum PassRendererVariant<'a> {
     Vulkan(VulkanPassRenderer<'a>),
@@ -161,14 +165,16 @@ impl MonarchDevice {
         }
     }
 
-    pub fn begin_frame<'a>(
+    pub fn begin_frame<'a, T: FrameType<'a>>(
         &'a mut self,
-        desc: types::BeginFrameDesc<'a>,
-    ) -> Result<MonarchFrame, Box<dyn Error>> {
+        desc: types::BeginFrameDesc<'a, T>,
+    ) -> Result<T::Output, Box<dyn Error>> {
         match &mut self.0 {
             DeviceVariant::Vulkan(device) => {
                 let frame = device.begin_frame(desc)?;
-                Ok(MonarchFrame(FrameVariant::Vulkan(frame)))
+                Ok(<T::Output as frame::private::VariantConstructable>::from_variant(
+                    frame::private::VariantHolder(FrameVariant::Vulkan(frame))
+                ))
             }
         }
     }
@@ -216,58 +222,58 @@ impl MonarchSwapchain {
     }
 }
 
-impl<'a> MonarchFrame<'a> {
-    pub fn swapchain_image_handle(&self) -> Option<types::Handle<types::Texture>> {
-        match &self.0 {
-            FrameVariant::Vulkan(frame) => frame.swapchain.as_ref().map(|frame| frame.swapchain_image.image_handle).into(),
-        }
-    }
-
-    pub fn image_acquired_handle(&self) -> types::Handle<types::Semaphore> {
-        match &self.0 {
-            FrameVariant::Vulkan(frame) => frame.command_pool.sync_objects.image_acquired.into(),
-        }
-    }
-
-    pub fn render_finished_handle(&self) -> types::Handle<types::Semaphore> {
-        match &self.0 {
-            FrameVariant::Vulkan(frame) => frame.command_pool.sync_objects.render_finished.into(),
-        }
-    }
-
-    pub fn begin_rendering(
-        &self,
-        desc: types::PassRendererDesc,
-    ) -> Result<MonarchPassRenderer, Box<dyn Error>> {
-        match &self.0 {
-            FrameVariant::Vulkan(frame) => {
-                let desc = desc.try_into()?;
-                let render_pass = frame.begin_rendering(desc)?;
-                Ok(MonarchPassRenderer(PassRendererVariant::Vulkan(render_pass)))
-            }
-        }
-    }
-
-    pub fn end_rendering(
-        &self,
-        pass_renderer: MonarchPassRenderer,
-    ) -> Result<(), Box<dyn Error>> {
-        match &self.0 {
-            FrameVariant::Vulkan(frame) => {
-                let pass_renderer: VulkanPassRenderer = pass_renderer.try_into()?;
-                frame.end_rendering(pass_renderer)
-            }
-        }
-    }
-
-    pub fn submit(
-        self,
-    ) -> Result<(), Box<dyn Error>> {
-        match self.0 {
-            FrameVariant::Vulkan(frame) => frame.submit(),
-        }
-    }
-}
+// impl<'a> MonarchFrame<'a> {
+//     pub fn swapchain_image_handle(&self) -> Option<types::Handle<types::Texture>> {
+//         match &self.0 {
+//             FrameVariant::Vulkan(frame) => frame.swapchain.as_ref().map(|frame| frame.swapchain_image.image_handle).into(),
+//         }
+//     }
+//
+//     pub fn image_acquired_handle(&self) -> types::Handle<types::Semaphore> {
+//         match &self.0 {
+//             FrameVariant::Vulkan(frame) => frame.command_pool.sync_objects.image_acquired.into(),
+//         }
+//     }
+//
+//     pub fn render_finished_handle(&self) -> types::Handle<types::Semaphore> {
+//         match &self.0 {
+//             FrameVariant::Vulkan(frame) => frame.command_pool.sync_objects.render_finished.into(),
+//         }
+//     }
+//
+//     pub fn begin_rendering(
+//         &self,
+//         desc: types::PassRendererDesc,
+//     ) -> Result<MonarchPassRenderer, Box<dyn Error>> {
+//         match &self.0 {
+//             FrameVariant::Vulkan(frame) => {
+//                 let desc = desc.try_into()?;
+//                 let render_pass = frame.begin_rendering(desc)?;
+//                 Ok(MonarchPassRenderer(PassRendererVariant::Vulkan(render_pass)))
+//             }
+//         }
+//     }
+//
+//     pub fn end_rendering(
+//         &self,
+//         pass_renderer: MonarchPassRenderer,
+//     ) -> Result<(), Box<dyn Error>> {
+//         match &self.0 {
+//             FrameVariant::Vulkan(frame) => {
+//                 let pass_renderer: VulkanPassRenderer = pass_renderer.try_into()?;
+//                 frame.end_rendering(pass_renderer)
+//             }
+//         }
+//     }
+//
+//     pub fn submit(
+//         self,
+//     ) -> Result<(), Box<dyn Error>> {
+//         match self.0 {
+//             FrameVariant::Vulkan(frame) => frame.submit(),
+//         }
+//     }
+// }
 
 impl<'a> MonarchPassRenderer<'a> {
     pub fn draw(

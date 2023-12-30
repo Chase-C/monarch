@@ -4,17 +4,19 @@ use ash::extensions::{
     khr::{ DynamicRendering, Surface, Swapchain, Synchronization2 },
 };
 
+use bitflags::Flags;
 use raw_window_handle::{ HasRawDisplayHandle, HasRawWindowHandle };
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::error::Error;
 use std::ffi::{ CStr, CString };
 use std::os::raw::c_char;
 use std::sync::{ Arc, RwLock };
 
-use crate::temp_allocator;
 use crate::{
     allocate::allocator::{ AllocatorCreateDesc, Allocator },
-    types::{ Handle, DeviceCreateDesc, DeviceDetails, ImageUsage, RendererCreateDesc, SurfaceDetails, SwapchainCreateDesc },
+    frame,
+    types::{ Handle, DeviceCreateDesc, DeviceDetails, ImageUsage, Priority, RendererCreateDesc, SurfaceDetails, SwapchainCreateDesc },
 };
 
 use super::swapchain::SwapchainInfo;
@@ -216,11 +218,9 @@ impl VulkanRenderer {
                 properties.device_id == create_desc.device_id
             })
             .expect(&("Could not find device with id ".to_string() + &create_desc.device_id.to_string()));
-
-        let mut graphics_info  = None;
-        let mut compute_info   = None;
-        let mut transfer_info  = None;
-        let mut queue_families = Vec::new();
+        let mut dispatchers = create_desc.dispatchers.clone();
+        let mut queue_slots = Vec::<(frame::Capabilities, u32, u32, u32, Priority, frame::Capabilities)>::new();
+        let mut queue_families = 0;
 
         unsafe {
             self.instance
@@ -228,59 +228,80 @@ impl VulkanRenderer {
                 .iter()
                 .enumerate()
                 .for_each(|(index, info)| {
-                    queue_families.push(0 as u32);
-
-                    let graphics = info.queue_flags.contains(vk::QueueFlags::GRAPHICS);
-                    let compute  = info.queue_flags.contains(vk::QueueFlags::COMPUTE);
-                    let transfer = info.queue_flags.contains(vk::QueueFlags::TRANSFER);
-                    let count    = info.queue_count;
-
-                    let generality = graphics as u32 + compute as u32 + transfer as u32;
-
-                    if graphics && graphics_info.is_none() {
-                        graphics_info = Some((index, count, generality));
-                    }
-
-                    if compute && compute_info.map_or(true, |(_, _, g)| g > generality) {
-                        compute_info = Some((index, count, generality));
-                    }
-
-                    if transfer && transfer_info.map_or(true, |(_, _, g)| g > generality) {
-                        transfer_info = Some((index, count, generality));
-                    }
+                    queue_families = index + 1;
+                    (0..info.queue_count).for_each(|idx| {
+                        let mut flags: frame::Capabilities = info.queue_flags.into();
+                        if flags.contains(frame::Capabilities::Graphics) {
+                            flags = flags.union(frame::Capabilities::Present)
+                        }
+                        queue_slots.push((flags, index as u32, idx as u32, 0, Priority::Low, frame::Capabilities::None));
+                    });
                 });
         }
 
-        if graphics_info.is_none() { return Err("Could not find graphics queue".into()); }
-        if compute_info.is_none()  { return Err("Could not find compute queue".into()); }
-        if transfer_info.is_none() { return Err("Could not find transfer queue".into()); }
+        // More specific queue slots are sorted earlier in the array to ensure
+        // they are filled before more general ones. Dispatchers are sorted
+        // first by priority, then by capabilities in the opposite order to
+        // queue slots.
+        queue_slots.sort();
+        dispatchers.sort();
 
-        let graphics_info = graphics_info.unwrap();
-        let compute_info  = compute_info.unwrap();
-        let transfer_info = transfer_info.unwrap();
+        println!("Queue slots:");
+        queue_slots.iter().for_each(|(capabilities, family, index, _, _, _)| {
+            println!("    Capabilities: {:?}, Family: {}, Index: {}", capabilities, family, index);
+        });
 
-        queue_families[graphics_info.0] += 1;
-        let graphics_queue_index = queue_families[graphics_info.0] - 1;
+        // Insert each requested dispatcher into the available queue slots.
+        // First try to fill the most specific slots, then move on to more
+        // general ones. If all slots are filled, begin merging requested
+        // dispatchers into the most specific slots they are capable of filling.
+        println!("Frames:");
+        for desc in dispatchers.iter() {
+            println!("    Capabilities: {:?}, Priority: {:?}", desc.capabilities, desc.priority);
+            let mut max_uses = 0;
+            loop {
+                let mut found_slot = false;
+                let mut capable    = false;
 
-        queue_families[compute_info.0] += 1;
-        if queue_families[compute_info.0] > compute_info.1 {
-            queue_families[compute_info.0] = compute_info.1;
+                for i in 0..queue_slots.len() {
+                    let slot = &mut queue_slots[i];
+                    if slot.0.contains(desc.capabilities) {
+                        capable = true;
+                        if slot.3 <= max_uses {
+                            slot.3 = max_uses + 1;
+                            slot.4 = Priority::min(slot.4, desc.priority);
+                            slot.5 = slot.5.union(desc.capabilities);
+                            found_slot = true;
+                            break;
+                        }
+                    }
+                }
+
+                if found_slot || !capable { break; }
+                max_uses += 1;
+            }
         }
-        let compute_queue_index = queue_families[compute_info.0] - 1;
 
-        queue_families[transfer_info.0] += 1;
-        if queue_families[transfer_info.0] > transfer_info.1 {
-            queue_families[transfer_info.0] = transfer_info.1;
-        }
-        let transfer_queue_index = queue_families[transfer_info.0] - 1;
+        println!("Queue slot uses:");
+        queue_slots.iter().for_each(|(_, family, index, uses, priority, capabilities)| {
+            println!("    Capabilities: {:?}, Family: {}, Index: {}, Uses: {}, Priority: {:?}", capabilities, family, index, uses, priority);
+        });
 
-        let queue_priorities: Vec<_> = queue_families.iter()
-            .enumerate()
-            .filter(|(_, uses)| { **uses > 0 })
-            .map(|(idx, uses)| { (idx, std::iter::repeat(1.0f32).take(*uses as _).collect::<Vec<_>>()) })
-            .collect();
+        // (Queue Family, Vec<Queue Priority>)
+        let mut queue_priorities = (0..queue_families).map(|idx| (idx, Vec::<f32>::new())).collect::<Vec<_>>();
+        queue_slots.iter()
+            .filter(|slot| { slot.3 > 0 })
+            .for_each(|slot| {
+                let priorities = &mut queue_priorities[slot.1 as usize].1;
+                priorities.push(slot.4.value());
+            });
 
-        let queues = queue_priorities.iter()
+        println!("Queue priorities:");
+        queue_priorities.iter().for_each(|(family, priorities)| {
+            println!("    Family: {}, Priorities: {:?}", family, priorities);
+        });
+
+        let queue_create_infos = queue_priorities.iter()
             .map(|(idx, priorities)| {
                 vk::DeviceQueueCreateInfo::builder()
                     .queue_family_index(*idx as _)
@@ -292,8 +313,6 @@ impl VulkanRenderer {
             Swapchain::name().as_ptr(),
             DynamicRendering::name().as_ptr(),
             Synchronization2::name().as_ptr(),
-            // #[cfg(any(target_os = "macos", target_os = "ios"))]
-            // KhrPortabilitySubsetFn::name().as_ptr(),
         ];
 
         let features = vk::PhysicalDeviceFeatures::builder()
@@ -309,7 +328,7 @@ impl VulkanRenderer {
             .build();
 
         let device_create_info = vk::DeviceCreateInfo::builder()
-            .queue_create_infos(&queues)
+            .queue_create_infos(&queue_create_infos)
             .enabled_extension_names(&device_extension_names_raw)
             .enabled_features(&features)
             .push_next(&mut dynamic_rendering_feature)
@@ -394,17 +413,16 @@ impl VulkanRenderer {
             physical_device: *physical_device,
             memory_properties,
             allocator,
-            graphics_pools: create_pool_selector(graphics_info.0, graphics_queue_index, create_desc.graphics_pools)?,
-            compute_pools:  create_pool_selector(compute_info.0,  compute_queue_index,  create_desc.compute_pools)?,
-            transfer_pools: create_pool_selector(transfer_info.0, transfer_queue_index, create_desc.transfer_pools)?,
             resources,
             swapchain_info: None,
-            temp_allocator: temp_allocator::TempAllocator {
-                blocks:      Vec::new(),
-                unused:      Vec::new(),
-                block_size:  64 * 1024 * 1024, // 64MB blocks
-                byte_offset: 0,
-            },
+            selector_indices: HashMap::new(),
+            pool_selectors: Vec::new(),
+            // temp_allocators: temp_allocator::TempAllocator {
+            //     blocks:      Vec::new(),
+            //     unused:      Vec::new(),
+            //     block_size:  64 * 1024 * 1024, // 64MB blocks
+            //     byte_offset: 0,
+            // },
         })
     }
 
@@ -567,7 +585,8 @@ impl VulkanRenderer {
         device.swapchain_info = Some(swapchain_info.clone());
 
         Ok(VulkanSwapchain {
-            present_queue: device.graphics_pools.pools[0].queue,
+            // present_queue: device.graphics_pools.pools[0].queue,
+            present_queue: todo!(),
             image_format:  create_desc.format.into(),
             image_usage:   create_desc.usage.into(),
             image_extent:  create_desc.extent.into(),

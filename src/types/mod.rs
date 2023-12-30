@@ -1,11 +1,11 @@
-pub mod compound_types;
+pub mod compound;
 pub mod defaults;
 pub mod impls;
 pub mod resources;
-pub mod primitive_types;
+pub mod primitives;
 
-pub use compound_types::*;
+pub use compound::*;
 pub use resources::*;
-pub use primitive_types::*;
+pub use primitives::*;
 
 pub use crate::allocate::types::MemoryLocation;

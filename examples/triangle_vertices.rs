@@ -1,7 +1,5 @@
-use std::marker::PhantomData;
-
 use log::LevelFilter;
-use monarch::{ Monarch, MonarchBackend, MonarchDevice, MonarchSwapchain, types };
+use monarch::{ Monarch, MonarchBackend, MonarchDevice, MonarchSwapchain, frame, types };
 use raw_window_handle::HasRawDisplayHandle;
 use winit::{
     event::{ Event, WindowEvent },
@@ -68,11 +66,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let device_details = monarch.enumerate_devices(Some(&surface))?;
     let device_id      = device_details.iter().next().map(|details| { details.device_id });
 
+    // let frame_tag = monarch::FrameTag {
+    //     capabilities: monarch::Capabilities::Graphics,
+    //     priority:     monarch::Priority::High,
+    // };
+    //
+    // let frame_usage = monarch::FrameUsage<monarch::frame::Graphics> {
+    //     priority: monarch::Priority::High,
+    // };
+
     let mut device = monarch.create_device(types::DeviceCreateDesc {
         device_id: device_id.unwrap(),
-        graphics_pools: 1,
-        compute_pools:  0,
-        transfer_pools: 0,
+        // async_tranfer: true,
+        dispatchers: vec![
+            types::DispatcherDesc {
+                capabilities: frame::Capabilities::Graphics,
+                priority:     types::Priority::Low,
+            },
+            types::DispatcherDesc {
+                capabilities: frame::Capabilities::Compute,
+                priority:     types::Priority::Low,
+            },
+            types::DispatcherDesc {
+                capabilities: frame::Capabilities::Graphics | frame::Capabilities::Compute | frame::Capabilities::Present,
+                priority:     types::Priority::High,
+            },
+            types::DispatcherDesc {
+                capabilities: frame::Capabilities::Compute,
+                priority:     types::Priority::Medium,
+            },
+            types::DispatcherDesc {
+                capabilities: frame::Capabilities::Transfer,
+                priority:     types::Priority::High,
+            },
+            types::DispatcherDesc {
+                capabilities: frame::Capabilities::Transfer,
+                priority:     types::Priority::Low,
+            },
+        ],
     })?;
 
     let mut swapchain = monarch.create_swapchain(types::SwapchainCreateDesc {
@@ -143,53 +174,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-struct Graphics;
-struct Compute;
-//struct Transfer;
-//struct Present;
-//struct All;
-//struct None;
-
-trait MonarchContext {
-    type Context;
-}
-
-struct Helper;
-
-impl MonarchContext for Graphics { type Context = Helper; }
-impl MonarchContext for Compute { type Context = Helper; }
-//impl MonarchContext for Transfer { type Context = TransferContext; }
-//impl MonarchContext for Present { type Context = PresentContext; }
-//impl MonarchContext for All { type Context = GraphicsContext + ComputeContext + TransferContext + PresentContext; }
-//impl MonarchContext for None { type Context = (); }
-
-trait GraphicsContext { }
-trait ComputeContext { }
-//trait TransferContext { }
-//trait PresentContext { }
-
-impl<T> MonarchContext for (Graphics, T) { type Context = Helper; }
-
-struct Test;
-
-impl GraphicsContext for Test { }
-impl ComputeContext for Test { }
-//impl TransferContext for Test { }
-//impl PresentContext for Test { }
-
-type ContextType<C> = <C as MonarchContext>::Context;
-
-fn test<C1, C2>() -> Test
-    where C1: MonarchContext,
-          C2: MonarchContext,
-{
-    Test { }
-}
-
-fn _test_test() {
-    let _ = test::<Graphics, (Graphics, Graphics)>();
-}
-
 fn render(
     device:        &mut MonarchDevice,
     swapchain:     &mut MonarchSwapchain,
@@ -199,16 +183,18 @@ fn render(
     // let present_context = device.create_context(types::ContextCreateDesc {
     //     context_type: types::ContextType::Present | types::ContextType::Graphics | types::ContextType::Compute | types::ContextType::Transfer,
     //     frames: 4,
+    //     swapchain: Some(swapchain),
     // });
     // let present_context = device.create_context<types::PresentContext, types::GraphicsContext>();
     // let compute_context = device.create_context<types::ComputeContext>();
     //
     let frame = device.begin_frame(types::BeginFrameDesc {
-        pool_type: types::FrameType::Graphics,
-        swapchain: Some(&swapchain),
+        frame_type:    (frame::Graphics, frame::Present),
+        swapchain:     Some(&swapchain),
+        priority_hint: types::Priority::High,
     })?;
     
-    let frame_image   = frame.swapchain_image_handle().ok_or("Unable to find swapchain image")?;
+    let frame_image   = frame.swapchain_image();
     let pass_renderer = frame.begin_rendering(types::PassRendererDesc {
         color_attachments: vec![ frame_image ],
         ..Default::default()

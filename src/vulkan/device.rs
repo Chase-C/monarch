@@ -1,6 +1,7 @@
 use ash::{ vk, util::read_spv };
 use log::debug;
 use slotmap::{ SlotMap, DefaultKey };
+use std::collections::HashMap;
 use std::error::Error;
 use std::ffi::CString;
 use std::io::Cursor;
@@ -8,16 +9,16 @@ use std::sync::{ RwLock, Arc };
 
 use crate::{
     allocate,
+    frame,
     monarch::{ MonarchDevice, DeviceVariant},
     temp_allocator,
     types,
 };
 
-use super::swapchain::SwapchainInfo;
 use super::{
     allocate::VulkanAllocator,
     frame::{ VulkanFrame, SwapchainFrame },
-    swapchain::VulkanSwapchain,
+    swapchain::{ VulkanSwapchain, SwapchainInfo },
     types::{ VkBuffer, VkTexture, VkShader, VkBindGroupLayout, VkBindGroup, VkSemaphore },
 };
 
@@ -25,13 +26,33 @@ pub(crate) struct VulkanDevice {
     pub(crate) device:            Arc<ash::Device>,
     pub(crate) physical_device:   vk::PhysicalDevice,
     pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
-    pub(crate) allocator:         allocate::Allocator<VulkanAllocator>,
-    pub(crate) graphics_pools:    CommandPoolSelector,
-    pub(crate) compute_pools:     CommandPoolSelector,
-    pub(crate) transfer_pools:    CommandPoolSelector,
-    pub(crate) resources:         Arc<RwLock<DeviceResources>>,
     pub(crate) swapchain_info:    Option<Arc<SwapchainInfo>>,
-    pub(crate) temp_allocator:    temp_allocator::TempAllocator,
+    pub(crate) resources:         Arc<RwLock<DeviceResources>>,
+    pub(crate) allocator:         allocate::Allocator<VulkanAllocator>,
+    pub(crate) selector_indices:  HashMap<FrameType, usize>,
+    pub(crate) pool_selectors:    Vec<CommandPoolSelector>,
+}
+
+pub(crate) struct VulkanDispatcherInternal {
+    pub(crate) device:         Arc<ash::Device>,
+    pub(crate) capabilities:   frame::Capabilities,
+    pub(crate) priority:       types::Priority,
+    pub(crate) queue:          vk::Queue,
+    pub(crate) family_index:   u32,
+    pub(crate) queue_index:    u32,
+    pub(crate) temp_allocator: temp_allocator::TempAllocator,
+    pub(crate) frames:         Vec<VulkanDispatchFrame>,
+}
+
+pub(crate) struct VulkanDispatchFrame {
+    pub(crate) command_pool:      vk::CommandPool,
+    pub(crate) primary_buffers:   Vec<vk::CommandBuffer>,
+    pub(crate) secondary_buffers: Vec<vk::CommandBuffer>,
+    pub(crate) sync_objects:      SyncObjects,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct FrameType {
 }
 
 pub(crate) struct TransferOperation {
@@ -459,18 +480,20 @@ impl VulkanDevice {
         Ok(types::Handle::new(key))
     }
 
-    pub(crate) fn begin_frame<'a>(
+    pub(crate) fn begin_frame<'a, T: frame::FrameType<'a>>(
         &'a mut self,
-        desc: types::BeginFrameDesc<'a>,
+        desc: types::BeginFrameDesc<'a, T>,
     ) -> Result<VulkanFrame<'a>, Box<dyn Error>> {
         let device    = &self.device;
         let resources = &self.resources;
 
-        let command_pool = match desc.pool_type {
-            types::FrameType::Graphics => self.graphics_pools.next(),
-            types::FrameType::Compute  => self.compute_pools.next(),
-            types::FrameType::Transfer => self.transfer_pools.next(),
-        };
+        let command_pool: &mut CommandPool = todo!();
+        // let command_pool = match T::CAPABILITIES {
+        //     frame::Capabilities::Graphics => self.graphics_pools.next(),
+        //     frame::Capabilities::Compute  => self.compute_pools.next(),
+        //     frame::Capabilities::Transfer => self.transfer_pools.next(),
+        //     frame::Capabilities::All      => self.graphics_pools.next(),
+        // };
 
         unsafe {
             self.device.wait_for_fences(&[ command_pool.sync_objects.in_flight_fence ], true, std::u64::MAX)?;
@@ -693,8 +716,10 @@ impl VulkanDevice {
         &mut self,
         bytes: u32,
     ) -> Result<temp_allocator::TempBuffer, Box<dyn Error>> {
-        let block_size = self.temp_allocator.block_size as u64;
-        self.temp_allocator.allocate(
+        todo!()
+        /*
+        let block_size = self.temp_allocators[1].block_size as u64;
+        self.temp_allocators[1].allocate(
             bytes,
             256,
             || {
@@ -733,6 +758,7 @@ impl VulkanDevice {
                 })
             },
         )
+        */
     }
 
     pub(crate) fn upload_texture(
@@ -812,20 +838,20 @@ impl Drop for VulkanDevice {
             debug!("Dropping VulkanDevice");
             self.device.device_wait_idle().unwrap();
 
-            self.graphics_pools.pools.iter().for_each(|pool| {
-                self.device.destroy_command_pool(pool.command_pool, None);
-                self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
-            });
-
-            self.compute_pools.pools.iter().for_each(|pool| {
-                self.device.destroy_command_pool(pool.command_pool, None);
-                self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
-            });
-
-            self.transfer_pools.pools.iter().for_each(|pool| {
-                self.device.destroy_command_pool(pool.command_pool, None);
-                self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
-            });
+            // self.graphics_pools.pools.iter().for_each(|pool| {
+            //     self.device.destroy_command_pool(pool.command_pool, None);
+            //     self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
+            // });
+            //
+            // self.compute_pools.pools.iter().for_each(|pool| {
+            //     self.device.destroy_command_pool(pool.command_pool, None);
+            //     self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
+            // });
+            //
+            // self.transfer_pools.pools.iter().for_each(|pool| {
+            //     self.device.destroy_command_pool(pool.command_pool, None);
+            //     self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
+            // });
 
             let resources = self.resources.write().unwrap();
             resources.shaders.iter().for_each(|(_, shader)| {
