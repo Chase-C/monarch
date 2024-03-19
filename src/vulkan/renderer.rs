@@ -4,7 +4,6 @@ use ash::extensions::{
     khr::{ DynamicRendering, Surface, Swapchain, Synchronization2 },
 };
 
-use bitflags::Flags;
 use raw_window_handle::{ HasRawDisplayHandle, HasRawWindowHandle };
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -13,16 +12,17 @@ use std::ffi::{ CStr, CString };
 use std::os::raw::c_char;
 use std::sync::{ Arc, RwLock };
 
+use crate::temp_allocator::TempAllocator;
 use crate::{
     allocate::allocator::{ AllocatorCreateDesc, Allocator },
-    frame,
-    types::{ Handle, DeviceCreateDesc, DeviceDetails, ImageUsage, Priority, RendererCreateDesc, SurfaceDetails, SwapchainCreateDesc },
+    types::*,
 };
 
 use super::swapchain::SwapchainInfo;
 use super::{
     allocate::VulkanAllocator,
-    device::{ CommandPoolSelector, CommandPool, DeviceResources, SyncObjects, VulkanDevice },
+    device::{ DeviceResources, VulkanDevice },
+    dispatcher::{ SyncObjects, VulkanDispatcher, VulkanDispatchFrame },
     swapchain::{ SwapchainImage, VulkanSwapchain },
     surface::VulkanSurface,
     types::VkTexture,
@@ -219,7 +219,7 @@ impl VulkanRenderer {
             })
             .expect(&("Could not find device with id ".to_string() + &create_desc.device_id.to_string()));
         let mut dispatchers = create_desc.dispatchers.clone();
-        let mut queue_slots = Vec::<(frame::Capabilities, u32, u32, u32, Priority, frame::Capabilities)>::new();
+        let mut queue_slots = Vec::<(DispatchCapabilities, u32, u32, u32, Priority)>::new();
         let mut queue_families = 0;
 
         unsafe {
@@ -230,11 +230,11 @@ impl VulkanRenderer {
                 .for_each(|(index, info)| {
                     queue_families = index + 1;
                     (0..info.queue_count).for_each(|idx| {
-                        let mut flags: frame::Capabilities = info.queue_flags.into();
-                        if flags.contains(frame::Capabilities::Graphics) {
-                            flags = flags.union(frame::Capabilities::Present)
+                        let mut flags: DispatchCapabilities = info.queue_flags.into();
+                        if flags.contains(DispatchCapabilities::Graphics) {
+                            flags = flags.union(DispatchCapabilities::Present)
                         }
-                        queue_slots.push((flags, index as u32, idx as u32, 0, Priority::Low, frame::Capabilities::None));
+                        queue_slots.push((flags, index as u32, idx as u32, 0, Priority::Low));
                     });
                 });
         }
@@ -247,7 +247,7 @@ impl VulkanRenderer {
         dispatchers.sort();
 
         println!("Queue slots:");
-        queue_slots.iter().for_each(|(capabilities, family, index, _, _, _)| {
+        queue_slots.iter().for_each(|(capabilities, family, index, _, _)| {
             println!("    Capabilities: {:?}, Family: {}, Index: {}", capabilities, family, index);
         });
 
@@ -270,7 +270,6 @@ impl VulkanRenderer {
                         if slot.3 <= max_uses {
                             slot.3 = max_uses + 1;
                             slot.4 = Priority::min(slot.4, desc.priority);
-                            slot.5 = slot.5.union(desc.capabilities);
                             found_slot = true;
                             break;
                         }
@@ -283,7 +282,7 @@ impl VulkanRenderer {
         }
 
         println!("Queue slot uses:");
-        queue_slots.iter().for_each(|(_, family, index, uses, priority, capabilities)| {
+        queue_slots.iter().for_each(|(capabilities, family, index, uses, priority)| {
             println!("    Capabilities: {:?}, Family: {}, Index: {}, Uses: {}, Priority: {:?}", capabilities, family, index, uses, priority);
         });
 
@@ -354,75 +353,93 @@ impl VulkanRenderer {
             allocation_sizes: Default::default(),
         });
 
-        let create_pool_selector = |queue_family: usize, queue_index: u32, num_pools: u32| -> Result<_, Box<dyn Error>> {
-            let queue = unsafe { device.get_device_queue(queue_family as _, queue_index) };
+        let mut family_queues = (0..queue_families).map(|_| 0).collect::<Vec<_>>();
+        queue_slots.iter()
+            .filter(|slot| { slot.3 > 0 })
+            .for_each(|slot| {
+                let priorities = &mut queue_priorities[slot.1 as usize].1;
+                priorities.push(slot.4.value());
+            });
 
-            let pools = (0..num_pools).into_iter().map(|_| {
-                let command_pool = unsafe {
-                    device.create_command_pool(
-                        &vk::CommandPoolCreateInfo::builder()
-                            .queue_family_index(queue_family as _)
-                            .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
-                        None,
-                    ).unwrap()
-                };
+        let dispatchers = queue_slots.iter()
+            .filter(|slot| { slot.3 > 0 })
+            .map(|slot| {
+                let queue_idx = family_queues[slot.1 as usize];
+                let queue     = unsafe { device.get_device_queue(slot.1 as _, queue_idx as _) };
+                family_queues[slot.1 as usize] += 1;
 
-                let primary_buffers = (0..4).into_iter().map(|_| {
-                    unsafe {
-                        device.allocate_command_buffers(
-                            &vk::CommandBufferAllocateInfo::builder()
-                                .command_pool(command_pool)
-                                .level(vk::CommandBufferLevel::PRIMARY)
-                                .command_buffer_count(1),
-                        ).unwrap()[0]
-                    }
-                }).collect();
+                let frames = (0..4).map(|_| {
+                    let command_pool = unsafe {
+                        device.create_command_pool(
+                            &vk::CommandPoolCreateInfo::builder()
+                                .queue_family_index(slot.1 as _)
+                                .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
+                            None,
+                        ).unwrap()
+                    };
 
-                let (image_acquired, render_finished, in_flight_fence) = unsafe {
-                    (
-                        device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
-                        device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
-                        device.create_fence(&vk::FenceCreateInfo::builder().flags(vk::FenceCreateFlags::SIGNALED).build(), None)?,
-                    )
-                };
+                    let primary_buffers = (0..4).into_iter().map(|_| {
+                        unsafe {
+                            device.allocate_command_buffers(
+                                &vk::CommandBufferAllocateInfo::builder()
+                                    .command_pool(command_pool)
+                                    .level(vk::CommandBufferLevel::PRIMARY)
+                                    .command_buffer_count(1),
+                            ).unwrap()[0]
+                        }
+                    }).collect::<Vec<_>>();
 
-                let mut resource_writer = resources.write().unwrap();
-                let image_acquired  = Handle::new(resource_writer.semaphores.insert(image_acquired));
-                let render_finished = Handle::new(resource_writer.semaphores.insert(render_finished));
+                    let (image_acquired, render_finished, in_flight_fence) = unsafe {
+                        (
+                            device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
+                            device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
+                            device.create_fence(&vk::FenceCreateInfo::builder().flags(vk::FenceCreateFlags::SIGNALED).build(), None)?,
+                        )
+                    };
 
-                Ok(CommandPool {
+                    let mut resource_writer = resources.write().unwrap();
+                    let image_acquired  = Handle::new(resource_writer.semaphores.insert(image_acquired));
+                    let render_finished = Handle::new(resource_writer.semaphores.insert(render_finished));
+
+                    Ok(VulkanDispatchFrame {
+                        command_pool,
+                        primary_buffers,
+                        secondary_buffers: Vec::new(),
+                        sync_objects: SyncObjects {
+                            image_acquired,
+                            render_finished,
+                            in_flight_fence,
+                        },
+                    })
+                }).collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+
+                Ok(VulkanDispatcher {
+                    device:       device.clone(),
+                    resources:    resources.clone(),
+                    capabilities: slot.0,
+                    priority:     slot.4,
                     queue,
-                    family_index: queue_family as _,
-                    queue_index,
-                    command_pool,
-                    primary_buffers,
-                    secondary_buffers: Vec::new(),
-                    sync_objects: SyncObjects {
-                        image_acquired,
-                        render_finished,
-                        in_flight_fence,
+                    family_index: slot.1,
+                    queue_index:  queue_idx,
+                    temp_allocator: TempAllocator {
+                        blocks:      Vec::new(),
+                        unused:      Vec::new(),
+                        block_size:  64 * 1024 * 1024, // 64MB blocks
+                        byte_offset: 0,
                     },
+                    frames,
+                    frame_index: 0,
                 })
             }).collect::<Result<Vec<_>, Box<dyn Error>>>()?;
-
-            Ok(CommandPoolSelector { pools, index: 0 })
-        };
 
         Ok(VulkanDevice {
             device:          device.clone(),
             physical_device: *physical_device,
             memory_properties,
-            allocator,
-            resources,
             swapchain_info: None,
-            selector_indices: HashMap::new(),
-            pool_selectors: Vec::new(),
-            // temp_allocators: temp_allocator::TempAllocator {
-            //     blocks:      Vec::new(),
-            //     unused:      Vec::new(),
-            //     block_size:  64 * 1024 * 1024, // 64MB blocks
-            //     byte_offset: 0,
-            // },
+            resources,
+            allocator,
+            dispatchers,
         })
     }
 
@@ -585,8 +602,6 @@ impl VulkanRenderer {
         device.swapchain_info = Some(swapchain_info.clone());
 
         Ok(VulkanSwapchain {
-            // present_queue: device.graphics_pools.pools[0].queue,
-            present_queue: todo!(),
             image_format:  create_desc.format.into(),
             image_usage:   create_desc.usage.into(),
             image_extent:  create_desc.extent.into(),

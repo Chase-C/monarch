@@ -6,12 +6,13 @@ use std::{
 };
 
 use crate::{
-    frame::{ MonarchFrame, FrameVariant },
+    monarch::{ MonarchFrame, FrameVariant },
     types::PassRendererDesc,
 };
 
 use super::{
-    device::{ CommandPool, DeviceResources },
+    device::DeviceResources,
+    dispatcher::{ VulkanDispatcher, VulkanDispatchFrame },
     pass_renderer::VulkanPassRenderer,
     swapchain::SwapchainImage,
 };
@@ -19,7 +20,8 @@ use super::{
 pub(crate) struct VulkanFrame<'a> {
     pub(crate) device:         &'a ash::Device,
     pub(crate) resources:      &'a Arc<RwLock<DeviceResources>>,
-    pub(crate) command_pool:   &'a mut CommandPool,
+    pub(crate) dispatcher:     &'a VulkanDispatcher,
+    pub(crate) dispatch_frame: &'a mut VulkanDispatchFrame,
     pub(crate) command_buffer: vk::CommandBuffer,
     pub(crate) swapchain:      Option<SwapchainFrame<'a>>,
 }
@@ -28,7 +30,6 @@ pub(crate) struct SwapchainFrame<'a> {
     pub(crate) swapchain:        &'a vk::SwapchainKHR,
     pub(crate) swapchain_loader: &'a khr::Swapchain,
     pub(crate) swapchain_image:  &'a SwapchainImage,
-    pub(crate) present_queue:    vk::Queue,
 }
 
 impl<'a> VulkanFrame<'a> {
@@ -167,8 +168,8 @@ impl<'a> VulkanFrame<'a> {
         });
 
         let resources       = self.resources.read().unwrap();
-        let image_acquired  = resources.semaphores.get(self.command_pool.sync_objects.image_acquired.key).ok_or("Unable to find semaphore")?;
-        let render_finished = resources.semaphores.get(self.command_pool.sync_objects.render_finished.key).ok_or("Unable to find semaphore")?;
+        let image_acquired  = resources.semaphores.get(self.dispatch_frame.sync_objects.image_acquired.key).ok_or("Unable to find semaphore")?;
+        let render_finished = resources.semaphores.get(self.dispatch_frame.sync_objects.render_finished.key).ok_or("Unable to find semaphore")?;
 
         let wait_semaphores   = [ *image_acquired ];
         let wait_mask         = [ vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT ];
@@ -176,7 +177,7 @@ impl<'a> VulkanFrame<'a> {
 
         unsafe {
             self.device.end_command_buffer(self.command_buffer)?;
-            self.command_pool.primary_buffers.push(self.command_buffer);
+            self.dispatch_frame.primary_buffers.push(self.command_buffer);
 
             let command_buffers = [ self.command_buffer ];
             let submit_info = vk::SubmitInfo::builder()
@@ -187,9 +188,9 @@ impl<'a> VulkanFrame<'a> {
                 .build();
 
             self.device.queue_submit(
-                self.command_pool.queue,
+                self.dispatcher.queue,
                 &[ submit_info ],
-                self.command_pool.sync_objects.in_flight_fence,
+                self.dispatch_frame.sync_objects.in_flight_fence,
             )?;
         }
 
@@ -204,7 +205,7 @@ impl<'a> VulkanFrame<'a> {
 
             unsafe {
                 frame.swapchain_loader
-                    .queue_present(frame.present_queue, &present_info)
+                    .queue_present(self.dispatcher.queue, &present_info)
                     .unwrap();
             }
         });
@@ -213,22 +214,22 @@ impl<'a> VulkanFrame<'a> {
     }
 }
 
-impl<'a, G, C, T, P> TryFrom<&'a MonarchFrame<'a, G, C, T, P>> for &'a VulkanFrame<'a> {
+impl<'a> TryFrom<&'a MonarchFrame<'a>> for &'a VulkanFrame<'a> {
     type Error = Box<dyn Error>;
 
-    fn try_from(frame: &'a MonarchFrame<'a, G, C, T, P>) -> Result<Self, Self::Error> {
-        match &frame.variant {
+    fn try_from(frame: &'a MonarchFrame<'a>) -> Result<Self, Self::Error> {
+        match &frame.0 {
             FrameVariant::Vulkan(frame) => Ok(&frame),
             //_ => Err("frame is not a Vulkan frame".into()),
         }
     }
 }
 
-impl<'a, G, C, T, P> TryFrom<MonarchFrame<'a, G, C, T, P>> for VulkanFrame<'a> {
+impl<'a> TryFrom<MonarchFrame<'a>> for VulkanFrame<'a> {
     type Error = Box<dyn Error>;
 
-    fn try_from(frame: MonarchFrame<'a, G, C, T, P>) -> Result<Self, Self::Error> {
-        match frame.variant {
+    fn try_from(frame: MonarchFrame<'a>) -> Result<Self, Self::Error> {
+        match frame.0 {
             FrameVariant::Vulkan(frame) => Ok(frame),
             //_ => Err("frame is not a Vulkan frame".into()),
         }

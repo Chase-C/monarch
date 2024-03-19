@@ -2,7 +2,6 @@ use raw_window_handle::RawDisplayHandle;
 
 use crate::{
     allocate::types::MemoryLocation,
-    frame,
     monarch::{ MonarchDevice, MonarchSurface, MonarchSwapchain },
     types::{ primitives::*, resources::* },
 };
@@ -21,10 +20,13 @@ pub struct DeviceCreateDesc {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-//pub struct FrameDesc {
 pub struct DispatcherDesc {
-    pub capabilities: frame::Capabilities,
+    pub capabilities: DispatchCapabilities,
     pub priority:     Priority,
+}
+
+pub struct BeginFrameDesc<'a> {
+    pub swapchain: Option<&'a MonarchSwapchain>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -259,13 +261,6 @@ pub struct BlendAttachment {
 pub struct BlendState {
     pub attachments:    Vec<Option<BlendAttachment>>,
     pub constant_color: Option<Rgba<f32>>,
-}
-
-//pub struct BeginFrameDesc<'a, T: FrameType<'a>> {
-pub struct BeginFrameDesc<'a, T> {
-    pub frame_type:    T,
-    pub swapchain:     Option<&'a MonarchSwapchain>,
-    pub priority_hint: Priority,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

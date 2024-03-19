@@ -44,3 +44,17 @@ impl Priority {
         }
     }
 }
+
+impl PartialOrd for DispatchCapabilities {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for DispatchCapabilities {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let self_generality  = self.bits().count_ones();
+        let other_generality = other.bits().count_ones();
+        self_generality.cmp(&other_generality)
+    }
+}
