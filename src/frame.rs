@@ -75,6 +75,115 @@ pub(crate) mod private {
     }
 }
 
+trait FirstType  { type Output where (Self::Output,): SelectType; }
+trait SecondType { type Output; }
+trait ThirdType  { type Output; }
+trait FourthType { type Output; }
+
+impl FirstType  for Graphics { type Output = (Graphics,); }
+impl FirstType  for Compute  { type Output = (); }
+impl FirstType  for Transfer { type Output = (); }
+impl FirstType  for Present  { type Output = (); }
+
+impl SecondType for Graphics { type Output = (); }
+impl SecondType for Compute  { type Output = (Compute,); }
+impl SecondType for Transfer { type Output = (); }
+impl SecondType for Present  { type Output = (); }
+
+impl ThirdType  for Graphics { type Output = (); }
+impl ThirdType  for Compute  { type Output = (); }
+impl ThirdType  for Transfer { type Output = (Transfer,); }
+impl ThirdType  for Present  { type Output = (); }
+
+impl FourthType for Graphics { type Output = (); }
+impl FourthType for Compute  { type Output = (); }
+impl FourthType for Transfer { type Output = (); }
+impl FourthType for Present  { type Output = (Present,); }
+
+trait SelectType {
+    type Output;
+}
+
+impl    SelectType for ((),)   { type Output = (); }
+impl<T> SelectType for ((T,),) { type Output = T; }
+
+impl    SelectType for ((),   ())   { type Output = (); }
+impl<T> SelectType for ((),   (T,)) { type Output = T; }
+impl<T> SelectType for ((T,), ())   { type Output = T; }
+
+impl    SelectType for ((),   (),   ())   { type Output = (); }
+impl<T> SelectType for ((T,), (),   ())   { type Output = T; }
+impl<T> SelectType for ((),   (T,), ())   { type Output = T; }
+impl<T> SelectType for ((),   (),   (T,)) { type Output = T; }
+
+impl    SelectType for ((),   (),   (),   ())   { type Output = (); }
+impl<T> SelectType for ((T,), (),   (),   ())   { type Output = T; }
+impl<T> SelectType for ((),   (T,), (),   ())   { type Output = T; }
+impl<T> SelectType for ((),   (),   (T,), ())   { type Output = T; }
+impl<T> SelectType for ((),   (),   (),   (T,)) { type Output = T; }
+
+trait Recombine {
+    type Output where ((Self,),): SelectType;
+}
+
+impl Recombine for Graphics { type Output = (Graphics, (),      (),       ()); }
+impl Recombine for Compute  { type Output = ((),       Compute, (),       ()); }
+impl Recombine for Transfer { type Output = ((),       (),      Transfer, ()); }
+impl Recombine for Present  { type Output = ((),       (),      (),       Present); }
+
+impl<T> Recombine for (T,)
+where
+    T: FirstType + SecondType + ThirdType + FourthType,
+    (<T as  FirstType>::Output,): SelectType,
+    (<T as SecondType>::Output,): SelectType,
+    (<T as  ThirdType>::Output,): SelectType,
+    (<T as FourthType>::Output,): SelectType,
+{
+    type Output = (
+        <(<T as  FirstType>::Output,) as SelectType>::Output,
+        <(<T as SecondType>::Output,) as SelectType>::Output,
+        <(<T as  ThirdType>::Output,) as SelectType>::Output,
+        <(<T as FourthType>::Output,) as SelectType>::Output,
+    );
+}
+
+/*
+impl<T1, T2> Recombine for (T1, T2) {
+    type Output = (
+        <(<T1 as  FirstType>::Output, <T2 as  FirstType>::Output) as SelectType>::Output,
+        <(<T1 as SecondType>::Output, <T2 as SecondType>::Output) as SelectType>::Output,
+        <(<T1 as  ThirdType>::Output, <T2 as  ThirdType>::Output) as SelectType>::Output,
+        <(<T1 as FourthType>::Output, <T2 as FourthType>::Output) as SelectType>::Output,
+    );
+}
+
+impl<T1, T2, T3> Recombine for (T1, T2, T3) {
+    type Output = (
+        <(<T1 as  FirstType>::Output, <T2 as  FirstType>::Output, <T3 as  FirstType>::Output) as SelectType>::Output,
+        <(<T1 as SecondType>::Output, <T2 as SecondType>::Output, <T3 as SecondType>::Output) as SelectType>::Output,
+        <(<T1 as  ThirdType>::Output, <T2 as  ThirdType>::Output, <T3 as  ThirdType>::Output) as SelectType>::Output,
+        <(<T1 as FourthType>::Output, <T2 as FourthType>::Output, <T3 as FourthType>::Output) as SelectType>::Output,
+    );
+}
+
+impl<T1, T2, T3, T4> Recombine for (T1, T2, T3, T4) {
+    type Output = (
+        <(<T1 as  FirstType>::Output, <T2 as  FirstType>::Output, <T3 as  FirstType>::Output, <T4 as  FirstType>::Output) as SelectType>::Output,
+        <(<T1 as SecondType>::Output, <T2 as SecondType>::Output, <T3 as SecondType>::Output, <T4 as SecondType>::Output) as SelectType>::Output,
+        <(<T1 as  ThirdType>::Output, <T2 as  ThirdType>::Output, <T3 as  ThirdType>::Output, <T4 as  ThirdType>::Output) as SelectType>::Output,
+        <(<T1 as FourthType>::Output, <T2 as FourthType>::Output, <T3 as FourthType>::Output, <T4 as FourthType>::Output) as SelectType>::Output,
+    );
+}
+*/
+
+
+//type Test = <(Graphics, Compute, Transfer, Present) as Recombine>::Output;
+type Test = <(Graphics,) as Recombine>::Output;
+
+fn test2() {
+    let r: Test = (Graphics, (), (), ());
+}
+
 impl<'a, G, C, T, P> InstantiatedFrame<'a> for MonarchFrame<'a, G, C, T, P> { }
 
 /*
@@ -377,6 +486,19 @@ impl<'a> FrameType<'a> for (Transfer, Compute, Present, Graphics) {
     type Output = MonarchFrame<'a, Graphics, Compute, Transfer, Present>;
     const CAPABILITIES: Capabilities = Capabilities::All;
 }
+
+
+
+pub struct FrameHolder<'a, T> {
+    pub(crate) variant: FrameVariant<'a>,
+    _phantom: std::marker::PhantomData<T>,
+}
+
+
+
+
+
+
 
 impl<'a, G, C, T, P> MonarchFrame<'a, G, C, T, P> {
     pub fn submit(

@@ -75,10 +75,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     //     priority: monarch::Priority::High,
     // };
 
+    /*
+     *
+     */
+
     let mut device = monarch.create_device(types::DeviceCreateDesc {
         device_id: device_id.unwrap(),
         // async_tranfer: true,
-        dispatchers: vec![
+        dispatchers: [
             types::DispatcherDesc {
                 capabilities: frame::Capabilities::Graphics,
                 priority:     types::Priority::Low,

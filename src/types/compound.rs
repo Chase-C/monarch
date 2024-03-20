@@ -7,24 +7,10 @@ use crate::{
     types::{ primitives::*, resources::* },
 };
 
-pub struct RendererCreateDesc<'a> {
-    pub application_name:    &'a str,
-    pub application_version: u32,
-    pub raw_display_handle:  Option<RawDisplayHandle>,
-    pub enable_validation:   bool,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeviceCreateDesc {
+pub struct DeviceCreateDesc<const N: usize> {
     pub device_id:   DeviceId,
-    pub dispatchers: Vec<DispatcherDesc>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-//pub struct FrameDesc {
-pub struct DispatcherDesc {
-    pub capabilities: frame::Capabilities,
-    pub priority:     Priority,
+    pub dispatchers: [ DispatcherDesc; N ],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +30,20 @@ pub struct DeviceDetails {
     pub multi_viewport:      bool,
     pub tessellation_shader: bool,
     pub geometry_shader:     bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+//pub struct FrameDesc {
+pub struct DispatcherDesc {
+    pub capabilities: frame::Capabilities,
+    pub priority:     Priority,
+}
+
+pub struct RendererCreateDesc<'a> {
+    pub application_name:    &'a str,
+    pub application_version: u32,
+    pub raw_display_handle:  Option<RawDisplayHandle>,
+    pub enable_validation:   bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -97,9 +97,9 @@ impl Monarch {
         }
     }
 
-    pub fn create_device(
+    pub fn create_device<const N: usize>(
         &self,
-        create_desc: types::DeviceCreateDesc,
+        create_desc: types::DeviceCreateDesc<N>,
     ) -> Result<MonarchDevice, Box<dyn Error>> {
         match &self.renderer {
             RendererVariant::Vulkan(vulkan_renderer) => {

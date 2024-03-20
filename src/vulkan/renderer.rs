@@ -201,9 +201,9 @@ impl VulkanRenderer {
         Ok(details)
     }
 
-    pub(crate) fn create_device(
+    pub(crate) fn create_device<const N: usize>(
         &self,
-        create_desc: DeviceCreateDesc,
+        create_desc: DeviceCreateDesc<N>,
     ) -> Result<VulkanDevice, Box<dyn Error>> {
         let physical_devices = unsafe {
             self.instance
@@ -228,6 +228,12 @@ impl VulkanRenderer {
                 .iter()
                 .enumerate()
                 .for_each(|(index, info)| {
+                    println!("Queue family {}:", index);
+                    println!("    Queue count: {}", info.queue_count);
+                    println!("    Queue flags: {:?}", info.queue_flags);
+                    println!("    Timestamp valid bits: {}", info.timestamp_valid_bits);
+                    println!("    Min image transfer granularity: {:?}", info.min_image_transfer_granularity);
+
                     queue_families = index + 1;
                     (0..info.queue_count).for_each(|idx| {
                         let mut flags: frame::Capabilities = info.queue_flags.into();
@@ -300,6 +306,8 @@ impl VulkanRenderer {
         queue_priorities.iter().for_each(|(family, priorities)| {
             println!("    Family: {}, Priorities: {:?}", family, priorities);
         });
+
+        panic!();
 
         let queue_create_infos = queue_priorities.iter()
             .map(|(idx, priorities)| {
