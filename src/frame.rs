@@ -1,5 +1,4 @@
-use bitflags::bitflags;
-use std::{error::Error, cmp::Ordering};
+use std::error::Error;
 
 use crate::{
     MonarchPassRenderer,
@@ -8,10 +7,7 @@ use crate::{
     vulkan::{ frame::VulkanFrame, pass_renderer::VulkanPassRenderer },
 };
 
-pub struct MonarchFrame<'a, G, C, T, P> {
-    pub(crate) variant: FrameVariant<'a>,
-    _phantom: std::marker::PhantomData<(G, C, T, P)>,
-}
+pub struct MonarchFrame<'a>(pub(crate) FrameVariant<'a>);
 
 pub(crate) enum FrameVariant<'a> {
     Vulkan(VulkanFrame<'a>),

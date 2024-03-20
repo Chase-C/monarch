@@ -1,7 +1,5 @@
 use ash::vk;
-use crate::{types, frame};
-
-use super::device::FrameType;
+use crate::types;
 
 impl From<vk::Extent2D> for types::Extent2D<u32> {
     fn from(extent: vk::Extent2D) -> Self {
@@ -499,19 +497,19 @@ impl From<types::Viewport> for vk::Viewport {
 //     }
 // }
 
-impl From<frame::Capabilities> for vk::QueueFlags {
-    fn from(capabilities: frame::Capabilities) -> Self {
+impl From<types::DispatchCapabilities> for vk::QueueFlags {
+    fn from(capabilities: types::DispatchCapabilities) -> Self {
         let mut flags = vk::QueueFlags::empty();
 
-        if capabilities.contains(frame::Capabilities::Graphics) {
+        if capabilities.contains(types::DispatchCapabilities::Graphics) {
             flags |= vk::QueueFlags::GRAPHICS;
         }
 
-        if capabilities.contains(frame::Capabilities::Compute) {
+        if capabilities.contains(types::DispatchCapabilities::Compute) {
             flags |= vk::QueueFlags::COMPUTE;
         }
 
-        if capabilities.contains(frame::Capabilities::Transfer) {
+        if capabilities.contains(types::DispatchCapabilities::Transfer) {
             flags |= vk::QueueFlags::TRANSFER;
         }
 
@@ -519,20 +517,20 @@ impl From<frame::Capabilities> for vk::QueueFlags {
     }
 }
 
-impl From<vk::QueueFlags> for frame::Capabilities {
+impl From<vk::QueueFlags> for types::DispatchCapabilities {
     fn from(queue_flags: vk::QueueFlags) -> Self {
-        let mut capabilities = frame::Capabilities::empty();
+        let mut capabilities = types::DispatchCapabilities::empty();
 
         if queue_flags.contains(vk::QueueFlags::GRAPHICS) {
-            capabilities |= frame::Capabilities::Graphics;
+            capabilities |= types::DispatchCapabilities::Graphics;
         }
 
         if queue_flags.contains(vk::QueueFlags::COMPUTE) {
-            capabilities |= frame::Capabilities::Compute;
+            capabilities |= types::DispatchCapabilities::Compute;
         }
 
         if queue_flags.contains(vk::QueueFlags::TRANSFER) {
-            capabilities |= frame::Capabilities::Transfer;
+            capabilities |= types::DispatchCapabilities::Transfer;
         }
 
         capabilities

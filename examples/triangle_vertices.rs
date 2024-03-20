@@ -121,6 +121,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         old_swapchain: None,
     })?;
 
+    let mut dispatcher = device.get_dispatcher({
+        capabilities: frame::Capabilities::Graphics,
+        swapchain:    Some(&swapchain),
+        priority:     types::Priority::High,
+    })?;
+
     let shader = device.create_shader(&types::ShaderDesc {
         debug_name:      Some("triangle".to_string()),
         vertex_shader:   types::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle_vertices.vert.spv").to_vec(), entry_point: "main".to_string() },
@@ -166,7 +172,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                 render(
                     &mut device,
-                    &mut swapchain,
                     shader,
                     vertex_buffer,
                 ).unwrap();
@@ -179,8 +184,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn render(
-    device:        &mut MonarchDevice,
-    swapchain:     &mut MonarchSwapchain,
+    dispatcher:    &mut MonarchDispatcher,
     shader:        types::Handle<types::Shader>,
     vertex_buffer: types::Handle<types::Buffer>,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -192,12 +196,8 @@ fn render(
     // let present_context = device.create_context<types::PresentContext, types::GraphicsContext>();
     // let compute_context = device.create_context<types::ComputeContext>();
     //
-    let frame = device.begin_frame(types::BeginFrameDesc {
-        frame_type:    (frame::Graphics, frame::Present),
-        swapchain:     Some(&swapchain),
-        priority_hint: types::Priority::High,
-    })?;
-    
+
+    let frame         = dispatcher.begin_frame()?;
     let frame_image   = frame.swapchain_image();
     let pass_renderer = frame.begin_rendering(types::PassRendererDesc {
         color_attachments: vec![ frame_image ],

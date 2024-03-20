@@ -27,7 +27,6 @@ pub(crate) struct SwapchainInfo {
 
 pub(crate) struct VulkanSwapchain {
     pub(crate) swapchain_info: Arc<SwapchainInfo>,
-    pub(crate) present_queue:  vk::Queue,
     pub(crate) image_format:   vk::Format,
     pub(crate) image_usage:    vk::ImageUsageFlags,
     pub(crate) image_extent:   vk::Extent2D,
