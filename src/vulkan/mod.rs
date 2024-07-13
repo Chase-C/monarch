@@ -1,4 +1,5 @@
 pub mod allocate;
+pub mod backend;
 pub mod conversion;
 pub mod device;
 pub mod dispatcher;

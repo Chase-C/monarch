@@ -3,7 +3,7 @@ use raw_window_handle::RawDisplayHandle;
 use crate::{
     allocate::types::MemoryLocation,
     monarch::{ MonarchDevice, MonarchSurface, MonarchSwapchain },
-    types::{ primitives::*, resources::* },
+    types::{ primitives::*, resources::* }, frame::Capabilities,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,8 +12,8 @@ pub struct DeviceCreateDesc<const N: usize> {
     pub dispatchers: [ DispatcherDesc; N ],
 }
 
-pub struct BeginFrameDesc<'a> {
-    pub swapchain: Option<&'a MonarchSwapchain>,
+pub struct BeginFrameDesc<'a, T: MonarchSwapchain> {
+    pub swapchain: Option<&'a T>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +41,12 @@ pub struct DispatcherDesc {
     pub priority:     Priority,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GetDispatcherDesc<C: Capabilities> {
+    pub capabilities: C,
+    pub priority:     Priority,
+}
+
 pub struct RendererCreateDesc<'a> {
     pub application_name:    &'a str,
     pub application_version: u32,
@@ -60,15 +66,19 @@ pub struct SurfaceDetails {
     pub current_extent:    Extent2D<u32>,
 }
 
-pub struct SwapchainCreateDesc<'a> {
-    pub device:        &'a mut MonarchDevice,
-    pub surface:       &'a MonarchSurface,
+pub struct SwapchainCreateDesc<'a, D, S, SW>
+where D:  MonarchDevice,
+      S:  MonarchSurface,
+      SW: MonarchSwapchain,
+{
+    pub device:        &'a mut D,
+    pub surface:       &'a S,
     pub format:        ImageFormat,
     pub usage:         ImageUsage,
     pub present_mode:  PresentMode,
     pub image_count:   u32,
     pub extent:        Extent2D<u32>,
-    pub old_swapchain: Option<&'a MonarchSwapchain>,
+    pub old_swapchain: Option<&'a SW>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -7,14 +7,14 @@ use ash::vk;
 use ash::extensions::khr;
 
 use crate::{
-    monarch::{ MonarchSwapchain, SwapchainVariant },
-    types::{ Texture, Handle },
+    monarch::MonarchSwapchain,
+    types,
 };
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SwapchainImage {
     pub(crate) image:        vk::Image,
-    pub(crate) image_handle: Handle<Texture>,
+    pub(crate) image_handle: types::Handle<types::Texture>,
     pub(crate) image_view:   vk::ImageView,
     pub(crate) image_extent: vk::Extent2D,
     pub(crate) image_index:  u32,
@@ -25,7 +25,7 @@ pub(crate) struct SwapchainInfo {
     pub(crate) swapchain:        vk::SwapchainKHR,
 }
 
-pub(crate) struct VulkanSwapchain {
+pub struct VulkanSwapchain {
     pub(crate) swapchain_info: Arc<SwapchainInfo>,
     pub(crate) image_format:   vk::Format,
     pub(crate) image_usage:    vk::ImageUsageFlags,
@@ -51,13 +51,12 @@ impl VulkanSwapchain {
     }
 }
 
-impl<'a> TryFrom<&'a MonarchSwapchain> for &'a VulkanSwapchain {
-    type Error = Box<dyn Error>;
+impl MonarchSwapchain for VulkanSwapchain {
+    fn image_format(&self) -> types::ImageFormat {
+        self.image_format.into()
+    }
 
-    fn try_from(swapchain: &'a MonarchSwapchain) -> Result<Self, Self::Error> {
-        match &swapchain.0 {
-            SwapchainVariant::Vulkan(swapchain) => Ok(&swapchain),
-            //_ => Err("swapchain is not a Vulkan swapchain".into()),
-        }
+    fn image_usage(&self)  -> types::ImageUsage {
+        self.image_usage.into()
     }
 }

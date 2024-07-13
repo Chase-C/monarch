@@ -3,274 +3,183 @@ use std::error::Error;
 
 use crate::{
     types,
-    vulkan::{
-        device::VulkanDevice,
-        dispatcher::VulkanDispatcher,
-        frame::VulkanFrame,
-        pass_renderer::VulkanPassRenderer,
-        renderer::VulkanRenderer,
-        surface::VulkanSurface,
-        swapchain::VulkanSwapchain,
+    frame::{
+        Capabilities,
+        Graphics,
+        Compute,
+        Transfer,
+        Present,
     },
 };
 
-pub enum MonarchBackend {
-    Vulkan,
-}
+pub trait MonarchRenderer {
+    type Device:    MonarchDevice;
+    type Surface:   MonarchSurface;
+    type Swapchain: MonarchSwapchain;
 
-pub struct Monarch {
-    renderer: RendererVariant,
-}
-
-pub struct MonarchDevice(pub(crate) DeviceVariant);
-pub struct MonarchDispatcher(pub(crate) DispatcherVariant);
-pub struct MonarchFrame<'a>(pub(crate) FrameVariant<'a>);
-pub struct MonarchSurface(pub(crate) SurfaceVariant);
-pub struct MonarchSwapchain(pub(crate) SwapchainVariant);
-pub struct MonarchPassRenderer<'a>(pub(crate) PassRendererVariant<'a>);
-
-pub(crate) enum RendererVariant {
-    Vulkan(VulkanRenderer),
-}
-
-pub(crate) enum DeviceVariant {
-    Vulkan(VulkanDevice),
-}
-
-pub(crate) enum DispatcherVariant {
-    Vulkan(VulkanDispatcher),
-}
-
-pub(crate) enum FrameVariant<'a> {
-    Vulkan(VulkanFrame<'a>),
-}
-
-pub(crate) enum SurfaceVariant {
-    Vulkan(VulkanSurface),
-}
-
-pub(crate) enum SwapchainVariant {
-    Vulkan(VulkanSwapchain),
-}
-
-pub(crate) enum PassRendererVariant<'a> {
-    Vulkan(VulkanPassRenderer<'a>),
-}
-
-impl Monarch {
-    pub fn initialize(
-        backend:     MonarchBackend,
+    fn initialize(
         create_desc: types::RendererCreateDesc,
-    ) -> Result<Self, Box<dyn Error>> {
-        let renderer = match backend {
-            MonarchBackend::Vulkan => {
-                let vulkan_renderer = VulkanRenderer::create(create_desc)?;
-                RendererVariant::Vulkan(vulkan_renderer)
-            },
-        };
+    ) -> Result<impl MonarchRenderer, Box<dyn Error>>;
 
-        Ok(Self {
-            renderer,
-        })
-    }
-
-    pub fn create_surface<W: HasRawWindowHandle + HasRawDisplayHandle>(
+    fn create_surface<W: HasRawWindowHandle + HasRawDisplayHandle>(
         &self,
         window_handle: &W,
-    ) -> Result<MonarchSurface, Box<dyn Error>> {
-        match &self.renderer {
-            RendererVariant::Vulkan(vulkan_renderer) => {
-                let vulkan_surface = vulkan_renderer.create_surface(window_handle)?;
-                Ok(MonarchSurface(SurfaceVariant::Vulkan(vulkan_surface)))
-            },
-        }
-    }
+    ) -> Result<Self::Surface, Box<dyn Error>>;
 
-    pub fn enumerate_devices(
+    fn enumerate_devices(
         &self,
-        surface: Option<&MonarchSurface>,
-    ) -> Result<Vec<types::DeviceDetails>, Box<dyn Error>> {
-        match &self.renderer {
-            RendererVariant::Vulkan(vulkan_renderer) => {
-                let surface = surface.map(|surface| surface.try_into()).transpose()?;
-                vulkan_renderer.enumerate_devices(surface)
-            },
-        }
-    }
+        surface: Option<&Self::Surface>,
+    ) -> Result<Vec<types::DeviceDetails>, Box<dyn Error>>;
 
-    pub fn create_device<const N: usize>(
+    fn create_device<const N: usize>(
         &self,
         create_desc: types::DeviceCreateDesc<N>,
-    ) -> Result<MonarchDevice, Box<dyn Error>> {
-        match &self.renderer {
-            RendererVariant::Vulkan(vulkan_renderer) => {
-                let vulkan_device = vulkan_renderer.create_device(create_desc)?;
-                Ok(MonarchDevice(DeviceVariant::Vulkan(vulkan_device)))
-            },
-        }
-    }
+    ) -> Result<Self::Device, Box<dyn Error>>;
 
-    pub fn get_surface_capabilities(
+    fn get_surface_capabilities(
         &self,
-        surface: &MonarchSurface,
-        device:  &MonarchDevice,
-    ) -> Result<types::SurfaceDetails, Box<dyn Error>> {
-        match &self.renderer {
-            RendererVariant::Vulkan(vulkan_renderer) => {
-                let vulkan_surface = surface.try_into()?;
-                let vulkan_device  = device.try_into()?;
-                vulkan_renderer.get_surface_capabilities(vulkan_surface, vulkan_device)
-            },
-        }
-    }
+        surface: &Self::Surface,
+        device:  &Self::Device,
+    ) -> Result<types::SurfaceDetails, Box<dyn Error>>;
 
-    pub fn create_swapchain<'a>(
+    fn create_swapchain<'a>(
         &self,
-        create_desc: types::SwapchainCreateDesc<'a>,
-    ) -> Result<MonarchSwapchain, Box<dyn Error>> {
-        match &self.renderer {
-            RendererVariant::Vulkan(vulkan_renderer) => {
-                let create_desc = create_desc.try_into()?;
-                let vulkan_swapchain = vulkan_renderer.create_swapchain(create_desc)?;
-                Ok(MonarchSwapchain(SwapchainVariant::Vulkan(vulkan_swapchain)))
-            },
-        }
-    }
+        create_desc: types::SwapchainCreateDesc<'a, Self::Device, Self::Surface, Self::Swapchain>,
+    ) -> Result<Self::Swapchain, Box<dyn Error>>;
 }
 
-impl MonarchDevice {
-    pub fn create_bind_group_layout(
+pub trait MonarchSurface { }
+
+pub trait MonarchSwapchain {
+    fn image_format(&self) -> types::ImageFormat;
+    fn image_usage(&self)  -> types::ImageUsage;
+}
+
+pub trait MonarchDevice {
+    fn create_bind_group_layout(
         &self,
         layout_desc: &types::BindGroupLayoutDesc,
-    ) -> Result<types::Handle<types::BindGroupLayout>, Box<dyn Error>> {
-        match &self.0 {
-            DeviceVariant::Vulkan(device) => device.create_bind_group_layout(layout_desc),
-        }
-    }
+    ) -> Result<types::Handle<types::BindGroupLayout>, Box<dyn Error>>;
 
-    pub fn create_bind_group(
+    fn create_bind_group(
         &self,
         group_desc: &types::BindGroupDesc,
-    ) -> Result<types::Handle<types::BindGroup>, Box<dyn Error>> {
-        match &self.0 {
-            DeviceVariant::Vulkan(device) => device.create_bind_group(group_desc),
-        }
-    }
+    ) -> Result<types::Handle<types::BindGroup>, Box<dyn Error>>;
 
-    pub fn create_shader(
+    fn create_shader(
         &mut self,
         shader_desc: &types::ShaderDesc,
-    ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
-        match &mut self.0 {
-            DeviceVariant::Vulkan(device) => device.create_shader(shader_desc),
-        }
-    }
+    ) -> Result<types::Handle<types::Shader>, Box<dyn Error>>;
 
-    pub fn create_buffer(
+    fn create_buffer(
         &mut self,
         buffer_desc: &types::BufferDesc,
-    ) -> Result<types::Handle<types::Buffer>, Box<dyn Error>> {
-        match &mut self.0 {
-            DeviceVariant::Vulkan(device) => device.create_buffer(buffer_desc),
-        }
-    }
+    ) -> Result<types::Handle<types::Buffer>, Box<dyn Error>>;
 
-    pub fn create_texture(
+    fn create_texture(
         &mut self,
         texture_desc: &types::TextureDesc,
-    ) -> Result<types::Handle<types::Texture>, Box<dyn Error>> {
-        match &mut self.0 {
-            DeviceVariant::Vulkan(device) => device.create_texture(texture_desc),
-        }
-    }
+    ) -> Result<types::Handle<types::Texture>, Box<dyn Error>>;
 
-    pub fn copy_slice_to_buffer<T: Copy>(
+    fn copy_slice_to_buffer<T: Copy>(
         &self,
         buffer: types::Handle<types::Buffer>,
         slice:  &[T],
-    ) -> Result<(), Box<dyn Error>> {
-        match &self.0 {
-            DeviceVariant::Vulkan(device) => device.copy_slice_to_buffer(buffer, slice),
-        }
-    }
+    ) -> Result<(), Box<dyn Error>>;
+
+    fn get_dispatcher<C: Capabilities>(
+        &self,
+        dispatcher_desc: &types::DispatcherDesc,
+    ) -> Result<MonarchDispatcher<impl MonarchDispatcherInternal, C>, Box<dyn Error>>;
 }
 
-impl MonarchDispatcher {
-    pub fn begin_frame<'a>(
+pub(crate) trait MonarchDispatcherInternal {
+    type Swapchain: MonarchSwapchain;
+
+    fn begin_frame<'a>(
         &'a mut self,
-        desc: types::BeginFrameDesc<'a>,
-    ) -> Result<MonarchFrame, Box<dyn Error>> {
-        match &mut self.0 {
-            DispatcherVariant::Vulkan(dispatcher) => {
-                let frame = dispatcher.begin_frame(desc)?;
-                Ok(MonarchFrame(FrameVariant::Vulkan(frame)))
-            }
-        }
-    }
+        desc: types::BeginFrameDesc<'a, Self::Swapchain>,
+    ) -> Result<impl MonarchFrameInternal<'a>, Box<dyn Error>>;
 }
 
-impl<'a> MonarchFrame<'a> {
-    pub fn begin_rendering(
+pub(crate) trait MonarchFrameInternal<'a> {
+    fn begin_rendering(
         &self,
         desc: types::PassRendererDesc,
-    ) -> Result<MonarchPassRenderer, Box<dyn Error>> {
-        match &self.0 {
-            FrameVariant::Vulkan(frame) => {
-                let desc = desc.try_into()?;
-                let render_pass = frame.begin_rendering(desc)?;
-                Ok(MonarchPassRenderer(PassRendererVariant::Vulkan(render_pass)))
-            }
-        }
-    }
+    ) -> Result<impl MonarchPassRenderer, Box<dyn Error>>;
 
-    pub fn end_rendering(
+    fn end_rendering<'b>(
         &self,
-        pass_renderer: MonarchPassRenderer,
-    ) -> Result<(), Box<dyn Error>> {
-        match &self.0 {
-            FrameVariant::Vulkan(frame) => {
-                let pass_renderer: VulkanPassRenderer = pass_renderer.try_into()?;
-                frame.end_rendering(pass_renderer)
-            }
-        }
-    }
+        pass_renderer: impl MonarchPassRenderer<'b>,
+    ) -> Result<(), Box<dyn Error>>;
 
+    fn submit(
+        self,
+    ) -> Result<(), Box<dyn Error>>;
+
+    fn swapchain_image(
+        &self,
+    ) -> types::Handle<types::Texture>;
+}
+
+pub trait MonarchPassRenderer<'a> {
+    fn draw(
+        &self,
+        draw_desc: &types::DrawDesc,
+    ) -> Result<(), Box<dyn Error>>;
+}
+
+pub struct MonarchDispatcher<T, C>
+where T: MonarchDispatcherInternal {
+    pub(crate) internal: T,
+    _capabilities: std::marker::PhantomData<C>,
+}
+
+pub struct MonarchFrame<T, C>
+where for<'a> T: MonarchFrameInternal<'a> {
+    pub(crate) internal: T,
+    _capabilities: std::marker::PhantomData<C>,
+}
+
+impl<T, C> MonarchFrame<T, C>
+where for<'a> T: MonarchFrameInternal<'a> {
     pub fn submit(
         self,
     ) -> Result<(), Box<dyn Error>> {
-        match self.0 {
-            FrameVariant::Vulkan(frame) => frame.submit(),
-        }
-    }
-
-    pub fn swapchain_image(&self) -> Result<types::Handle<types::Texture>, Box<dyn Error>> {
-        match &self.0 {
-            FrameVariant::Vulkan(frame) => Ok(frame.swapchain.as_ref().unwrap().swapchain_image.image_handle),
-        }
+        self.internal.submit()
     }
 }
 
-impl MonarchSwapchain {
-    pub fn image_format(&self) -> types::ImageFormat {
-        match &self.0 {
-            SwapchainVariant::Vulkan(swapchain) => swapchain.image_format.into(),
-        }
+impl<T, A, B, C> MonarchFrame<T, (Graphics, A, B, C)>
+where for<'a> T: MonarchFrameInternal<'a> {
+    pub fn begin_rendering<'a>(
+        &'a self,
+        desc: types::PassRendererDesc,
+    ) -> Result<impl MonarchPassRenderer<'a>, Box<dyn Error>> {
+        self.internal.begin_rendering(desc)
     }
 
-    pub fn image_usage(&self) -> types::ImageUsage {
-        match &self.0 {
-            SwapchainVariant::Vulkan(swapchain) => swapchain.image_usage.into(),
-        }
-    }
-}
-
-impl<'a> MonarchPassRenderer<'a> {
-    pub fn draw(
+    fn end_rendering<'b, P: MonarchPassRenderer<'b>>(
         &self,
-        draw_desc: &types::DrawDesc,
+        pass_renderer: P,
     ) -> Result<(), Box<dyn Error>> {
-        match &self.0 {
-            PassRendererVariant::Vulkan(render_pass) => render_pass.draw(draw_desc),
-        }
+        self.internal.end_rendering(pass_renderer)
+    }
+}
+
+impl<T, A, B, C> MonarchFrame<T, (A, Compute, B, C)>
+where for<'a> T: MonarchFrameInternal<'a> {
+}
+
+impl<T, A, B, C> MonarchFrame<T, (A, B, Transfer, C)>
+where for<'a> T: MonarchFrameInternal<'a> {
+}
+
+impl<T, A, B, C> MonarchFrame<T, (A, B, C, Present)>
+where for<'a> T: MonarchFrameInternal<'a> {
+    pub fn swapchain_image(
+        &self,
+    ) -> types::Handle<types::Texture> {
+        self.internal.swapchain_image()
     }
 }

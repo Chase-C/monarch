@@ -3,7 +3,7 @@ use std::error::Error;
 use ash::vk;
 
 use crate::{
-    monarch::{ MonarchPassRenderer, PassRendererVariant },
+    monarch::MonarchPassRenderer,
     types::DrawDesc,
 };
 
@@ -13,8 +13,8 @@ pub(crate) struct VulkanPassRenderer<'a> {
     pub(crate) frame: &'a VulkanFrame<'a>,
 }
 
-impl<'a> VulkanPassRenderer<'a> {
-    pub(crate) fn draw(
+impl<'a> MonarchPassRenderer<'a> for VulkanPassRenderer<'a> {
+    fn draw(
         &self,
         draw_desc: &DrawDesc,
     ) -> Result<(), Box<dyn Error>> {
@@ -73,27 +73,5 @@ impl<'a> VulkanPassRenderer<'a> {
         }
 
         Ok(())
-    }
-}
-
-impl<'a> TryFrom<&'a MonarchPassRenderer<'a>> for &'a VulkanPassRenderer<'a> {
-    type Error = Box<dyn Error>;
-
-    fn try_from(render_pass: &'a MonarchPassRenderer<'a>) -> Result<Self, Self::Error> {
-        match &render_pass.0 {
-            PassRendererVariant::Vulkan(render_pass) => Ok(&render_pass),
-            //_ => Err("render pass is not a Vulkan render pass".into()),
-        }
-    }
-}
-
-impl<'a> TryFrom<MonarchPassRenderer<'a>> for VulkanPassRenderer<'a> {
-    type Error = Box<dyn Error>;
-
-    fn try_from(render_pass: MonarchPassRenderer<'a>) -> Result<Self, Self::Error> {
-        match render_pass.0 {
-            PassRendererVariant::Vulkan(render_pass) => Ok(render_pass),
-            //_ => Err("render pass is not a Vulkan render pass".into()),
-        }
     }
 }

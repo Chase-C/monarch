@@ -1,6 +1,6 @@
 use crate::{
     allocate::types::MemoryLocation,
-    types::{ compound::*, primitives::*, resources::* },
+    types::{ compound::*, primitives::*, resources::* }, MonarchSwapchain,
 };
 
 impl Default for ShaderDesc {
@@ -52,7 +52,8 @@ impl Default for PassRendererDesc {
     }
 }
 
-impl<'a> Default for BeginFrameDesc<'a> {
+impl<'a, T> Default for BeginFrameDesc<'a, T>
+where T: MonarchSwapchain {
     fn default() -> Self {
         Self {
             swapchain: None,

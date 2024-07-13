@@ -6,13 +6,13 @@ use std::{
 };
 
 use crate::{
-    monarch::{ MonarchFrame, FrameVariant },
-    types::PassRendererDesc,
+    monarch::MonarchFrameInternal,
+    types::PassRendererDesc, MonarchPassRenderer,
 };
 
 use super::{
     device::DeviceResources,
-    dispatcher::{ VulkanDispatcher, VulkanDispatchFrame },
+    dispatcher::VulkanDispatchFrame,
     pass_renderer::VulkanPassRenderer,
     swapchain::SwapchainImage,
 };
@@ -20,8 +20,8 @@ use super::{
 pub(crate) struct VulkanFrame<'a> {
     pub(crate) device:         &'a ash::Device,
     pub(crate) resources:      &'a Arc<RwLock<DeviceResources>>,
-    pub(crate) dispatcher:     &'a VulkanDispatcher,
     pub(crate) dispatch_frame: &'a mut VulkanDispatchFrame,
+    pub(crate) queue:          vk::Queue,
     pub(crate) command_buffer: vk::CommandBuffer,
     pub(crate) swapchain:      Option<SwapchainFrame<'a>>,
 }
@@ -32,8 +32,8 @@ pub(crate) struct SwapchainFrame<'a> {
     pub(crate) swapchain_image:  &'a SwapchainImage,
 }
 
-impl<'a> VulkanFrame<'a> {
-    pub(crate) fn begin_rendering(
+impl<'a> MonarchFrameInternal<'a> for VulkanFrame<'a> {
+    fn begin_rendering(
         &self,
         desc: PassRendererDesc,
     ) -> Result<VulkanPassRenderer, Box<dyn Error>> {
@@ -124,9 +124,9 @@ impl<'a> VulkanFrame<'a> {
         })
     }
 
-    pub(crate) fn end_rendering(
+    fn end_rendering<'b>(
         &self,
-        renderer: VulkanPassRenderer,
+        renderer: impl MonarchPassRenderer<'b>,
     ) -> Result<(), Box<dyn Error>> {
         unsafe {
             self.device.cmd_end_rendering(self.command_buffer);
@@ -135,7 +135,7 @@ impl<'a> VulkanFrame<'a> {
         Ok(())
     }
 
-    pub(crate) fn submit(
+    fn submit(
         self,
     ) -> Result<(), Box<dyn Error>> {
         self.swapchain.as_ref().map(|frame| {
@@ -188,7 +188,7 @@ impl<'a> VulkanFrame<'a> {
                 .build();
 
             self.device.queue_submit(
-                self.dispatcher.queue,
+                self.queue,
                 &[ submit_info ],
                 self.dispatch_frame.sync_objects.in_flight_fence,
             )?;
@@ -205,33 +205,17 @@ impl<'a> VulkanFrame<'a> {
 
             unsafe {
                 frame.swapchain_loader
-                    .queue_present(self.dispatcher.queue, &present_info)
+                    .queue_present(self.queue, &present_info)
                     .unwrap();
             }
         });
 
         Ok(())
     }
-}
 
-impl<'a> TryFrom<&'a MonarchFrame<'a>> for &'a VulkanFrame<'a> {
-    type Error = Box<dyn Error>;
-
-    fn try_from(frame: &'a MonarchFrame<'a>) -> Result<Self, Self::Error> {
-        match &frame.0 {
-            FrameVariant::Vulkan(frame) => Ok(&frame),
-            //_ => Err("frame is not a Vulkan frame".into()),
-        }
-    }
-}
-
-impl<'a> TryFrom<MonarchFrame<'a>> for VulkanFrame<'a> {
-    type Error = Box<dyn Error>;
-
-    fn try_from(frame: MonarchFrame<'a>) -> Result<Self, Self::Error> {
-        match frame.0 {
-            FrameVariant::Vulkan(frame) => Ok(frame),
-            //_ => Err("frame is not a Vulkan frame".into()),
-        }
+    fn swapchain_image(
+        &self,
+    ) -> crate::types::Handle<crate::types::Texture> {
+        todo!()
     }
 }

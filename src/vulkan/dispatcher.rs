@@ -6,7 +6,7 @@ use std::{
 
 use crate::{
     temp_allocator,
-    types,
+    types, MonarchDispatcherInternal,
 };
 
 use super::{
@@ -42,13 +42,16 @@ pub(crate) struct SyncObjects {
     pub(crate) in_flight_fence: vk::Fence,
 }
 
-impl VulkanDispatcher {
-    pub(crate) fn begin_frame<'a>(
+impl MonarchDispatcherInternal for VulkanDispatcher {
+    type Swapchain = VulkanSwapchain;
+
+    fn begin_frame<'a>(
         &'a mut self,
-        desc: types::BeginFrameDesc<'a>,
+        desc: types::BeginFrameDesc<'a, VulkanSwapchain>,
     ) -> Result<VulkanFrame<'a>, Box<dyn Error>> {
         let device    = &self.device;
         let resources = &self.resources;
+        let queue     = self.queue;
 
         self.frame_index = (self.frame_index + 1) % self.frames.len();
         let frame = &mut self.frames[self.frame_index];
@@ -111,8 +114,8 @@ impl VulkanDispatcher {
         Ok(VulkanFrame {
             device,
             resources,
-            dispatcher: self,
             dispatch_frame: frame,
+            queue,
             command_buffer,
             swapchain,
         })

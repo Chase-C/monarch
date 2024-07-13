@@ -6,9 +6,11 @@ use std::ffi::CString;
 use std::io::Cursor;
 use std::sync::{ RwLock, Arc };
 
+use crate::MonarchDispatcher;
+use crate::frame::Capabilities;
 use crate::{
     allocate,
-    monarch::{ MonarchDevice, DeviceVariant},
+    monarch::MonarchDevice,
     temp_allocator,
     types,
 };
@@ -20,7 +22,7 @@ use super::{
     types::{ VkBuffer, VkTexture, VkShader, VkBindGroupLayout, VkBindGroup, VkSemaphore },
 };
 
-pub(crate) struct VulkanDevice {
+pub struct VulkanDevice {
     pub(crate) device:            Arc<ash::Device>,
     pub(crate) physical_device:   vk::PhysicalDevice,
     pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
@@ -45,15 +47,8 @@ pub(crate) struct DeviceResources {
     pub(crate) semaphores:         SlotMap<DefaultKey, VkSemaphore>,
 }
 
-impl VulkanDevice {
-    pub(crate) fn get_dispatcher(
-        &self,
-        dispatcher_desc: &types::DispatcherDesc,
-    ) -> Result<VulkanDispatcher, Box<dyn Error>> {
-        todo!()
-    }
-
-    pub(crate) fn create_bind_group_layout(
+impl MonarchDevice for VulkanDevice {
+    fn create_bind_group_layout(
         &self,
         layout_desc: &types::BindGroupLayoutDesc,
     ) -> Result<types::Handle<types::BindGroupLayout>, Box<dyn Error>> {
@@ -116,7 +111,7 @@ impl VulkanDevice {
         Ok(types::Handle::new(key))
     }
 
-    pub(crate) fn create_bind_group(
+    fn create_bind_group(
         &self,
         bind_group_desc: &types::BindGroupDesc,
     ) -> Result<types::Handle<types::BindGroup>, Box<dyn Error>> {
@@ -178,8 +173,8 @@ impl VulkanDevice {
         Ok(types::Handle::new(key))
     }
 
-    pub(crate) fn create_shader(
-        &self,
+    fn create_shader(
+        &mut self,
         shader_desc: &types::ShaderDesc,
     ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
         let resources = self.resources.read().unwrap();
@@ -431,7 +426,7 @@ impl VulkanDevice {
         Ok(types::Handle::new(key))
     }
 
-    pub(crate) fn create_buffer(
+    fn create_buffer(
         &mut self,
         buffer_desc: &types::BufferDesc,
     ) -> Result<types::Handle<types::Buffer>, Box<dyn Error>> {
@@ -466,7 +461,7 @@ impl VulkanDevice {
         Ok(types::Handle::new(key))
     }
 
-    pub(crate) fn create_texture(
+    fn create_texture(
         &mut self,
         texture_desc: &types::TextureDesc,
     ) -> Result<types::Handle<types::Texture>, Box<dyn Error>> {
@@ -566,7 +561,7 @@ impl VulkanDevice {
         Ok(types::Handle::new(key))
     }
 
-    pub(crate) fn copy_slice_to_buffer<T: Copy>(
+    fn copy_slice_to_buffer<T: Copy>(
         &self,
         buffer: types::Handle<types::Buffer>,
         slice:  &[T],
@@ -583,7 +578,16 @@ impl VulkanDevice {
         Ok(())
     }
 
-    pub(crate) fn create_temp_buffer(
+    fn get_dispatcher<C: Capabilities>(
+        &self,
+        dispatcher_desc: &types::DispatcherDesc,
+    ) -> Result<MonarchDispatcher<VulkanDispatcher, C>, Box<dyn Error>> {
+        todo!()
+    }
+}
+
+impl VulkanDevice {
+    fn create_temp_buffer(
         &mut self,
         bytes: u32,
     ) -> Result<temp_allocator::TempBuffer, Box<dyn Error>> {
@@ -632,7 +636,7 @@ impl VulkanDevice {
         */
     }
 
-    pub(crate) fn upload_texture(
+    fn upload_texture(
         &mut self,
         upload_desc: &types::TextureUploadDesc,
     ) -> Result<(), Box<dyn Error>> {
@@ -764,28 +768,6 @@ impl Drop for VulkanDevice {
             });
 
             self.device.destroy_device(None);
-        }
-    }
-}
-
-impl<'a> TryFrom<&'a MonarchDevice> for &'a VulkanDevice {
-    type Error = Box<dyn Error>;
-
-    fn try_from(device: &'a MonarchDevice) -> Result<Self, Self::Error> {
-        match &device.0 {
-            DeviceVariant::Vulkan(device) => Ok(device),
-            //_ => Err("device is not a Vulkan device".into()),
-        }
-    }
-}
-
-impl<'a> TryFrom<&'a mut MonarchDevice> for &'a mut VulkanDevice {
-    type Error = Box<dyn Error>;
-
-    fn try_from(device: &'a mut MonarchDevice) -> Result<Self, Self::Error> {
-        match &mut device.0 {
-            DeviceVariant::Vulkan(device) => Ok(device),
-            //_ => Err("device is not a Vulkan device".into()),
         }
     }
 }

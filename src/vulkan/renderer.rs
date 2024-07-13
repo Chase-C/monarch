@@ -4,26 +4,31 @@ use ash::extensions::{
     khr::{ DynamicRendering, Surface, Swapchain, Synchronization2 },
 };
 
-use raw_window_handle::{ HasRawDisplayHandle, HasRawWindowHandle };
-use std::borrow::Cow;
-use std::collections::HashMap;
-use std::error::Error;
-use std::ffi::{ CStr, CString };
-use std::os::raw::c_char;
-use std::sync::{ Arc, RwLock };
-
-use crate::temp_allocator::TempAllocator;
-use crate::{
-    allocate::allocator::{ AllocatorCreateDesc, Allocator },
-    types::*,
+use raw_window_handle::{
+    HasRawDisplayHandle,
+    HasRawWindowHandle,
 };
 
-use super::swapchain::SwapchainInfo;
+use std::{
+    borrow::Cow,
+    error::Error,
+    ffi::{ CStr, CString },
+    os::raw::c_char,
+    sync::{ Arc, RwLock },
+};
+
+use crate::{
+    allocate::allocator::{ AllocatorCreateDesc, Allocator },
+    temp_allocator::TempAllocator,
+    types::*,
+    MonarchRenderer,
+};
+
 use super::{
     allocate::VulkanAllocator,
     device::{ DeviceResources, VulkanDevice },
     dispatcher::{ SyncObjects, VulkanDispatcher, VulkanDispatchFrame },
-    swapchain::{ SwapchainImage, VulkanSwapchain },
+    swapchain::{ SwapchainImage, SwapchainInfo, VulkanSwapchain },
     surface::VulkanSurface,
     types::VkTexture,
 };
@@ -42,8 +47,13 @@ pub struct Texture {
     pub texture_image_view:   vk::ImageView,
 }
 
-impl VulkanRenderer {
-    pub(crate) fn create(
+impl MonarchRenderer for VulkanRenderer {
+    type Device    = VulkanDevice;
+    type Surface   = VulkanSurface;
+    type Swapchain = VulkanSwapchain;
+
+    #[allow(refining_impl_trait)]
+    fn initialize(
         create_desc: RendererCreateDesc,
     ) -> Result<Self, Box<dyn Error>> {
         let app_name    = CString::new(create_desc.application_name)?;
@@ -120,7 +130,7 @@ impl VulkanRenderer {
                 .unwrap()
         };
 
-        Ok(Self {
+        Ok(VulkanRenderer {
             entry,
             instance,
             debug_utils_loader,
@@ -128,7 +138,8 @@ impl VulkanRenderer {
         })
     }
 
-    pub(crate) fn create_surface<W: HasRawWindowHandle + HasRawDisplayHandle>(
+    #[allow(refining_impl_trait)]
+    fn create_surface<W: HasRawWindowHandle + HasRawDisplayHandle>(
         &self,
         window_handle: &W,
     ) -> Result<VulkanSurface, Box<dyn Error>> {
@@ -148,7 +159,7 @@ impl VulkanRenderer {
         })
     }
 
-    pub(crate) fn enumerate_devices(
+    fn enumerate_devices(
         &self,
         surface: Option<&VulkanSurface>,
     ) -> Result<Vec<DeviceDetails>, Box<dyn Error>> {
@@ -201,7 +212,8 @@ impl VulkanRenderer {
         Ok(details)
     }
 
-    pub(crate) fn create_device<const N: usize>(
+    #[allow(refining_impl_trait)]
+    fn create_device<const N: usize>(
         &self,
         create_desc: DeviceCreateDesc<N>,
     ) -> Result<VulkanDevice, Box<dyn Error>> {
@@ -218,6 +230,7 @@ impl VulkanRenderer {
                 properties.device_id == create_desc.device_id
             })
             .expect(&("Could not find device with id ".to_string() + &create_desc.device_id.to_string()));
+
         let mut dispatchers = create_desc.dispatchers.clone();
         let mut queue_slots = Vec::<(DispatchCapabilities, u32, u32, u32, Priority)>::new();
         let mut queue_families = 0;
@@ -293,7 +306,10 @@ impl VulkanRenderer {
         });
 
         // (Queue Family, Vec<Queue Priority>)
-        let mut queue_priorities = (0..queue_families).map(|idx| (idx, Vec::<f32>::new())).collect::<Vec<_>>();
+        let mut queue_priorities = (0..queue_families)
+            .map(|idx| (idx, Vec::<f32>::new()))
+            .collect::<Vec<_>>();
+
         queue_slots.iter()
             .filter(|slot| { slot.3 > 0 })
             .for_each(|slot| {
@@ -451,7 +467,7 @@ impl VulkanRenderer {
         })
     }
 
-    pub(crate) fn get_surface_capabilities(
+    fn get_surface_capabilities(
         &self,
         surface: &VulkanSurface,
         device:  &VulkanDevice,
@@ -506,9 +522,10 @@ impl VulkanRenderer {
         })
     }
 
-    pub(crate) fn create_swapchain<'a>(
+    #[allow(refining_impl_trait)]
+    fn create_swapchain<'a>(
         &self,
-        create_desc: SwapchainCreateDesc<'a>
+        create_desc: SwapchainCreateDesc<'a, VulkanDevice, VulkanSurface, VulkanSwapchain>
     ) -> Result<VulkanSwapchain, Box<dyn Error>> {
         let device:  &mut VulkanDevice = create_desc.device.try_into()?;
         let surface: &VulkanSurface    = create_desc.surface.try_into()?;
