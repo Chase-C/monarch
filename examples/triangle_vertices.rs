@@ -1,5 +1,5 @@
 use log::LevelFilter;
-use monarch::{ Monarch, MonarchBackend, MonarchDevice, MonarchSwapchain, frame, types };
+use monarch::{ types::{self, DeviceInitialization}, vulkan::renderer::VulkanRenderer, MonarchDevice, MonarchRenderer, MonarchSwapchain };
 use raw_window_handle::HasRawDisplayHandle;
 use winit::{
     event::{ Event, WindowEvent },
@@ -52,8 +52,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_resizable(false)
         .build(&event_loop)?;
 
-    let monarch = Monarch::initialize(
-        MonarchBackend::Vulkan,
+    let renderer = VulkanRenderer::initialize(
         types::RendererCreateDesc {
             application_name:    title,
             application_version: 1,
@@ -62,9 +61,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
-    let surface        = monarch.create_surface(&window)?;
-    let device_details = monarch.enumerate_devices(Some(&surface))?;
-    let device_id      = device_details.iter().next().map(|details| { details.device_id });
+    //let surface        = renderer.create_surface(&window)?;
+    //let device_details = renderer.enumerate_devices(Some(&surface))?;
+    //let device_id      = device_details.iter().next().map(|details| { details.device_id });
 
     // let frame_tag = monarch::FrameTag {
     //     capabilities: monarch::Capabilities::Graphics,
@@ -75,11 +74,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     //     priority: monarch::Priority::High,
     // };
 
-    /*
-     *
-     */
+    let DeviceInitialization {
+        resource_manager, dispatchers,
+    } = renderer.create_device(
+        0,
+        (
+            types::DispatcherDesc::<(types::Graphics, types::Present)>::new(),
+            types::DispatcherDesc::<(types::Graphics, types::Compute, types::Transfer)>::new(),
+            //types::DispatcherDesc::<types::Transfer>::new(),
+        ),
+    )?;
 
-    let mut device = monarch.create_device(types::DeviceCreateDesc {
+    dispatchers.
+
+    /*
+    let mut device = renderer.create_device(types::DeviceCreateDesc {
         device_id: device_id.unwrap(),
         // async_tranfer: true,
         dispatchers: [
@@ -109,7 +118,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
         ],
     })?;
+     */
 
+    /*
     let mut swapchain = monarch.create_swapchain(types::SwapchainCreateDesc {
         device:        &mut device,
         surface:       &surface,
@@ -179,10 +190,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => (),
         }
     });
+*/
 
     Ok(())
 }
 
+/*
 fn render(
     dispatcher:    &mut MonarchDispatcher,
     shader:        types::Handle<types::Shader>,
@@ -216,3 +229,4 @@ fn render(
 
     Ok(())
 }
+*/

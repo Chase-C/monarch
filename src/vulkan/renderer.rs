@@ -26,8 +26,8 @@ use crate::{
 
 use super::{
     allocate::VulkanAllocator,
-    device::{ DeviceResources, VulkanDevice },
     dispatcher::{ SyncObjects, VulkanDispatcher, VulkanDispatchFrame },
+    resource_manager::{ VulkanResourceManager, VulkanResources },
     swapchain::{ SwapchainImage, SwapchainInfo, VulkanSwapchain },
     surface::VulkanSurface,
     types::VkTexture,
@@ -47,13 +47,8 @@ pub struct Texture {
     pub texture_image_view:   vk::ImageView,
 }
 
-impl MonarchRenderer for VulkanRenderer {
-    type Device    = VulkanDevice;
-    type Surface   = VulkanSurface;
-    type Swapchain = VulkanSwapchain;
-
-    #[allow(refining_impl_trait)]
-    fn initialize(
+impl VulkanRenderer {
+    pub fn initialize(
         create_desc: RendererCreateDesc,
     ) -> Result<Self, Box<dyn Error>> {
         let app_name    = CString::new(create_desc.application_name)?;
@@ -137,8 +132,14 @@ impl MonarchRenderer for VulkanRenderer {
             debug_callback,
         })
     }
+}
 
-    #[allow(refining_impl_trait)]
+impl MonarchRenderer for VulkanRenderer {
+    type Dispatcher      = VulkanDispatcher;
+    type ResourceManager = VulkanResourceManager;
+    type Surface         = VulkanSurface;
+    type Swapchain       = VulkanSwapchain;
+
     fn create_surface<W: HasRawWindowHandle + HasRawDisplayHandle>(
         &self,
         window_handle: &W,
@@ -173,20 +174,58 @@ impl MonarchRenderer for VulkanRenderer {
             .iter()
             .map(|device| unsafe {
                 let device_properties = self.instance.get_physical_device_properties(*device);
-                let device_features   = self.instance.get_physical_device_features(*device);
                 let queue_families    = self.instance.get_physical_device_queue_family_properties(*device);
-                let supports_surface  = surface.map(|surface| {
-                    queue_families.iter().enumerate().any(|(idx, _queue)| {
-                        surface.surface_loader.get_physical_device_surface_support(
-                            *device,
-                            idx as u32,
-                            surface.surface,
-                        ).unwrap()
-                    })
+                let surface_details   = surface.map(|surface| {
+                    let formats       = surface.surface_loader.get_physical_device_surface_formats(*device, surface.surface).unwrap();
+                    let capabilities  = surface.surface_loader.get_physical_device_surface_capabilities(*device, surface.surface).unwrap();
+                    let present_modes = surface.surface_loader.get_physical_device_surface_present_modes(*device, surface.surface).unwrap();
+
+                    let mut present_indices = Vec::new();
+                    let mut usages          = Vec::new();
+
+                    queue_families.iter()
+                        .enumerate()
+                        .for_each(|(idx, _queue)| {
+                            let supports_surface = surface.surface_loader.get_physical_device_surface_support(
+                                *device,
+                                idx as u32,
+                                surface.surface,
+                            ).unwrap();
+
+                            if supports_surface {
+                                present_indices.push(idx as u32);
+                            }
+                        });
+
+                    [
+                        (vk::ImageUsageFlags::COLOR_ATTACHMENT,         ImageUsage::Color),
+                        (vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT, ImageUsage::DepthStencil),
+                        (vk::ImageUsageFlags::SAMPLED,                  ImageUsage::Sampled),
+                        (vk::ImageUsageFlags::STORAGE,                  ImageUsage::Storage),
+                        (vk::ImageUsageFlags::TRANSFER_SRC,             ImageUsage::TransferSrc),
+                        (vk::ImageUsageFlags::TRANSFER_DST,             ImageUsage::TransferDst),
+                        (vk::ImageUsageFlags::TRANSIENT_ATTACHMENT,     ImageUsage::Transient),
+                        (vk::ImageUsageFlags::INPUT_ATTACHMENT,         ImageUsage::Input),
+                    ].iter().for_each(|(flag, usage)| {
+                        if capabilities.supported_usage_flags.contains(*flag) {
+                            usages.push(*usage);
+                        }
+                    });
+
+                    SurfaceDetails {
+                        present_indices,
+                        supported_formats: formats.iter().map(|format| format.format.into()).collect(),
+                        supported_usages:  usages,
+                        present_modes:     present_modes.iter().map(|mode| (*mode).into()).collect(),
+                        min_image_count:   capabilities.min_image_count,
+                        max_image_count:   capabilities.max_image_count,
+                        min_extent:        capabilities.min_image_extent.into(),
+                        max_extent:        capabilities.max_image_extent.into(),
+                        current_extent:    capabilities.current_extent.into(),
+                    }
                 });
 
-                let device_name: String = device_properties.device_name
-                    .iter()
+                let device_name: String = device_properties.device_name.iter()
                     .map(|&c| c as u8 as char)
                     .take_while(|&c| c != '\0')
                     .collect();
@@ -197,15 +236,12 @@ impl MonarchRenderer for VulkanRenderer {
                     device_id:   device_properties.device_id,
                     vendor_id:   device_properties.vendor_id,
 
-                    supports_surface,
                     supports_graphics:       queue_families.iter().any(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS)),
                     supports_compute:        queue_families.iter().any(|q| q.queue_flags.contains(vk::QueueFlags::COMPUTE)),
                     supports_transfer:       queue_families.iter().any(|q| q.queue_flags.contains(vk::QueueFlags::TRANSFER)),
                     supports_sparse_binding: queue_families.iter().any(|q| q.queue_flags.contains(vk::QueueFlags::SPARSE_BINDING)),
 
-                    multi_viewport:      device_features.multi_viewport      != 0,
-                    tessellation_shader: device_features.tessellation_shader != 0,
-                    geometry_shader:     device_features.geometry_shader     != 0,
+                    surface_details,
                 }
             }).collect();
 
@@ -213,10 +249,11 @@ impl MonarchRenderer for VulkanRenderer {
     }
 
     #[allow(refining_impl_trait)]
-    fn create_device<const N: usize>(
+    fn create_device<L: DispatcherList>(
         &self,
-        create_desc: DeviceCreateDesc<N>,
-    ) -> Result<VulkanDevice, Box<dyn Error>> {
+        device_id:       DeviceId,
+        dispatcher_list: L,
+    ) -> Result<(Self::ResourceManager, L::Output<Self::Dispatcher>), Box<dyn Error>> {
         let physical_devices = unsafe {
             self.instance
                 .enumerate_physical_devices()
@@ -227,9 +264,9 @@ impl MonarchRenderer for VulkanRenderer {
             .iter()
             .find(|device| unsafe {
                 let properties = self.instance.get_physical_device_properties(**device);
-                properties.device_id == create_desc.device_id
+                properties.device_id == device_id
             })
-            .expect(&("Could not find device with id ".to_string() + &create_desc.device_id.to_string()));
+            .expect(&("Could not find device with id ".to_string() + &device_id.to_string()));
 
         let mut dispatchers = create_desc.dispatchers.clone();
         let mut queue_slots = Vec::<(DispatchCapabilities, u32, u32, u32, Priority)>::new();
@@ -366,7 +403,7 @@ impl MonarchRenderer for VulkanRenderer {
             self.instance.get_physical_device_memory_properties(*physical_device)
         };
 
-        let resources = Arc::new(RwLock::<DeviceResources>::default());
+        let resources = Arc::new(RwLock::<VulkanResources>::default());
         let allocator = Allocator::new(AllocatorCreateDesc {
             device: VulkanAllocator::new(
                 self.instance.clone(),
@@ -467,67 +504,12 @@ impl MonarchRenderer for VulkanRenderer {
         })
     }
 
-    fn get_surface_capabilities(
-        &self,
-        surface: &VulkanSurface,
-        device:  &VulkanDevice,
-    ) -> Result<SurfaceDetails, Box<dyn Error>> {
-        let surface_formats = unsafe {
-            surface.surface_loader.get_physical_device_surface_formats(device.physical_device, surface.surface)?
-        };
-
-        let surface_capabilities = unsafe {
-            surface.surface_loader.get_physical_device_surface_capabilities(device.physical_device, surface.surface)?
-        };
-        
-        let present_modes = unsafe {
-            surface.surface_loader.get_physical_device_surface_present_modes(device.physical_device, surface.surface)?
-        };
-
-        let mut usages = Vec::new();
-        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT) {
-            usages.push(ImageUsage::Color);
-        }
-        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT) {
-            usages.push(ImageUsage::DepthStencil);
-        }
-        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::SAMPLED) {
-            usages.push(ImageUsage::Sampled);
-        }
-        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::STORAGE) {
-            usages.push(ImageUsage::Storage);
-        }
-        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::TRANSFER_SRC) {
-            usages.push(ImageUsage::TransferSrc);
-        }                                                      
-        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::TRANSFER_DST) {
-            usages.push(ImageUsage::TransferDst);
-        }
-        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::TRANSIENT_ATTACHMENT) {
-            usages.push(ImageUsage::Transient);
-        }
-        if surface_capabilities.supported_usage_flags.contains(vk::ImageUsageFlags::INPUT_ATTACHMENT) {
-            usages.push(ImageUsage::Input);
-        }
-
-        Ok(SurfaceDetails {
-            supported_formats: surface_formats.iter().map(|format| format.format.into()).collect(),
-            supported_usages:  usages,
-            present_modes:     present_modes.iter().map(|mode| (*mode).into()).collect(),
-            min_image_count:   surface_capabilities.min_image_count,
-            max_image_count:   surface_capabilities.max_image_count,
-            min_extent:        surface_capabilities.min_image_extent.into(),
-            max_extent:        surface_capabilities.max_image_extent.into(),
-            current_extent:    surface_capabilities.current_extent.into(),
-        })
-    }
-
     #[allow(refining_impl_trait)]
     fn create_swapchain<'a>(
         &self,
-        create_desc: SwapchainCreateDesc<'a, VulkanDevice, VulkanSurface, VulkanSwapchain>
+        create_desc: SwapchainCreateDesc<'a, VulkanResourceManager, VulkanSurface, VulkanSwapchain>
     ) -> Result<VulkanSwapchain, Box<dyn Error>> {
-        let device:  &mut VulkanDevice = create_desc.device.try_into()?;
+        let device:  &mut VulkanDevice = create_desc.resource_manager.try_into()?;
         let surface: &VulkanSurface    = create_desc.surface.try_into()?;
         let old_swapchain: Option<&VulkanSwapchain> = create_desc.old_swapchain
             .map(|swapchain| swapchain.try_into())

@@ -15,7 +15,7 @@ use super::{
     swapchain::VulkanSwapchain,
 };
 
-pub(crate) struct VulkanDispatcher {
+pub struct VulkanDispatcher {
     pub(crate) device:         Arc<ash::Device>,
     pub(crate) resources:      Arc<RwLock<DeviceResources>>,
     pub(crate) capabilities:   types::DispatchCapabilities,

@@ -3,23 +3,14 @@ use std::error::Error;
 
 use crate::{
     types,
-    frame::{
-        Capabilities,
-        Graphics,
-        Compute,
-        Transfer,
-        Present,
-    },
 };
 
 pub trait MonarchRenderer {
-    type Device:    MonarchDevice;
-    type Surface:   MonarchSurface;
-    type Swapchain: MonarchSwapchain;
+    type ResourceManager: MonarchResourceManager;
+    type Surface:         MonarchSurface;
+    type Swapchain:       MonarchSwapchain;
 
-    fn initialize(
-        create_desc: types::RendererCreateDesc,
-    ) -> Result<impl MonarchRenderer, Box<dyn Error>>;
+    type Dispatcher: MonarchDispatcherInternal;
 
     fn create_surface<W: HasRawWindowHandle + HasRawDisplayHandle>(
         &self,
@@ -31,10 +22,11 @@ pub trait MonarchRenderer {
         surface: Option<&Self::Surface>,
     ) -> Result<Vec<types::DeviceDetails>, Box<dyn Error>>;
 
-    fn create_device<const N: usize>(
+    fn create_device<L: types::DispatcherList>(
         &self,
-        create_desc: types::DeviceCreateDesc<N>,
-    ) -> Result<Self::Device, Box<dyn Error>>;
+        device_id:       types::DeviceId,
+        dispatcher_list: L,
+    ) -> Result<types::DeviceInitialization<Self::Device, Self::Dispatcher, L>, Box<dyn Error>>;
 
     fn get_surface_capabilities(
         &self,
@@ -55,7 +47,7 @@ pub trait MonarchSwapchain {
     fn image_usage(&self)  -> types::ImageUsage;
 }
 
-pub trait MonarchDevice {
+pub trait MonarchResourceManager {
     fn create_bind_group_layout(
         &self,
         layout_desc: &types::BindGroupLayoutDesc,
@@ -86,14 +78,9 @@ pub trait MonarchDevice {
         buffer: types::Handle<types::Buffer>,
         slice:  &[T],
     ) -> Result<(), Box<dyn Error>>;
-
-    fn get_dispatcher<C: Capabilities>(
-        &self,
-        dispatcher_desc: &types::DispatcherDesc,
-    ) -> Result<MonarchDispatcher<impl MonarchDispatcherInternal, C>, Box<dyn Error>>;
 }
 
-pub(crate) trait MonarchDispatcherInternal {
+pub trait MonarchDispatcherInternal {
     type Swapchain: MonarchSwapchain;
 
     fn begin_frame<'a>(
@@ -102,7 +89,7 @@ pub(crate) trait MonarchDispatcherInternal {
     ) -> Result<impl MonarchFrameInternal<'a>, Box<dyn Error>>;
 }
 
-pub(crate) trait MonarchFrameInternal<'a> {
+pub trait MonarchFrameInternal<'a> {
     fn begin_rendering(
         &self,
         desc: types::PassRendererDesc,
@@ -131,14 +118,14 @@ pub trait MonarchPassRenderer<'a> {
 
 pub struct MonarchDispatcher<T, C>
 where T: MonarchDispatcherInternal {
-    pub(crate) internal: T,
-    _capabilities: std::marker::PhantomData<C>,
+    pub(crate) internal:     T,
+    pub(crate) capabilities: std::marker::PhantomData<C>,
 }
 
 pub struct MonarchFrame<T, C>
 where for<'a> T: MonarchFrameInternal<'a> {
-    pub(crate) internal: T,
-    _capabilities: std::marker::PhantomData<C>,
+    pub(crate) internal:     T,
+    pub(crate) capabilities: std::marker::PhantomData<C>,
 }
 
 impl<T, C> MonarchFrame<T, C>
@@ -150,7 +137,7 @@ where for<'a> T: MonarchFrameInternal<'a> {
     }
 }
 
-impl<T, A, B, C> MonarchFrame<T, (Graphics, A, B, C)>
+impl<T, A, B, C> MonarchFrame<T, (types::Graphics, A, B, C)>
 where for<'a> T: MonarchFrameInternal<'a> {
     pub fn begin_rendering<'a>(
         &'a self,
@@ -167,15 +154,15 @@ where for<'a> T: MonarchFrameInternal<'a> {
     }
 }
 
-impl<T, A, B, C> MonarchFrame<T, (A, Compute, B, C)>
+impl<T, A, B, C> MonarchFrame<T, (A, types::Compute, B, C)>
 where for<'a> T: MonarchFrameInternal<'a> {
 }
 
-impl<T, A, B, C> MonarchFrame<T, (A, B, Transfer, C)>
+impl<T, A, B, C> MonarchFrame<T, (A, B, types::Transfer, C)>
 where for<'a> T: MonarchFrameInternal<'a> {
 }
 
-impl<T, A, B, C> MonarchFrame<T, (A, B, C, Present)>
+impl<T, A, B, C> MonarchFrame<T, (A, B, C, types::Present)>
 where for<'a> T: MonarchFrameInternal<'a> {
     pub fn swapchain_image(
         &self,

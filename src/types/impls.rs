@@ -18,29 +18,12 @@ impl Binding {
     }
 }
 
-impl PartialOrd for DispatcherDesc {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for DispatcherDesc {
-    fn cmp(&self, other: &Self) -> Ordering {
-        let priority_order = self.priority.cmp(&other.priority);
-        if priority_order != Ordering::Equal {
-            priority_order
-        } else {
-            other.capabilities.cmp(&self.capabilities)
-        }
-    }
-}
-
 impl Priority {
     pub(crate) fn value(&self) -> f32 {
         match self {
             Priority::Low      => 0.2,
-            Priority::Medium   => 0.8,
-            Priority::High     => 1.0,
+            Priority::Medium   => 0.5,
+            Priority::High     => 0.8,
         }
     }
 }

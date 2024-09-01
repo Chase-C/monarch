@@ -1,252 +1,471 @@
-use std::sync::Arc;
+use ash::{ vk, util::read_spv };
+use log::debug;
+use slotmap::{ SlotMap, DefaultKey };
+use std::error::Error;
+use std::ffi::CString;
+use std::io::Cursor;
+use std::sync::{ RwLock, Arc };
 
-use ash::vk;
-//use std::marker::PhantomData;
-//use std::ptr;
-
-use super::{
-    device::VulkanDevice,
-    super::types,
+use crate::{
+    allocate,
+    monarch::MonarchResourceManager,
+    temp_allocator,
+    types,
 };
 
-// use super::types::{
-//     VkBuffer,
-//     VkImage,
-// };
+use super::{
+    allocate::VulkanAllocator,
+    dispatcher::VulkanDispatcher,
+    swapchain::SwapchainInfo,
+    types::{ VkBuffer, VkTexture, VkShader, VkBindGroupLayout, VkBindGroup, VkSemaphore },
+};
 
-// A trait for objects implementing a low level rendering API to abstract over Vulkan, Metal, and
-// DirectX12.
-/*
-pub trait Renderer {
-    fn create_pipeline(
-        &self,
-        device: &DeviceStuff,
-        renderpass: &types::Renderpass,
-    ) -> Result<types::Pipeline, Box<dyn Error>>;
-    fn create_descriptor_set(
-        &self,
-        device: &DeviceStuff,
-        uniform_buffer: &types::UniformBuffer,
-    ) -> Result<types::DescriptorSet, Box<dyn Error>>;
-    fn create_descriptor_pool(
-        &self,
-        device: &DeviceStuff,
-    ) -> Result<types::DescriptorPool, Box<dyn Error>>;
-    fn create_descriptor_set_layout(
-        &self,
-        device: &DeviceStuff,
-    ) -> Result<types::DescriptorSetLayout, Box<dyn Error>>;
-    fn create_command_buffers(
-        &self,
-        device: &DeviceStuff,
-        framebuffers: &types::Framebuffers,
-        renderpass: &types::Renderpass,
-        pipeline: &types::Pipeline,
-        vertex_buffer: &types::VertexBuffer,
-        index_buffer: &types::IndexBuffer,
-        descriptor_set: &types::DescriptorSet,
-        swapchain: &types::Swapchain,
-    ) -> Result<types::CommandBuffers, Box<dyn Error>>;
-    fn create_sync_objects(
-        &self,
-        device: &DeviceStuff,
-    ) -> Result<types::SyncObjects, Box<dyn Error>>;
-    fn draw_frame(
-        &self,
-        device: &DeviceStuff,
-        command_buffers: &types::CommandBuffers,
-        swapchain: &types::Swapchain,
-        sync_objects: &types::SyncObjects,
-    ) -> Result<(), Box<dyn Error>>;
-}
-*/
-
-pub struct ResourceManager {
-    pub device_stuff: Arc<VulkanDevice>,
-
-    pub command_pool:    vk::CommandPool,
-    pub command_buffers: Vec<vk::CommandBuffer>,
-
-    pub command_fence: vk::Fence,
-
-    pub   present_complete_semaphore: vk::Semaphore,
-    pub rendering_complete_semaphore: vk::Semaphore,
+pub struct VulkanResourceManager {
+    pub(crate) device:            Arc<ash::Device>,
+    pub(crate) physical_device:   vk::PhysicalDevice,
+    pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
+    pub(crate) swapchain_info:    Option<Arc<SwapchainInfo>>,
+    pub(crate) resources:         Arc<RwLock<VulkanResources>>,
+    pub(crate) allocator:         allocate::Allocator<VulkanAllocator>,
+    pub(crate) dispatchers:       Vec<VulkanDispatcher>,
 }
 
-pub struct FrameData {
-    pub command_pool:    vk::CommandPool,
-    pub command_buffers: Vec<vk::CommandBuffer>,
-
-    pub command_fence: vk::Fence,
-
-    pub   present_complete_semaphore: vk::Semaphore,
-    pub rendering_complete_semaphore: vk::Semaphore,
+pub(crate) struct TransferOperation {
+    pub(crate) fence:     vk::Fence,
+    pub(crate) semaphore: vk::Semaphore,
 }
 
-pub struct RenderPass {
-    pub render_pass:  vk::RenderPass,
-    pub framebuffers: Vec<vk::Framebuffer>,
+#[derive(Default)]
+pub(crate) struct VulkanResources {
+    pub(crate) shaders:            SlotMap<DefaultKey, VkShader>,
+    pub(crate) buffers:            SlotMap<DefaultKey, VkBuffer>,
+    pub(crate) textures:           SlotMap<DefaultKey, VkTexture>,
+    pub(crate) bind_group_layouts: SlotMap<DefaultKey, VkBindGroupLayout>,
+    pub(crate) bind_groups:        SlotMap<DefaultKey, VkBindGroup>,
+    pub(crate) semaphores:         SlotMap<DefaultKey, VkSemaphore>,
 }
 
-impl ResourceManager {
-    // Create a new RenderPass object
-    pub fn create_render_pass(
+impl MonarchResourceManager for VulkanResourceManager {
+    fn create_bind_group_layout(
         &self,
-        render_pass_desc: &types::RenderPassDesc,
-    ) -> RenderPass {
-        let depth_attachment = vk::AttachmentDescription::builder()
-            //.format(render_pass_desc.depth_target.format)
-            .samples(vk::SampleCountFlags::TYPE_1)
-            .load_op(render_pass_desc.depth_target.load_op.into())
-            .store_op(render_pass_desc.depth_target.store_op.into())
-            .stencil_load_op(render_pass_desc.depth_target.stencil_load_op.into())
-            .stencil_store_op(render_pass_desc.depth_target.stencil_store_op.into())
-            .final_layout(render_pass_desc.depth_target.next_usage.into())
-            .build();
+        layout_desc: &types::BindGroupLayoutDesc,
+    ) -> Result<types::Handle<types::BindGroupLayout>, Box<dyn Error>> {
+        let mut bindings = layout_desc.bindings
+            .iter()
+            .enumerate()
+            .map(|(i, binding)| vk::DescriptorSetLayoutBinding {
+                binding:          i as _,
+                descriptor_type:  binding.binding_type.into(),
+                descriptor_count: binding.count,
+                stage_flags:      binding.shader_stage.into(),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>();
 
-        let depth_attachment_ref = vk::AttachmentReference::builder()
-            .attachment(0)
-            .layout(render_pass_desc.depth_target.next_usage.into())
-            .build();
+        let mut layout_create_info = vk::DescriptorSetLayoutCreateInfo::builder();
+        let mut flags = layout_desc.variable_binding.map(|variable_binding| {
+            bindings.push(vk::DescriptorSetLayoutBinding {
+                binding:          layout_desc.bindings.len() as _,
+                descriptor_type:  variable_binding.binding_type.into(),
+                descriptor_count: variable_binding.count,
+                stage_flags:      variable_binding.shader_stage.into(),
+                ..Default::default()
+            });
 
-        let mut attachments           = vec![ depth_attachment ];
-        let mut color_attachment_refs = vec![ ];
+            let mut flags = layout_desc.bindings.iter().map(|_| { vk::DescriptorBindingFlags::empty() }).collect::<Vec<_>>();
+            flags.push(
+                // Use a variable number of descriptors in an array
+                vk::DescriptorBindingFlags::VARIABLE_DESCRIPTOR_COUNT |
+                // Can update a descriptor while its still bound to a command buffer
+                vk::DescriptorBindingFlags::UPDATE_AFTER_BIND |
+                // Can update a bound descriptor while its command buffer is executing
+                vk::DescriptorBindingFlags::UPDATE_UNUSED_WHILE_PENDING |
+                // A descriptor only needs to be bounds if its used by a shader
+                vk::DescriptorBindingFlags::PARTIALLY_BOUND,
+            );
 
-        for (i, color_target) in render_pass_desc.color_targets.iter().enumerate() {
-            let attachment = vk::AttachmentDescription::builder()
-                //.format(render_pass_desc.color_formats[i])
-                .samples(vk::SampleCountFlags::TYPE_1)
-                .load_op(color_target.load_op.into())
-                .store_op(color_target.store_op.into())
-                .final_layout(color_target.next_usage.into())
-                .build();
+            (vk::DescriptorSetLayoutBindingFlagsCreateInfo::builder(), flags)
+        });
 
-            let reference = vk::AttachmentReference::builder()
-                .attachment((i + 1) as u32)
-                .layout(color_target.next_usage.into())
-                .build();
-
-            attachments.push(attachment);
-            color_attachment_refs.push(reference);
+        if let Some((layout_binding_flags, flags)) = flags.as_mut() {
+            *layout_binding_flags = vk::DescriptorSetLayoutBindingFlagsCreateInfo::builder().binding_flags(flags);
+            layout_create_info = layout_create_info
+                .flags(vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL)
+                .push_next(layout_binding_flags);
         }
 
-        let dependencies = [
-            vk::SubpassDependency {
-                src_subpass: vk::SUBPASS_EXTERNAL,
-                src_stage_mask: vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
-                dst_access_mask: vk::AccessFlags::COLOR_ATTACHMENT_READ
-                    | vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
-                dst_stage_mask: vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
+        layout_create_info = layout_create_info.bindings(&bindings);
+        let descriptor_set_layout = unsafe {
+            self.device.create_descriptor_set_layout(&layout_create_info, None)?
+        };
+
+        let mut resources = self.resources.write().unwrap();
+        let key = resources.bind_group_layouts.insert(VkBindGroupLayout {
+            descriptor_set_layout,
+            layout_bindings:   bindings,
+            update_after_bind: layout_desc.variable_binding.is_some(),
+        });
+
+        Ok(types::Handle::new(key))
+    }
+
+    fn create_bind_group(
+        &self,
+        bind_group_desc: &types::BindGroupDesc,
+    ) -> Result<types::Handle<types::BindGroup>, Box<dyn Error>> {
+        let resources = self.resources.read().unwrap();
+        let bind_group_layout = resources.bind_group_layouts
+            .get(bind_group_desc.layout.key)
+            .ok_or("Unable to find bind group layout")?;
+
+        if bind_group_desc.bindings.len() != bind_group_layout.layout_bindings.len() {
+            return Err("Bind group layout and bind group descriptor have different number of bindings".into());
+        }
+
+        let descriptor_pool_sizes = std::iter::zip(
+            bind_group_desc.bindings.iter(),
+            bind_group_layout.layout_bindings.iter(),
+        ).map(|(binding, layout)| vk::DescriptorPoolSize {
+            ty:               binding.get_type().into(),
+            descriptor_count: layout.descriptor_count,
+        })
+        .collect::<Vec<_>>();
+
+        let mut descriptor_pool_create_info = vk::DescriptorPoolCreateInfo::builder()
+            .pool_sizes(&descriptor_pool_sizes)
+            .max_sets(1);
+
+        if bind_group_layout.update_after_bind {
+            descriptor_pool_create_info = descriptor_pool_create_info
+                .flags(vk::DescriptorPoolCreateFlags::UPDATE_AFTER_BIND);
+        }
+
+        let descriptor_pool = unsafe {
+            self.device.create_descriptor_pool(&descriptor_pool_create_info, None)?
+        };
+
+        let descriptor_counts = bind_group_layout.layout_bindings
+            .iter()
+            .map(|layout| layout.descriptor_count)
+            .collect::<Vec<_>>();
+
+        let mut variable_allocate_info = vk::DescriptorSetVariableDescriptorCountAllocateInfo::builder()
+            .descriptor_counts(&descriptor_counts);
+
+        let set_layouts = [ bind_group_layout.descriptor_set_layout ];
+        let descriptor_set_allocate_info = vk::DescriptorSetAllocateInfo::builder()
+            .descriptor_pool(descriptor_pool)
+            .set_layouts(&set_layouts)
+            .push_next(&mut variable_allocate_info);
+
+        let descriptor_set = unsafe {
+            self.device.allocate_descriptor_sets(&descriptor_set_allocate_info)?[0]
+        };
+
+        let mut resources = self.resources.write().unwrap();
+        let key = resources.bind_groups.insert(VkBindGroup {
+            descriptor_pool,
+            descriptor_set,
+        });
+
+        Ok(types::Handle::new(key))
+    }
+
+    fn create_shader(
+        &mut self,
+        shader_desc: &types::ShaderDesc,
+    ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
+        let resources = self.resources.read().unwrap();
+        let bind_group_layouts = shader_desc.bind_groups
+            .iter()
+            .map(|layout| {
+                resources.bind_group_layouts.get(layout.key)
+            })
+            .collect::<Vec<_>>();
+
+        if bind_group_layouts.iter().any(|layout| layout.is_none()) {
+            return Err("Unable to find bind group layout".into());
+        }
+
+        let descriptor_set_layouts = bind_group_layouts
+            .iter()
+            .map(|layout| layout.unwrap().descriptor_set_layout)
+            .collect::<Vec<_>>();
+
+        let mut vertex_spv       = Cursor::new(&shader_desc.vertex_shader.byte_code);
+        let mut fragment_spv     = Cursor::new(&shader_desc.fragment_shader.byte_code);
+        let vertex_code          = read_spv(&mut vertex_spv)?;
+        let fragment_code        = read_spv(&mut fragment_spv)?;
+        let vertex_shader_info   = vk::ShaderModuleCreateInfo::builder().code(&vertex_code);
+        let fragment_shader_info = vk::ShaderModuleCreateInfo::builder().code(&fragment_code);
+
+        let vertex_shader_module = unsafe {
+            self.device.create_shader_module(&vertex_shader_info, None)?
+        };
+
+        let fragment_shader_module = unsafe {
+            self.device.create_shader_module(&fragment_shader_info, None)?
+        };
+
+        let vertex_entry_name   = CString::new(shader_desc.vertex_shader.entry_point.clone())?;
+        let fragment_entry_name = CString::new(shader_desc.fragment_shader.entry_point.clone())?;
+
+        let shader_stage_create_infos = [
+            vk::PipelineShaderStageCreateInfo {
+                module: vertex_shader_module,
+                p_name: vertex_entry_name.as_ptr(),
+                stage:  vk::ShaderStageFlags::VERTEX,
+                ..Default::default()
+            },
+            vk::PipelineShaderStageCreateInfo {
+                module: fragment_shader_module,
+                p_name: fragment_entry_name.as_ptr(),
+                stage:  vk::ShaderStageFlags::FRAGMENT,
                 ..Default::default()
             },
         ];
 
-        let subpass = vk::SubpassDescription::builder()
-            .color_attachments(&color_attachment_refs)
-            .depth_stencil_attachment(&depth_attachment_ref)
-            .pipeline_bind_point(vk::PipelineBindPoint::GRAPHICS)
-            .build();
+        let layout_create_info = vk::PipelineLayoutCreateInfo::builder()
+            .set_layouts(&descriptor_set_layouts);
 
-        let render_pass_create_info = vk::RenderPassCreateInfo::builder()
-            .attachments(&attachments)
-            .subpasses(std::slice::from_ref(&subpass))
-            .dependencies(&dependencies)
-            .build();
-
-        let render_pass = unsafe {
-            self.device_stuff
-                .device
-                .create_render_pass(&render_pass_create_info, None)
-                .unwrap()
+        let pipeline_layout = unsafe {
+            self.device.create_pipeline_layout(&layout_create_info, None)?
         };
 
-        /*
-        let framebuffers: Vec<vk::Framebuffer> = swapchain_stuff
-            .present_image_views
-            .iter()
-            .map(|&present_image_view| {
-                let framebuffer_attachments = [present_image_view, depth_image_view];
-                let frame_buffer_create_info = vk::FramebufferCreateInfo::builder()
-                    .render_pass(renderpass)
-                    .attachments(&framebuffer_attachments)
-                    .width(surface_stuff.surface_resolution.width)
-                    .height(surface_stuff.surface_resolution.height)
-                    .layers(1)
-                    .build();
+        let mut vertex_input_binding_descriptions   = Vec::new();
+        let mut vertex_input_attribute_descriptions = Vec::new();
 
-                device_stuff
-                    .device
-                    .create_framebuffer(&frame_buffer_create_info, None)
-                    .unwrap()
-            })
-            .collect();
-        */
-        todo!()
+        for (i, buffer_binding) in shader_desc.graphics_state.buffer_bindings.iter().enumerate() {
+            vertex_input_binding_descriptions.push(vk::VertexInputBindingDescription {
+                binding:    i as u32,
+                stride:     buffer_binding.stride,
+                input_rate: buffer_binding.input_rate.into(),
+            });
+
+            for (j, attribute) in buffer_binding.attributes.iter().enumerate() {
+                vertex_input_attribute_descriptions.push(vk::VertexInputAttributeDescription {
+                    location: j as u32,
+                    binding:  i as u32,
+                    format:   attribute.format.into(),
+                    offset:   attribute.offset,
+                });
+            }
+        }
+
+        let vertex_input_state_info = vk::PipelineVertexInputStateCreateInfo::builder()
+            .vertex_attribute_descriptions(&vertex_input_attribute_descriptions)
+            .vertex_binding_descriptions(&vertex_input_binding_descriptions);
+
+        let vertex_input_assembly_state_info = vk::PipelineInputAssemblyStateCreateInfo::builder()
+            .topology(shader_desc.graphics_state.primitive_topology.into());
+
+        let mut rasterization_info = vk::PipelineRasterizationStateCreateInfo::builder()
+            .front_face(shader_desc.graphics_state.front_face.into())
+            .line_width(shader_desc.graphics_state.line_width)
+            .polygon_mode(shader_desc.graphics_state.polygon_mode.into());
+
+        if shader_desc.graphics_state.enable_cull {
+            rasterization_info = rasterization_info.cull_mode(vk::CullModeFlags::BACK);
+        }
+
+        let multisample_state_info = vk::PipelineMultisampleStateCreateInfo::builder()
+            .rasterization_samples(vk::SampleCountFlags::TYPE_1);
+
+        let mut depth_state_info = vk::PipelineDepthStencilStateCreateInfo::builder();
+
+        if let Some(depth_test) = shader_desc.graphics_state.depth_test.as_ref() {
+            rasterization_info = rasterization_info.depth_clamp_enable(depth_test.clamp);
+            if let Some(depth_bias) = depth_test.bias {
+                rasterization_info = rasterization_info
+                    .depth_bias_enable(true)
+                    .depth_bias_constant_factor(depth_bias.constant_factor)
+                    .depth_bias_clamp(depth_bias.clamp)
+                    .depth_bias_slope_factor(depth_bias.slope_factor);
+            }
+
+            depth_state_info = depth_state_info
+                .depth_test_enable(true)
+                .depth_write_enable(depth_test.write)
+                .depth_compare_op(depth_test.compare.into());
+
+            if let Some(bounds) = depth_test.bounds {
+                depth_state_info = depth_state_info
+                    .depth_bounds_test_enable(true)
+                    .min_depth_bounds(bounds.min)
+                    .max_depth_bounds(bounds.max);
+            }
+        } else {
+            depth_state_info = depth_state_info.depth_test_enable(false).depth_write_enable(false);
+        }
+
+        if let Some(stencil_test) = shader_desc.graphics_state.stencil_test.as_ref() {
+            depth_state_info = depth_state_info
+                .stencil_test_enable(true)
+                .front(stencil_test.front.clone().into())
+                .back(stencil_test.back.clone().into());
+        } else {
+            let noop_stencil_state = vk::StencilOpState::builder()
+                .fail_op(vk::StencilOp::KEEP)
+                .pass_op(vk::StencilOp::KEEP)
+                .depth_fail_op(vk::StencilOp::KEEP)
+                .compare_op(vk::CompareOp::ALWAYS)
+                .build();
+
+            depth_state_info = depth_state_info
+                .stencil_test_enable(false)
+                .front(noop_stencil_state)
+                .back(noop_stencil_state);
+        }
+
+        let (mut color_blend_state, attachments) = match &shader_desc.graphics_state.blend_state {
+            None => {
+                let blend_attachments = shader_desc.graphics_state.color_formats.iter()
+                    .map(|_| vk::PipelineColorBlendAttachmentState {
+                        blend_enable: 0,
+                        src_color_blend_factor: vk::BlendFactor::ONE,
+                        dst_color_blend_factor: vk::BlendFactor::ZERO,
+                        color_blend_op:         vk::BlendOp::ADD,
+                        src_alpha_blend_factor: vk::BlendFactor::ONE,
+                        dst_alpha_blend_factor: vk::BlendFactor::ZERO,
+                        alpha_blend_op:         vk::BlendOp::ADD,
+                        color_write_mask:       vk::ColorComponentFlags::RGBA,
+                    })
+                    .collect::<Vec<_>>();
+                (vk::PipelineColorBlendStateCreateInfo::builder(), blend_attachments)
+            },
+            Some(types::BlendState { attachments, constant_color }) => {
+                let blend_attachments = attachments
+                    .iter()
+                    .map(|attachment| match attachment {
+                        None => vk::PipelineColorBlendAttachmentState { blend_enable: 0, ..Default::default() },
+                        Some(attachment) => vk::PipelineColorBlendAttachmentState {
+                                blend_enable: 1,
+                                src_color_blend_factor: attachment.src_color_factor.into(),
+                                dst_color_blend_factor: attachment.dst_color_factor.into(),
+                                color_blend_op:         attachment.color_op.into(),
+                                src_alpha_blend_factor: attachment.src_alpha_factor.into(),
+                                dst_alpha_blend_factor: attachment.dst_alpha_factor.into(),
+                                alpha_blend_op:         attachment.alpha_op.into(),
+                                color_write_mask:       vk::ColorComponentFlags::RGBA,
+                        }
+                    })
+                    .collect::<Vec<_>>();
+
+                let mut color_blend_state = vk::PipelineColorBlendStateCreateInfo::builder();
+                if let Some(constant_color) = constant_color {
+                    color_blend_state = color_blend_state.blend_constants([
+                        constant_color.r,
+                        constant_color.g,
+                        constant_color.b,
+                        constant_color.a,
+                    ]);
+                }
+
+                (color_blend_state, blend_attachments)
+            },
+        };
+
+        if attachments.len() > 0 {
+            color_blend_state = color_blend_state.attachments(&attachments);
+        }
+
+        // Viewport and Scissor are set dynamically
+        let dynamic_state       = [ vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR ];
+        let viewport_state_info = vk::PipelineViewportStateCreateInfo::builder().scissor_count(1).viewport_count(1);
+        let dynamic_state_info  = vk::PipelineDynamicStateCreateInfo::builder().dynamic_states(&dynamic_state);
+
+        let color_attachment_formats = shader_desc.graphics_state.color_formats
+            .iter()
+            .map(|&format| format.into())
+            .collect::<Vec<_>>();
+
+        let mut rendering_create_info = vk::PipelineRenderingCreateInfo::builder()
+            .color_attachment_formats(&color_attachment_formats);
+
+        if let Some(depth_stencil_format) = shader_desc.graphics_state.depth_stencil_format {
+            rendering_create_info = rendering_create_info
+                .depth_attachment_format(depth_stencil_format.into())
+                .stencil_attachment_format(depth_stencil_format.into());
+        }
+
+        let graphic_pipeline_info = vk::GraphicsPipelineCreateInfo::builder()
+            .stages(&shader_stage_create_infos)
+            .vertex_input_state(&vertex_input_state_info)
+            .input_assembly_state(&vertex_input_assembly_state_info)
+            .viewport_state(&viewport_state_info)
+            .rasterization_state(&rasterization_info)
+            .multisample_state(&multisample_state_info)
+            .depth_stencil_state(&depth_state_info)
+            .color_blend_state(&color_blend_state)
+            .dynamic_state(&dynamic_state_info)
+            .layout(pipeline_layout)
+            .push_next(&mut rendering_create_info)
+            .build();
+
+        let graphics_pipelines = unsafe {
+            self.device
+                .create_graphics_pipelines(vk::PipelineCache::null(), &[ graphic_pipeline_info ], None)
+                .expect("Unable to create graphics pipeline")
+        };
+
+        drop(resources);
+
+        let graphic_pipeline = graphics_pipelines[0];
+        let mut resources = self.resources.write().unwrap();
+        let key = resources.shaders.insert(VkShader {
+            pipeline: graphic_pipeline,
+            pipeline_layout,
+            shader_modules: vec![
+                vertex_shader_module,
+                fragment_shader_module,
+            ],
+        });
+
+        Ok(types::Handle::new(key))
     }
 
-    pub fn create_buffer(
-        &self,
+    fn create_buffer(
+        &mut self,
         buffer_desc: &types::BufferDesc,
-    ) -> types::Handle<types::Buffer> {
+    ) -> Result<types::Handle<types::Buffer>, Box<dyn Error>> {
         let buffer_create_info = vk::BufferCreateInfo::builder()
             .size(buffer_desc.size as u64)
             .usage(buffer_desc.usage.into())
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
 
         let buffer = unsafe {
-            self.device_stuff
-                .device
-                .create_buffer(&buffer_create_info, None)
-                .unwrap()
+            self.device.create_buffer(&buffer_create_info, None)?
         };
 
-        let requirements = unsafe {
-            self.device_stuff.device.get_buffer_memory_requirements(buffer)
-        };
-
-        /*
-        let allocation = self.device_stuff
-            .allocator
-            .allocate(&AllocationCreateDesc {
-                name: &buffer_desc.debug_name.unwrap_or("Unnamed Buffer".into()),
-                requirements,
-                location: buffer_desc.location.into(),
-                linear: true,
-            }).unwrap();
+        let allocation = self.allocator.allocate(allocate::AllocationCreateDesc {
+            name:     &buffer_desc.debug_name.clone().unwrap_or("Unnamed Buffer".into()),
+            location: buffer_desc.location.into(),
+            layout:   allocate::MemoryLayout::Linear,
+            scheme:   allocate::AllocationScheme::ManagedBuffer(buffer),
+        })?;
 
         unsafe {
-            self.device_stuff
-                .device
-                .bind_buffer_memory(buffer, allocation.memory(), allocation.offset())
-                .unwrap()
+            self.device.bind_buffer_memory(
+                buffer,
+                allocation.memory().device_memory,
+                allocation.offset() as _,
+            )?
         };
 
-        let mapped_ptr = if buffer_desc.location == types::MemoryLocation::GpuOnly {
-            ptr::null_mut()
-        } else {
-            allocation.mapped_ptr().unwrap().as_ptr() as *mut u8
-        };
+        let size      = allocation.size() as u64;
+        let vk_buffer = VkBuffer { buffer, allocation: Some(allocation), size };
+        let key       = self.resources.write().unwrap().buffers.insert(vk_buffer);
 
-        let vk_buffer = VkBuffer {
-            buffer,
-            allocation: Some(allocation),
-            mapped_ptr,
-            size: buffer_desc.size as u64,
-        };
-
-        let key = self.device_stuff.objects.buffers.insert(vk_buffer);
-        types::Handle::new(key)
-            */
-        todo!()
+        Ok(types::Handle::new(key))
     }
 
-    pub fn create_texture(
-        &self,
-        image_desc: &types::TextureDesc,
-    ) -> types::Handle<types::Texture> {
-        let (image_type, view_type) = if image_desc.dimensions[2] > 1 {
+    fn create_texture(
+        &mut self,
+        texture_desc: &types::TextureDesc,
+    ) -> Result<types::Handle<types::Texture>, Box<dyn Error>> {
+        let (image_type, view_type) = if texture_desc.dimensions[2] > 1 {
             (vk::ImageType::TYPE_3D, vk::ImageViewType::TYPE_3D)
-        } else if image_desc.dimensions[1] > 1 {
+        } else if texture_desc.dimensions[1] > 1 {
             (vk::ImageType::TYPE_2D, vk::ImageViewType::TYPE_2D)
         } else {
             (vk::ImageType::TYPE_1D, vk::ImageViewType::TYPE_1D)
@@ -254,71 +473,56 @@ impl ResourceManager {
 
         let image_create_info = vk::ImageCreateInfo::builder()
             .image_type(image_type)
-            .format(image_desc.format.into())
+            .format(texture_desc.format.into())
             .extent(vk::Extent3D {
-                width:  image_desc.dimensions[0],
-                height: image_desc.dimensions[1],
-                depth:  image_desc.dimensions[2],
+                width:  texture_desc.dimensions[0],
+                height: texture_desc.dimensions[1],
+                depth:  texture_desc.dimensions[2],
             })
-            .mip_levels(image_desc.mip_levels)
+            .mip_levels(texture_desc.mip_levels)
             //.array_layers(image_desc.array_layers)
             .samples(vk::SampleCountFlags::TYPE_1)
             .tiling(vk::ImageTiling::OPTIMAL)
-            .usage(image_desc.usage.into())
+            .usage(texture_desc.usage.into())
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .initial_layout(vk::ImageLayout::UNDEFINED);
 
         let image = unsafe {
-            self.device_stuff
-                .device
-                .create_image(&image_create_info, None)
-                .unwrap()
+            self.device.create_image(&image_create_info, None)?
         };
 
-        let requirements = unsafe {
-            self.device_stuff
-                .device
-                .get_image_memory_requirements(image)
-        };
-
-        /*
-        let mut allocation = self.device_stuff
-            .allocator
-            .allocate(&AllocationCreateDesc {
-                name: &image_desc.debug_name.unwrap_or("Unnamed Image".into()),
-                requirements,
-                location: gpu_allocator::MemoryLocation::GpuOnly,
-                linear: false,
-            })
-            .unwrap();
+        let allocation = self.allocator.allocate(allocate::AllocationCreateDesc {
+            name:     &texture_desc.debug_name.clone().unwrap_or("Unnamed Buffer".into()),
+            location: allocate::MemoryLocation::GpuOnly,
+            layout:   allocate::MemoryLayout::Tiled,
+            scheme:   allocate::AllocationScheme::ManagedImage(image),
+        })?;
 
         unsafe {
-            self.device_stuff
-                .device
-                .bind_image_memory(image, allocation.memory(), allocation.offset())
-                .unwrap()
+            self.device.bind_image_memory(
+                image,
+                allocation.memory().device_memory,
+                allocation.offset() as _,
+            )?
         };
 
         let image_view_create_info = vk::ImageViewCreateInfo::builder()
             .image(image)
             .view_type(view_type)
-            .format(image_desc.format.into())
+            .format(texture_desc.format.into())
             .subresource_range(vk::ImageSubresourceRange {
                 aspect_mask: vk::ImageAspectFlags::COLOR,
                 base_mip_level: 0,
-                level_count: image_desc.mip_levels,
+                level_count: texture_desc.mip_levels,
                 base_array_layer: 0,
                 layer_count: 1,
             });
 
         let image_view = unsafe {
-            self.device_stuff
-                .device
-                .create_image_view(&image_view_create_info, None)
-                .unwrap()
+            self.device.create_image_view(&image_view_create_info, None)?
         };
 
-        let sampler = image_desc.sampler.map(|sampler_desc| {
+        let sampler = texture_desc.sampler.as_ref().map(|sampler_desc| {
             let sampler_create_info = vk::SamplerCreateInfo::builder()
                 .mag_filter(sampler_desc.mag_filter.into())
                 .min_filter(sampler_desc.min_filter.into())
@@ -338,100 +542,223 @@ impl ResourceManager {
                 .mip_lod_bias(0.0);
 
             unsafe {
-                self.device_stuff
-                    .device
-                    .create_sampler(&sampler_create_info, None)
-                    .unwrap()
+                self.device.create_sampler(&sampler_create_info, None)
             }
-        });
+        }).transpose()?;
 
-        let vk_image = VkImage {
+        let texture = VkTexture {
             image,
             image_view,
+            format: texture_desc.format.into(),
             sampler,
-            allocation: Some(allocation),
+            allocation:      Some(allocation),
+            swapchain_image: false,
         };
 
-        let key = self.device_stuff.objects.images.insert(vk_image);
-        types::Handle { key, _type: PhantomData }
-            */
-        todo!()
+        let key = self.resources.write().unwrap().textures.insert(texture);
+        Ok(types::Handle::new(key))
     }
 
-    pub fn upload_texture(
+    fn copy_slice_to_buffer<T: Copy>(
         &self,
-        upload_desc: &types::TextureUploadDesc,
-    ) {
-        todo!()
-    }
+        buffer: types::Handle<types::Buffer>,
+        slice:  &[T],
+    ) -> Result<(), Box<dyn Error>> {
+        let resources = self.resources.read().unwrap();
+        let buffer    = resources.buffers.get(buffer.key).unwrap();
 
-    pub fn record_submit_commandbuffer<F: FnOnce(&ash::Device, vk::CommandBuffer)>(
-        &self,
-        wait_mask: &[vk::PipelineStageFlags],
-        f: F,
-    ) {
-        unsafe {
-            self.device_stuff
-                .device
-                .wait_for_fences(&[self.command_fence], true, std::u64::MAX)
-                .expect("Wait for fence failed.");
-
-            self.device_stuff
-                .device
-                .reset_fences(&[self.command_fence])
-                .expect("Reset fences failed.");
-
-            self.device_stuff
-                .device
-                .reset_command_pool(self.command_pool, vk::CommandPoolResetFlags::empty())
-                .expect("Reset command pool failed.");
-
-            let command_buffer_begin_info = vk::CommandBufferBeginInfo::builder()
-                .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT)
-                .build();
-
-            /*
-            self.device_stuff
-                .device
-                .begin_command_buffer(self.command_buffer, &command_buffer_begin_info)
-                .expect("Begin commandbuffer");
-
-            f(&self.device_stuff.device, self.command_buffer);
-
-            self.device_stuff
-                .device
-                .end_command_buffer(self.command_buffer)
-                .expect("End commandbuffer");
-
-            let command_buffers = vec![self.command_buffer];
-
-            let submit_info = vk::SubmitInfo::builder()
-                .wait_semaphores(&[self.present_complete_semaphore])
-                .wait_dst_stage_mask(wait_mask)
-                .command_buffers(&command_buffers)
-                .signal_semaphores(&[self.rendering_complete_semaphore])
-                .build();
-
-            self.device_stuff
-                .device
-                .queue_submit(
-                    self.device_stuff.queue,
-                    &[submit_info],
-                    self.command_fence,
-                )
-                .expect("Queue submit failed.");
-            */
-            todo!()
+        if let Some(mut slab) = buffer.allocation.as_ref().and_then(|alloc| alloc.mapped_slab()) {
+            presser::copy_from_slice_to_offset(slice, &mut slab, 0);
+        } else {
+            return Err("Buffer is not mappable".into());
         }
+
+        Ok(())
     }
 }
 
-impl Drop for ResourceManager {
+impl VulkanResourceManager {
+    fn create_temp_buffer(
+        &mut self,
+        bytes: u32,
+    ) -> Result<temp_allocator::TempBuffer, Box<dyn Error>> {
+        todo!()
+        /*
+        let block_size = self.temp_allocators[1].block_size as u64;
+        self.temp_allocators[1].allocate(
+            bytes,
+            256,
+            || {
+                let buffer_create_info = vk::BufferCreateInfo::builder()
+                    .size(block_size)
+                    .usage(types::BufferUsage::TransferSrc.into())
+                    .sharing_mode(vk::SharingMode::EXCLUSIVE);
+
+                let buffer = unsafe {
+                    self.device.create_buffer(&buffer_create_info, None)?
+                };
+
+                let allocation = self.allocator.allocate(allocate::AllocationCreateDesc {
+                    name:     &"Monarch Temp Buffer",
+                    location: types::MemoryLocation::CpuToGpu.into(),
+                    layout:   allocate::MemoryLayout::Linear,
+                    scheme:   allocate::AllocationScheme::ManagedBuffer(buffer),
+                })?;
+
+                unsafe {
+                    self.device.bind_buffer_memory(
+                        buffer,
+                        allocation.memory().device_memory,
+                        allocation.offset() as _,
+                    )?
+                };
+
+                let size      = allocation.size() as u64;
+                let vk_buffer = VkBuffer { buffer, allocation: Some(allocation), size };
+                let data      = vk_buffer.allocation.as_ref().unwrap().mapped_slab().ok_or("Buffer is not mappable")?;
+                let key       = self.resources.write().unwrap().buffers.insert(vk_buffer);
+
+                Ok(temp_allocator::MemoryBlock {
+                    buffer: types::Handle::new(key),
+                    data,
+                })
+            },
+        )
+        */
+    }
+
+    fn upload_texture(
+        &mut self,
+        upload_desc: &types::TextureUploadDesc,
+    ) -> Result<(), Box<dyn Error>> {
+        /*
+        let resources = self.resources.read().unwrap();
+        let texture   = resources.textures.get(texture.key).unwrap();
+
+        let staging_buffer = self.create_buffer(&types::BufferDesc {
+            debug_name: Some("Staging Buffer".into()),
+            size:       data.len() as _,
+            usage:      types::BufferUsage::TransferSrc,
+            location:   types::MemoryLocation::CpuToGpu,
+        })?;
+
+        let staging_buffer = resources.buffers.get(staging_buffer.key).unwrap();
+
+        if let Some(staging_ptr) = staging_buffer.allocation.as_ref().and_then(|alloc| alloc.mapped_ptr()) {
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    data.as_ptr(),
+                    staging_ptr.as_ptr(),
+                    data.len(),
+                );
+            }
+        } else {
+            return Err("Buffer is not mappable".into());
+        }
+
+        let mut command_buffer = self.begin_single_time_commands()?;
+
+        let mut barrier = vk::ImageMemoryBarrier::builder()
+            .image(texture.image)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .subresource_range(vk::ImageSubresourceRange {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                base_mip_level: 0,
+                level_count: 1,
+                base_array_layer: 0,
+                layer_count: 1,
+            });
+
+        barrier = barrier
+            .src_access_mask(vk::AccessFlags::empty())
+            .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+            .old_layout(vk::ImageLayout::UNDEFINED)
+            .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL);
+
+        unsafe {
+            self.device.cmd_pipeline_barrier(
+                command_buffer,
+                vk::PipelineStageFlags::TOP_OF_PIPE,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[barrier.build()],
+            );
+        }
+
+        let mut region = vk::BufferImageCopy::builder()
+            .buffer_offset(0)
+            .buffer_row_length(0)
+            .buffer_image_height(0)
+            .image_subresource(vk::ImageSub
+        */
+        todo!()
+    }
+}
+
+impl Drop for VulkanResourceManager {
     fn drop(&mut self) {
         unsafe {
-            self.device_stuff
-                .device
-                .destroy_command_pool(self.command_pool, None);
+            debug!("Dropping VulkanDevice");
+            self.device.device_wait_idle().unwrap();
+
+            // self.graphics_pools.pools.iter().for_each(|pool| {
+            //     self.device.destroy_command_pool(pool.command_pool, None);
+            //     self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
+            // });
+            //
+            // self.compute_pools.pools.iter().for_each(|pool| {
+            //     self.device.destroy_command_pool(pool.command_pool, None);
+            //     self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
+            // });
+            //
+            // self.transfer_pools.pools.iter().for_each(|pool| {
+            //     self.device.destroy_command_pool(pool.command_pool, None);
+            //     self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
+            // });
+
+            let resources = self.resources.write().unwrap();
+            resources.shaders.iter().for_each(|(_, shader)| {
+                shader.shader_modules.iter().for_each(|module| {
+                    self.device.destroy_shader_module(*module, None);
+                });
+                self.device.destroy_pipeline_layout(shader.pipeline_layout, None);
+                self.device.destroy_pipeline(shader.pipeline, None);
+            });
+
+            resources.buffers.iter().for_each(|(_, buffer)| {
+                self.device.destroy_buffer(buffer.buffer, None);
+            });
+
+            resources.textures.iter().for_each(|(_, texture)| {
+                self.device.destroy_image_view(texture.image_view, None);
+                if let Some(sampler) = texture.sampler {
+                    self.device.destroy_sampler(sampler, None);
+                }
+                if !texture.swapchain_image {
+                    self.device.destroy_image(texture.image, None);
+                }
+            });
+
+            resources.bind_group_layouts.iter().for_each(|(_, layout)| {
+                self.device.destroy_descriptor_set_layout(layout.descriptor_set_layout, None);
+            });
+
+            resources.bind_groups.iter().for_each(|(_, group)| {
+                self.device.destroy_descriptor_pool(group.descriptor_pool, None);
+            });
+
+            resources.semaphores.iter().for_each(|(_, semaphore)| {
+                self.device.destroy_semaphore(*semaphore, None);
+            });
+
+            self.swapchain_info.as_ref().map(|swapchain_info| {
+                swapchain_info.swapchain_loader.destroy_swapchain(swapchain_info.swapchain, None);
+            });
+
+            self.device.destroy_device(None);
         }
     }
 }
