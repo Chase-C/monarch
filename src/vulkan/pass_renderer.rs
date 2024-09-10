@@ -13,7 +13,7 @@ pub(crate) struct VulkanPassRenderer<'a> {
     pub(crate) frame: &'a VulkanFrame<'a>,
 }
 
-impl<'a> MonarchPassRenderer<'a> for VulkanPassRenderer<'a> {
+impl MonarchPassRenderer for VulkanPassRenderer<'_> {
     fn draw(
         &self,
         draw_desc: &DrawDesc,

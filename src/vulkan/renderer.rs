@@ -268,8 +268,8 @@ impl MonarchRenderer for VulkanRenderer {
             })
             .expect(&("Could not find device with id ".to_string() + &device_id.to_string()));
 
-        let mut dispatchers = create_desc.dispatchers.clone();
-        let mut queue_slots = Vec::<(DispatchCapabilities, u32, u32, u32, Priority)>::new();
+        //let mut dispatchers = create_desc.dispatchers.clone();
+        let mut queue_slots = Vec::<(DispatchCapabilities, u32, u32, Vec::<(DispatchCapabilities, Priority, usize)>)>::new();
         let mut queue_families = 0;
 
         unsafe {
@@ -290,56 +290,56 @@ impl MonarchRenderer for VulkanRenderer {
                         if flags.contains(DispatchCapabilities::Graphics) {
                             flags = flags.union(DispatchCapabilities::Present)
                         }
-                        queue_slots.push((flags, index as u32, idx as u32, 0, Priority::Low));
+                        queue_slots.push((flags, index as u32, idx as u32, Vec::new()));
                     });
                 });
         }
 
-        // More specific queue slots are sorted earlier in the array to ensure
-        // they are filled before more general ones. Dispatchers are sorted
-        // first by priority, then by capabilities in the opposite order to
-        // queue slots.
+        // More specific queue slots are sorted earlier in the array
+        // to ensure they are filled before more general ones.
         queue_slots.sort();
-        dispatchers.sort();
 
-        println!("Queue slots:");
-        queue_slots.iter().for_each(|(capabilities, family, index, _, _)| {
-            println!("    Capabilities: {:?}, Family: {}, Index: {}", capabilities, family, index);
-        });
+        let dispatchers = dispatcher_list.requested_capabilities()
+            .iter()
+            .enumerate()
+            .map(|(idx, (caps, priority))| { (*caps, *priority, idx) })
+            .collect::<Vec<_>>();
 
-        // Insert each requested dispatcher into the available queue slots.
-        // First try to fill the most specific slots, then move on to more
-        // general ones. If all slots are filled, begin merging requested
-        // dispatchers into the most specific slots they are capable of filling.
-        println!("Frames:");
-        for desc in dispatchers.iter() {
-            println!("    Capabilities: {:?}, Priority: {:?}", desc.capabilities, desc.priority);
-            let mut max_uses = 0;
-            loop {
-                let mut found_slot = false;
-                let mut capable    = false;
-
-                for i in 0..queue_slots.len() {
-                    let slot = &mut queue_slots[i];
-                    if slot.0.contains(desc.capabilities) {
-                        capable = true;
-                        if slot.3 <= max_uses {
-                            slot.3 = max_uses + 1;
-                            slot.4 = Priority::min(slot.4, desc.priority);
-                            found_slot = true;
-                            break;
-                        }
-                    }
+        for dispatcher in dispatchers.iter() {
+            let mut candidate_slot = None;
+            for slot in queue_slots.iter_mut() {
+                if !slot.0.contains(dispatcher.0) {
+                    continue;
                 }
 
-                if found_slot || !capable { break; }
-                max_uses += 1;
+                if candidate_slot.is_none() {
+                    candidate_slot = Some(slot);
+                }
+                else if slot.3.len() < candidate_slot.as_ref().unwrap().3.len() {
+                    candidate_slot = Some(slot);
+                    break;
+                }
+            }
+
+            if let Some(slot) = candidate_slot {
+                slot.3.push(dispatcher.clone());
+                if slot.3.len() > 1 {
+                    return Err("More than one dispatcher requested for a queue slot".into());
+                }
+            }
+            else {
+                return Err("Unable to find suitable queue slot".into());
             }
         }
 
+        println!("Queue slots:");
+        queue_slots.iter().for_each(|(capabilities, family, index,  _)| {
+            println!("    Capabilities: {:?}, Family: {}, Index: {}", capabilities, family, index);
+        });
+
         println!("Queue slot uses:");
-        queue_slots.iter().for_each(|(capabilities, family, index, uses, priority)| {
-            println!("    Capabilities: {:?}, Family: {}, Index: {}, Uses: {}, Priority: {:?}", capabilities, family, index, uses, priority);
+        queue_slots.iter().for_each(|(capabilities, family, index, dispatchers)| {
+            println!("    Capabilities: {:?}, Family: {}, Index: {}, Dispatchers: {:?}", capabilities, family, index, dispatchers);
         });
 
         // (Queue Family, Vec<Queue Priority>)
@@ -348,18 +348,17 @@ impl MonarchRenderer for VulkanRenderer {
             .collect::<Vec<_>>();
 
         queue_slots.iter()
-            .filter(|slot| { slot.3 > 0 })
+            .filter(|slot| { !slot.3.is_empty() })
             .for_each(|slot| {
                 let priorities = &mut queue_priorities[slot.1 as usize].1;
-                priorities.push(slot.4.value());
+                let priority   = slot.3.iter().map(|dispatcher| dispatcher.1).max().unwrap();
+                priorities.push(priority.value());
             });
 
         println!("Queue priorities:");
         queue_priorities.iter().for_each(|(family, priorities)| {
             println!("    Family: {}, Priorities: {:?}", family, priorities);
         });
-
-        panic!();
 
         let queue_create_infos = queue_priorities.iter()
             .map(|(idx, priorities)| {
@@ -376,24 +375,20 @@ impl MonarchRenderer for VulkanRenderer {
         ];
 
         let features = vk::PhysicalDeviceFeatures::builder()
-            .shader_clip_distance(true)
-            .build();
+            .shader_clip_distance(true);
 
         let mut dynamic_rendering_feature = vk::PhysicalDeviceDynamicRenderingFeatures::builder()
-            .dynamic_rendering(true)
-            .build();
+            .dynamic_rendering(true);
 
         let mut synchronization2_feature = vk::PhysicalDeviceSynchronization2Features::builder()
-            .synchronization2(true)
-            .build();
+            .synchronization2(true);
 
         let device_create_info = vk::DeviceCreateInfo::builder()
             .queue_create_infos(&queue_create_infos)
             .enabled_extension_names(&device_extension_names_raw)
             .enabled_features(&features)
             .push_next(&mut dynamic_rendering_feature)
-            .push_next(&mut synchronization2_feature)
-            .build();
+            .push_next(&mut synchronization2_feature);
 
         let device = unsafe {
             Arc::new(self.instance.create_device(*physical_device, &device_create_info, None)?)
@@ -414,16 +409,9 @@ impl MonarchRenderer for VulkanRenderer {
             allocation_sizes: Default::default(),
         });
 
-        let mut family_queues = (0..queue_families).map(|_| 0).collect::<Vec<_>>();
-        queue_slots.iter()
-            .filter(|slot| { slot.3 > 0 })
-            .for_each(|slot| {
-                let priorities = &mut queue_priorities[slot.1 as usize].1;
-                priorities.push(slot.4.value());
-            });
-
-        let dispatchers = queue_slots.iter()
-            .filter(|slot| { slot.3 > 0 })
+        let mut family_queues       = (0..queue_families).map(|_| 0).collect::<Vec<_>>();
+        let mut indexed_dispatchers = queue_slots.iter()
+            .filter(|slot| { !slot.3.is_empty() })
             .map(|slot| {
                 let queue_idx = family_queues[slot.1 as usize];
                 let queue     = unsafe { device.get_device_queue(slot.1 as _, queue_idx as _) };
@@ -474,34 +462,45 @@ impl MonarchRenderer for VulkanRenderer {
                     })
                 }).collect::<Result<Vec<_>, Box<dyn Error>>>()?;
 
-                Ok(VulkanDispatcher {
-                    device:       device.clone(),
-                    resources:    resources.clone(),
-                    capabilities: slot.0,
-                    priority:     slot.4,
-                    queue,
-                    family_index: slot.1,
-                    queue_index:  queue_idx,
-                    temp_allocator: TempAllocator {
-                        blocks:      Vec::new(),
-                        unused:      Vec::new(),
-                        block_size:  64 * 1024 * 1024, // 64MB blocks
-                        byte_offset: 0,
-                    },
-                    frames,
-                    frame_index: 0,
-                })
+                Ok((
+                    slot.3[0].2, // Vec should only have one element, take index
+                    VulkanDispatcher {
+                        device:       device.clone(),
+                        resources:    resources.clone(),
+                        capabilities: slot.0,
+                        priority:     slot.3.iter().map(|dispatcher| dispatcher.1).max().unwrap(),
+                        queue,
+                        family_index: slot.1,
+                        queue_index:  queue_idx,
+                        temp_allocator: TempAllocator {
+                            blocks:      Vec::new(),
+                            unused:      Vec::new(),
+                            block_size:  64 * 1024 * 1024, // 64MB blocks
+                            byte_offset: 0,
+                        },
+                        frames,
+                        frame_index: 0,
+                    }),
+                )
             }).collect::<Result<Vec<_>, Box<dyn Error>>>()?;
 
-        Ok(VulkanDevice {
-            device:          device.clone(),
+        indexed_dispatchers.sort_by(|a, b| a.0.cmp(&b.0));
+        let internal_dispatchers = indexed_dispatchers
+            .into_iter()
+            .map(|dispatcher| dispatcher.1)
+            .collect::<Vec<_>>();
+
+        let typed_dispatchers = L::build_output(internal_dispatchers);
+        let resource_manager = VulkanResourceManager {
+            device: device.clone(),
             physical_device: *physical_device,
             memory_properties,
             swapchain_info: None,
             resources,
             allocator,
-            dispatchers,
-        })
+        };
+
+        Ok((resource_manager, typed_dispatchers))
     }
 
     #[allow(refining_impl_trait)]
@@ -509,15 +508,16 @@ impl MonarchRenderer for VulkanRenderer {
         &self,
         create_desc: SwapchainCreateDesc<'a, VulkanResourceManager, VulkanSurface, VulkanSwapchain>
     ) -> Result<VulkanSwapchain, Box<dyn Error>> {
-        let device:  &mut VulkanDevice = create_desc.resource_manager.try_into()?;
-        let surface: &VulkanSurface    = create_desc.surface.try_into()?;
+        let resource_manager = create_desc.resource_manager;
+        let surface          = create_desc.surface;
+
         let old_swapchain: Option<&VulkanSwapchain> = create_desc.old_swapchain
             .map(|swapchain| swapchain.try_into())
             .transpose()?;
 
         let surface_formats = unsafe {
             surface.surface_loader.get_physical_device_surface_formats(
-                device.physical_device,
+                resource_manager.physical_device,
                 surface.surface,
             )?
         };
@@ -526,7 +526,7 @@ impl MonarchRenderer for VulkanRenderer {
             format.format == create_desc.format.into()
         }).expect("Could not find suitable surface format");
 
-        let swapchain_loader = Swapchain::new(&self.instance, &device.device);
+        let swapchain_loader = Swapchain::new(&self.instance, &resource_manager.device);
         let swapchain_builder = vk::SwapchainCreateInfoKHR::builder()
             .surface(surface.surface)
             .min_image_count(create_desc.image_count)
@@ -551,7 +551,7 @@ impl MonarchRenderer for VulkanRenderer {
             swapchain_loader.create_swapchain(&swapchain_create_info, None).unwrap()
         };
 
-        let mut resources = device.resources.write().unwrap();
+        let mut resources = resource_manager.resources.write().unwrap();
         let present_images = unsafe { swapchain_loader.get_swapchain_images(swapchain).unwrap() };
         let swapchain_images: Vec<_> = present_images
             .iter()
@@ -577,7 +577,7 @@ impl MonarchRenderer for VulkanRenderer {
                     .build();
 
                 let image_view = unsafe {
-                    device.device.create_image_view(&create_view_info, None).unwrap()
+                    resource_manager.device.create_image_view(&create_view_info, None).unwrap()
                 };
 
                 let vulkan_texture = VkTexture {
@@ -606,7 +606,7 @@ impl MonarchRenderer for VulkanRenderer {
             swapchain,
         });
 
-        device.swapchain_info = Some(swapchain_info.clone());
+        resource_manager.swapchain_info = Some(swapchain_info.clone());
 
         Ok(VulkanSwapchain {
             image_format:  create_desc.format.into(),

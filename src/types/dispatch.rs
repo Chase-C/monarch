@@ -1,5 +1,3 @@
-use bitflags::bitflags;
-
 use crate::{
     types,
     MonarchDispatcher,
@@ -11,62 +9,40 @@ use crate::{
 #[derive(Debug, Default)] pub struct Transfer;
 #[derive(Debug, Default)] pub struct Present;
 
-bitflags! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct CapabilityFlags: u32 {
-        const Empty     = 0x0;
-        const Graphics  = 0x1;
-        const Compute   = 0x2;
-        const Transfer  = 0x4;
+trait ToCapabilities {
+    fn to_capabilities() -> types::DispatchCapabilities;
+}
+
+impl ToCapabilities for Graphics {
+    fn to_capabilities() -> types::DispatchCapabilities { types::DispatchCapabilities::Graphics }
+}
+
+impl ToCapabilities for Compute {
+    fn to_capabilities() -> types::DispatchCapabilities { types::DispatchCapabilities::Compute }
+}
+
+impl ToCapabilities for Transfer {
+    fn to_capabilities() -> types::DispatchCapabilities { types::DispatchCapabilities::Transfer }
+}
+
+impl ToCapabilities for Present {
+    fn to_capabilities() -> types::DispatchCapabilities { types::DispatchCapabilities::Present }
+}
+
+impl ToCapabilities for () {
+    fn to_capabilities() -> types::DispatchCapabilities { types::DispatchCapabilities::None }
+}
+
+impl<G, C, T, P> ToCapabilities for (G, C, T, P)
+where
+    G: ToCapabilities,
+    C: ToCapabilities,
+    T: ToCapabilities,
+    P: ToCapabilities,
+{
+    fn to_capabilities() -> types::DispatchCapabilities {
+        G::to_capabilities() | C::to_capabilities() | T::to_capabilities() | P::to_capabilities()
     }
-}
-
-trait ToFlags {
-    fn to_flags() -> CapabilityFlags;
-}
-
-impl<T> ToFlags for (Graphics, (), (), T) {
-    fn to_flags() -> CapabilityFlags { CapabilityFlags::Graphics }
-}
-
-impl ToFlags for ((), Compute, (), ()) {
-    fn to_flags() -> CapabilityFlags { CapabilityFlags::Compute }
-}
-
-impl ToFlags for ((), (), Transfer, ()) {
-    fn to_flags() -> CapabilityFlags { CapabilityFlags::Transfer }
-}
-
-impl<T> ToFlags for (Graphics, Compute, (), T) {
-    fn to_flags() -> CapabilityFlags { CapabilityFlags::Graphics | CapabilityFlags::Compute }
-}
-
-impl<T> ToFlags for (Graphics, (), Transfer, T) {
-    fn to_flags() -> CapabilityFlags { CapabilityFlags::Graphics | CapabilityFlags::Transfer }
-}
-
-impl ToFlags for ((), Compute, Transfer, ()) {
-    fn to_flags() -> CapabilityFlags { CapabilityFlags::Compute | CapabilityFlags::Transfer }
-}
-
-impl<T> ToFlags for (Graphics, Compute, Transfer, T) {
-    fn to_flags() -> CapabilityFlags { CapabilityFlags::Graphics | CapabilityFlags::Compute | CapabilityFlags::Transfer }
-}
-
-impl ToFlags for ((), (), (), Present) {
-    fn to_flags() -> CapabilityFlags { CapabilityFlags::Graphics }
-}
-
-impl ToFlags for ((), Compute, (), Present) {
-    fn to_flags() -> CapabilityFlags { CapabilityFlags::Graphics | CapabilityFlags::Compute }
-}
-
-impl ToFlags for ((), (), Transfer, Present) {
-    fn to_flags() -> CapabilityFlags { CapabilityFlags::Graphics | CapabilityFlags::Transfer }
-}
-
-impl ToFlags for ((), Compute, Transfer, Present) {
-    fn to_flags() -> CapabilityFlags { CapabilityFlags::Graphics | CapabilityFlags::Compute | CapabilityFlags::Transfer }
 }
 
 pub trait TypeSelector {
@@ -202,7 +178,7 @@ where
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DispatcherDesc<C>
 where C:         Capabilities,
-      C::Output: ToFlags,
+      C::Output: ToCapabilities,
 {
     pub priority:  types::Priority,
     _capabilities: std::marker::PhantomData<C>,
@@ -210,7 +186,7 @@ where C:         Capabilities,
 
 impl<C> DispatcherDesc<C>
 where C:         Capabilities,
-      C::Output: ToFlags,
+      C::Output: ToCapabilities,
 {
     pub fn new() -> Self {
         Self {
@@ -231,39 +207,55 @@ pub trait DispatcherList {
     type Output<T: MonarchDispatcherInternal>;
 
     fn build_output<T: MonarchDispatcherInternal>(
-        mapper: fn(capabilities: CapabilityFlags) -> T,
+        internal_dispatchers: Vec<T>,
     ) -> Self::Output<T>;
+
+    fn requested_capabilities(
+        &self,
+    ) -> Vec<(types::DispatchCapabilities, types::Priority)>;
 }
 
 impl<C> DispatcherList for DispatcherDesc<C>
 where C:         Capabilities,
-      C::Output: ToFlags,
+      C::Output: ToCapabilities,
 {
     type Output<T: MonarchDispatcherInternal> = (MonarchDispatcher<T, C::Output>,);
 
     fn build_output<T: MonarchDispatcherInternal>(
-        mapper: fn(capabilities: CapabilityFlags) -> T,
+        mut internal_dispatchers: Vec<T>,
     ) -> Self::Output<T> {
-        (MonarchDispatcher {
-            internal:     mapper(CapabilityFlags::from(C::Output::to_flags())),
-            capabilities: std::marker::PhantomData,
-        },)
+        assert_eq!(internal_dispatchers.len(), 1, "Dispatcher list must have 1 element");
+        (
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+        )
+    }
+
+    fn requested_capabilities(
+        &self,
+    ) -> Vec<(types::DispatchCapabilities, types::Priority)> {
+        vec![ (types::DispatchCapabilities::from(C::Output::to_capabilities()), self.priority) ]
     }
 }
 
 impl<C> DispatcherList for (DispatcherDesc<C>,)
 where C: Capabilities,
-      C::Output: ToFlags,
+      C::Output: ToCapabilities,
 {
     type Output<T: MonarchDispatcherInternal> = (MonarchDispatcher<T, C::Output>,);
 
     fn build_output<T: MonarchDispatcherInternal>(
-        mapper: fn(capabilities: CapabilityFlags) -> T,
+        mut internal_dispatchers: Vec<T>,
     ) -> Self::Output<T> {
-        (MonarchDispatcher {
-            internal:     mapper(CapabilityFlags::from(C::Output::to_flags())),
-            capabilities: std::marker::PhantomData,
-        },)
+        assert_eq!(internal_dispatchers.len(), 1, "Dispatcher list must have 1 element");
+        (
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+        )
+    }
+
+    fn requested_capabilities(
+        &self,
+    ) -> Vec<(types::DispatchCapabilities, types::Priority)> {
+        vec![ (types::DispatchCapabilities::from(C::Output::to_capabilities()), self.0.priority) ]
     }
 }
 
@@ -271,8 +263,8 @@ impl<C1, C2> DispatcherList for (
     DispatcherDesc<C1>,
     DispatcherDesc<C2>,
 ) where
-    C1: Capabilities, C1::Output: ToFlags,
-    C2: Capabilities, C2::Output: ToFlags,
+    C1: Capabilities, C1::Output: ToCapabilities,
+    C2: Capabilities, C2::Output: ToCapabilities,
 {
     type Output<T: MonarchDispatcherInternal> = (
         MonarchDispatcher<T, C1::Output>,
@@ -280,18 +272,22 @@ impl<C1, C2> DispatcherList for (
     );
 
     fn build_output<T: MonarchDispatcherInternal>(
-        mapper: fn(capabilities: CapabilityFlags) -> T,
+        mut internal_dispatchers: Vec<T>,
     ) -> Self::Output<T> {
+        assert_eq!(internal_dispatchers.len(), 2, "Dispatcher list must have 2 elements");
         (
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C1::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C2::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
         )
+    }
+
+    fn requested_capabilities(
+        &self,
+    ) -> Vec<(types::DispatchCapabilities, types::Priority)> {
+        vec![
+            (types::DispatchCapabilities::from(C1::Output::to_capabilities()), self.0.priority),
+            (types::DispatchCapabilities::from(C2::Output::to_capabilities()), self.1.priority),
+        ]
     }
 }
 
@@ -300,9 +296,9 @@ impl<C1, C2, C3> DispatcherList for (
     DispatcherDesc<C2>,
     DispatcherDesc<C3>,
 ) where
-    C1: Capabilities, C1::Output: ToFlags,
-    C2: Capabilities, C2::Output: ToFlags,
-    C3: Capabilities, C3::Output: ToFlags,
+    C1: Capabilities, C1::Output: ToCapabilities,
+    C2: Capabilities, C2::Output: ToCapabilities,
+    C3: Capabilities, C3::Output: ToCapabilities,
 {
     type Output<T: MonarchDispatcherInternal> = (
         MonarchDispatcher<T, C1::Output>,
@@ -311,22 +307,24 @@ impl<C1, C2, C3> DispatcherList for (
     );
 
     fn build_output<T: MonarchDispatcherInternal>(
-        mapper: fn(capabilities: CapabilityFlags) -> T,
+        mut internal_dispatchers: Vec<T>,
     ) -> Self::Output<T> {
+        assert_eq!(internal_dispatchers.len(), 3, "Dispatcher list must have 3 elements");
         (
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C1::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C2::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C3::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
         )
+    }
+
+    fn requested_capabilities(
+        &self,
+    ) -> Vec<(types::DispatchCapabilities, types::Priority)> {
+        vec![
+            (types::DispatchCapabilities::from(C1::Output::to_capabilities()), self.0.priority),
+            (types::DispatchCapabilities::from(C2::Output::to_capabilities()), self.1.priority),
+            (types::DispatchCapabilities::from(C3::Output::to_capabilities()), self.2.priority),
+        ]
     }
 }
 
@@ -336,10 +334,10 @@ impl<C1, C2, C3, C4> DispatcherList for (
     DispatcherDesc<C3>,
     DispatcherDesc<C4>,
 ) where
-    C1: Capabilities, C1::Output: ToFlags,
-    C2: Capabilities, C2::Output: ToFlags,
-    C3: Capabilities, C3::Output: ToFlags,
-    C4: Capabilities, C4::Output: ToFlags,
+    C1: Capabilities, C1::Output: ToCapabilities,
+    C2: Capabilities, C2::Output: ToCapabilities,
+    C3: Capabilities, C3::Output: ToCapabilities,
+    C4: Capabilities, C4::Output: ToCapabilities,
 {
     type Output<T: MonarchDispatcherInternal> = (
         MonarchDispatcher<T, C1::Output>,
@@ -349,26 +347,26 @@ impl<C1, C2, C3, C4> DispatcherList for (
     );
 
     fn build_output<T: MonarchDispatcherInternal>(
-        mapper: fn(capabilities: CapabilityFlags) -> T,
+        mut internal_dispatchers: Vec<T>,
     ) -> Self::Output<T> {
+        assert_eq!(internal_dispatchers.len(), 4, "Dispatcher list must have 4 elements");
         (
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C1::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C2::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C3::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C4::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
         )
+    }
+
+    fn requested_capabilities(
+        &self,
+    ) -> Vec<(types::DispatchCapabilities, types::Priority)> {
+        vec![
+            (types::DispatchCapabilities::from(C1::Output::to_capabilities()), self.0.priority),
+            (types::DispatchCapabilities::from(C2::Output::to_capabilities()), self.1.priority),
+            (types::DispatchCapabilities::from(C3::Output::to_capabilities()), self.2.priority),
+            (types::DispatchCapabilities::from(C4::Output::to_capabilities()), self.3.priority),
+        ]
     }
 }
 
@@ -379,11 +377,11 @@ impl<C1, C2, C3, C4, C5> DispatcherList for (
     DispatcherDesc<C4>,
     DispatcherDesc<C5>,
 ) where
-    C1: Capabilities, C1::Output: ToFlags,
-    C2: Capabilities, C2::Output: ToFlags,
-    C3: Capabilities, C3::Output: ToFlags,
-    C4: Capabilities, C4::Output: ToFlags,
-    C5: Capabilities, C5::Output: ToFlags,
+    C1: Capabilities, C1::Output: ToCapabilities,
+    C2: Capabilities, C2::Output: ToCapabilities,
+    C3: Capabilities, C3::Output: ToCapabilities,
+    C4: Capabilities, C4::Output: ToCapabilities,
+    C5: Capabilities, C5::Output: ToCapabilities,
 {
     type Output<T: MonarchDispatcherInternal> = (
         MonarchDispatcher<T, C1::Output>,
@@ -394,30 +392,28 @@ impl<C1, C2, C3, C4, C5> DispatcherList for (
     );
 
     fn build_output<T: MonarchDispatcherInternal>(
-        mapper: fn(capabilities: CapabilityFlags) -> T,
+        mut internal_dispatchers: Vec<T>,
     ) -> Self::Output<T> {
+        assert_eq!(internal_dispatchers.len(), 5, "Dispatcher list must have 5 elements");
         (
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C1::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C2::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C3::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C4::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C5::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
         )
+    }
+
+    fn requested_capabilities(
+        &self,
+    ) -> Vec<(types::DispatchCapabilities, types::Priority)> {
+        vec![
+            (types::DispatchCapabilities::from(C1::Output::to_capabilities()), self.0.priority),
+            (types::DispatchCapabilities::from(C2::Output::to_capabilities()), self.1.priority),
+            (types::DispatchCapabilities::from(C3::Output::to_capabilities()), self.2.priority),
+            (types::DispatchCapabilities::from(C4::Output::to_capabilities()), self.3.priority),
+            (types::DispatchCapabilities::from(C5::Output::to_capabilities()), self.4.priority),
+        ]
     }
 }
 
@@ -429,12 +425,12 @@ impl<C1, C2, C3, C4, C5, C6> DispatcherList for (
     DispatcherDesc<C5>,
     DispatcherDesc<C6>,
 ) where
-    C1: Capabilities, C1::Output: ToFlags,
-    C2: Capabilities, C2::Output: ToFlags,
-    C3: Capabilities, C3::Output: ToFlags,
-    C4: Capabilities, C4::Output: ToFlags,
-    C5: Capabilities, C5::Output: ToFlags,
-    C6: Capabilities, C6::Output: ToFlags,
+    C1: Capabilities, C1::Output: ToCapabilities,
+    C2: Capabilities, C2::Output: ToCapabilities,
+    C3: Capabilities, C3::Output: ToCapabilities,
+    C4: Capabilities, C4::Output: ToCapabilities,
+    C5: Capabilities, C5::Output: ToCapabilities,
+    C6: Capabilities, C6::Output: ToCapabilities,
 {
     type Output<T: MonarchDispatcherInternal> = (
         MonarchDispatcher<T, C1::Output>,
@@ -446,33 +442,29 @@ impl<C1, C2, C3, C4, C5, C6> DispatcherList for (
     );
 
     fn build_output<T: MonarchDispatcherInternal>(
-        mapper: fn(capabilities: CapabilityFlags) -> T,
+        mut internal_dispatchers: Vec<T>,
     ) -> Self::Output<T> {
+        assert_eq!(internal_dispatchers.len(), 6, "Dispatcher list must have 6 elements");
         (
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C1::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C2::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C3::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C4::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C5::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
-            MonarchDispatcher {
-                internal:     mapper(CapabilityFlags::from(C6::Output::to_flags())),
-                capabilities: std::marker::PhantomData,
-            },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
+            MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
         )
+    }
+
+    fn requested_capabilities(
+        &self,
+    ) -> Vec<(types::DispatchCapabilities, types::Priority)> {
+        vec![
+            (types::DispatchCapabilities::from(C1::Output::to_capabilities()), self.0.priority),
+            (types::DispatchCapabilities::from(C2::Output::to_capabilities()), self.1.priority),
+            (types::DispatchCapabilities::from(C3::Output::to_capabilities()), self.2.priority),
+            (types::DispatchCapabilities::from(C4::Output::to_capabilities()), self.3.priority),
+            (types::DispatchCapabilities::from(C5::Output::to_capabilities()), self.4.priority),
+            (types::DispatchCapabilities::from(C6::Output::to_capabilities()), self.5.priority),
+        ]
     }
 }

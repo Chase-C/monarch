@@ -11,7 +11,7 @@ use crate::{
 };
 
 use super::{
-    device::DeviceResources,
+    resource_manager::VulkanResources,
     dispatcher::VulkanDispatchFrame,
     pass_renderer::VulkanPassRenderer,
     swapchain::SwapchainImage,
@@ -19,7 +19,7 @@ use super::{
 
 pub(crate) struct VulkanFrame<'a> {
     pub(crate) device:         &'a ash::Device,
-    pub(crate) resources:      &'a Arc<RwLock<DeviceResources>>,
+    pub(crate) resources:      &'a Arc<RwLock<VulkanResources>>,
     pub(crate) dispatch_frame: &'a mut VulkanDispatchFrame,
     pub(crate) queue:          vk::Queue,
     pub(crate) command_buffer: vk::CommandBuffer,
@@ -32,11 +32,11 @@ pub(crate) struct SwapchainFrame<'a> {
     pub(crate) swapchain_image:  &'a SwapchainImage,
 }
 
-impl<'a> MonarchFrameInternal<'a> for VulkanFrame<'a> {
+impl MonarchFrameInternal for VulkanFrame<'_> {
     fn begin_rendering(
         &self,
         desc: PassRendererDesc,
-    ) -> Result<VulkanPassRenderer, Box<dyn Error>> {
+    ) -> Result<impl MonarchPassRenderer, Box<dyn Error>> {
         let bounds = desc.draw_area.bounds
             .map(|bounds| bounds.into())
             .or(self.swapchain.as_ref().map(|frame| vk::Rect2D {
@@ -124,9 +124,9 @@ impl<'a> MonarchFrameInternal<'a> for VulkanFrame<'a> {
         })
     }
 
-    fn end_rendering<'b>(
+    fn end_rendering(
         &self,
-        renderer: impl MonarchPassRenderer<'b>,
+        renderer: impl MonarchPassRenderer,
     ) -> Result<(), Box<dyn Error>> {
         unsafe {
             self.device.cmd_end_rendering(self.command_buffer);

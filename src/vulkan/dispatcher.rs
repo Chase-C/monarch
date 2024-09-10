@@ -5,19 +5,21 @@ use std::{
 };
 
 use crate::{
+    MonarchDispatcherInternal,
+    MonarchFrameInternal,
     temp_allocator,
-    types, MonarchDispatcherInternal,
+    types,
 };
 
 use super::{
-    device::DeviceResources,
     frame::{ VulkanFrame, SwapchainFrame },
+    resource_manager::VulkanResources,
     swapchain::VulkanSwapchain,
 };
 
 pub struct VulkanDispatcher {
     pub(crate) device:         Arc<ash::Device>,
-    pub(crate) resources:      Arc<RwLock<DeviceResources>>,
+    pub(crate) resources:      Arc<RwLock<VulkanResources>>,
     pub(crate) capabilities:   types::DispatchCapabilities,
     pub(crate) priority:       types::Priority,
     pub(crate) queue:          vk::Queue,
@@ -43,12 +45,13 @@ pub(crate) struct SyncObjects {
 }
 
 impl MonarchDispatcherInternal for VulkanDispatcher {
+    //type Frame     = VulkanFrame<'a>;
     type Swapchain = VulkanSwapchain;
 
     fn begin_frame<'a>(
         &'a mut self,
         desc: types::BeginFrameDesc<'a, VulkanSwapchain>,
-    ) -> Result<VulkanFrame<'a>, Box<dyn Error>> {
+    ) -> Result<impl MonarchFrameInternal + 'a, Box<dyn Error>> {
         let device    = &self.device;
         let resources = &self.resources;
         let queue     = self.queue;

@@ -1,5 +1,16 @@
 use log::LevelFilter;
-use monarch::{ types::{self, DeviceInitialization}, vulkan::renderer::VulkanRenderer, MonarchDevice, MonarchRenderer, MonarchSwapchain };
+
+use monarch::{
+    types,
+    vulkan::renderer::VulkanRenderer,
+    MonarchDispatcher,
+    MonarchDispatcherInternal,
+    MonarchPassRenderer,
+    MonarchRenderer,
+    MonarchResourceManager,
+    MonarchSwapchain,
+};
+
 use raw_window_handle::HasRawDisplayHandle;
 use winit::{
     event::{ Event, WindowEvent },
@@ -61,84 +72,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
-    //let surface        = renderer.create_surface(&window)?;
-    //let device_details = renderer.enumerate_devices(Some(&surface))?;
-    //let device_id      = device_details.iter().next().map(|details| { details.device_id });
+    let surface        = renderer.create_surface(&window)?;
+    let device_details = renderer.enumerate_devices(Some(&surface))?;
+    let device_id      = device_details.iter().next().map(|details| { details.device_id });
 
-    // let frame_tag = monarch::FrameTag {
-    //     capabilities: monarch::Capabilities::Graphics,
-    //     priority:     monarch::Priority::High,
-    // };
-    //
-    // let frame_usage = monarch::FrameUsage<monarch::frame::Graphics> {
-    //     priority: monarch::Priority::High,
-    // };
+    let (mut resource_manager, mut dispatchers) = renderer.create_device(device_id.unwrap(), (
+        types::DispatcherDesc::<(types::Graphics, types::Present)>::new(),
+        //types::DispatcherDesc::<(types::Graphics, types::Compute, types::Transfer)>::new(),
+        //types::DispatcherDesc::<types::Transfer>::new(),
+    ))?;
 
-    let DeviceInitialization {
-        resource_manager, dispatchers,
-    } = renderer.create_device(
-        0,
-        (
-            types::DispatcherDesc::<(types::Graphics, types::Present)>::new(),
-            types::DispatcherDesc::<(types::Graphics, types::Compute, types::Transfer)>::new(),
-            //types::DispatcherDesc::<types::Transfer>::new(),
-        ),
-    )?;
-
-    dispatchers.
-
-    /*
-    let mut device = renderer.create_device(types::DeviceCreateDesc {
-        device_id: device_id.unwrap(),
-        // async_tranfer: true,
-        dispatchers: [
-            types::DispatcherDesc {
-                capabilities: frame::Capabilities::Graphics,
-                priority:     types::Priority::Low,
-            },
-            types::DispatcherDesc {
-                capabilities: frame::Capabilities::Compute,
-                priority:     types::Priority::Low,
-            },
-            types::DispatcherDesc {
-                capabilities: frame::Capabilities::Graphics | frame::Capabilities::Compute | frame::Capabilities::Present,
-                priority:     types::Priority::High,
-            },
-            types::DispatcherDesc {
-                capabilities: frame::Capabilities::Compute,
-                priority:     types::Priority::Medium,
-            },
-            types::DispatcherDesc {
-                capabilities: frame::Capabilities::Transfer,
-                priority:     types::Priority::High,
-            },
-            types::DispatcherDesc {
-                capabilities: frame::Capabilities::Transfer,
-                priority:     types::Priority::Low,
-            },
-        ],
-    })?;
-     */
-
-    /*
-    let mut swapchain = monarch.create_swapchain(types::SwapchainCreateDesc {
-        device:        &mut device,
-        surface:       &surface,
-        format:        types::ImageFormat::B8G8R8A8SRGB,
-        usage:         types::ImageUsage::Color,
-        present_mode:  types::PresentMode::Fifo,
-        image_count:   4,
-        extent:        types::Extent2D { width: 1920, height: 1080 },
-        old_swapchain: None,
+    let swapchain = renderer.create_swapchain(types::SwapchainCreateDesc {
+        resource_manager: &mut resource_manager,
+        surface:          &surface,
+        format:           types::ImageFormat::B8G8R8A8SRGB,
+        usage:            types::ImageUsage::Color,
+        present_mode:     types::PresentMode::Fifo,
+        image_count:      4,
+        extent:           types::Extent2D { width: 1920, height: 1080 },
+        old_swapchain:    None,
     })?;
 
-    let mut dispatcher = device.get_dispatcher({
-        capabilities: frame::Capabilities::Graphics,
-        swapchain:    Some(&swapchain),
-        priority:     types::Priority::High,
-    })?;
-
-    let shader = device.create_shader(&types::ShaderDesc {
+    let shader = resource_manager.create_shader(&types::ShaderDesc {
         debug_name:      Some("triangle".to_string()),
         vertex_shader:   types::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle_vertices.vert.spv").to_vec(), entry_point: "main".to_string() },
         fragment_shader: types::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle.frag.spv").to_vec(),          entry_point: "main".to_string() },
@@ -159,14 +114,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     })?;
 
-    let vertex_buffer = device.create_buffer(&types::BufferDesc {
+    let vertex_buffer = resource_manager.create_buffer(&types::BufferDesc {
         debug_name: Some("triangle vertex buffer".to_string()),
         size:       3 * std::mem::size_of::<Vertex>(),
         usage:      types::BufferUsage::Vertex,
         location:   types::MemoryLocation::CpuToGpu,
     })?;
 
-    device.copy_slice_to_buffer(vertex_buffer, &VERTICES)?;
+    resource_manager.copy_slice_to_buffer(vertex_buffer, &VERTICES)?;
 
     let mut frame = 0;
     event_loop.run_return(move |event, _, control_flow| {
@@ -182,7 +137,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 frame += 1;
 
                 render(
-                    &mut device,
+                    &mut dispatchers.0,
+                    &swapchain,
                     shader,
                     vertex_buffer,
                 ).unwrap();
@@ -190,14 +146,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => (),
         }
     });
-*/
 
     Ok(())
 }
 
-/*
-fn render(
-    dispatcher:    &mut MonarchDispatcher,
+fn render<T: MonarchDispatcherInternal>(
+    dispatcher:    &mut MonarchDispatcher<T, (types::Graphics, (), (), types::Present)>,
+    swapchain:     &T::Swapchain,
+    //dispatcher:    &mut MonarchGraphicsDispatcher + MonarchPresentDispatcher,
     shader:        types::Handle<types::Shader>,
     vertex_buffer: types::Handle<types::Buffer>,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -210,7 +166,7 @@ fn render(
     // let compute_context = device.create_context<types::ComputeContext>();
     //
 
-    let frame         = dispatcher.begin_frame()?;
+    let frame         = dispatcher.begin_frame(types::BeginFrameDesc { swapchain: Some(swapchain) })?;
     let frame_image   = frame.swapchain_image();
     let pass_renderer = frame.begin_rendering(types::PassRendererDesc {
         color_attachments: vec![ frame_image ],
@@ -229,4 +185,3 @@ fn render(
 
     Ok(())
 }
-*/

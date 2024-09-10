@@ -124,6 +124,7 @@ pub struct BufferDesc {
     pub size:       usize,
     pub usage:      BufferUsage,
     pub location:   MemoryLocation,
+    //pub default_data: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

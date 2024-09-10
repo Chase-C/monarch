@@ -15,7 +15,6 @@ use crate::{
 
 use super::{
     allocate::VulkanAllocator,
-    dispatcher::VulkanDispatcher,
     swapchain::SwapchainInfo,
     types::{ VkBuffer, VkTexture, VkShader, VkBindGroupLayout, VkBindGroup, VkSemaphore },
 };
@@ -27,7 +26,6 @@ pub struct VulkanResourceManager {
     pub(crate) swapchain_info:    Option<Arc<SwapchainInfo>>,
     pub(crate) resources:         Arc<RwLock<VulkanResources>>,
     pub(crate) allocator:         allocate::Allocator<VulkanAllocator>,
-    pub(crate) dispatchers:       Vec<VulkanDispatcher>,
 }
 
 pub(crate) struct TransferOperation {

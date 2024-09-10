@@ -1,16 +1,13 @@
 use raw_window_handle::{ HasRawWindowHandle, HasRawDisplayHandle };
 use std::error::Error;
 
-use crate::{
-    types,
-};
+use crate::types;
 
 pub trait MonarchRenderer {
+    type Dispatcher:      MonarchDispatcherInternal;
     type ResourceManager: MonarchResourceManager;
     type Surface:         MonarchSurface;
     type Swapchain:       MonarchSwapchain;
-
-    type Dispatcher: MonarchDispatcherInternal;
 
     fn create_surface<W: HasRawWindowHandle + HasRawDisplayHandle>(
         &self,
@@ -26,18 +23,20 @@ pub trait MonarchRenderer {
         &self,
         device_id:       types::DeviceId,
         dispatcher_list: L,
-    ) -> Result<types::DeviceInitialization<Self::Device, Self::Dispatcher, L>, Box<dyn Error>>;
+    ) -> Result<(Self::ResourceManager, L::Output<Self::Dispatcher>), Box<dyn Error>>;
 
+    /*
     fn get_surface_capabilities(
         &self,
         surface: &Self::Surface,
         device:  &Self::Device,
     ) -> Result<types::SurfaceDetails, Box<dyn Error>>;
+    */
 
     fn create_swapchain<'a>(
         &self,
-        create_desc: types::SwapchainCreateDesc<'a, Self::Device, Self::Surface, Self::Swapchain>,
-    ) -> Result<Self::Swapchain, Box<dyn Error>>;
+        create_desc: types::SwapchainCreateDesc<'a, Self::ResourceManager, Self::Surface, Self::Swapchain>,
+    ) -> Result<impl MonarchSwapchain, Box<dyn Error>>;
 }
 
 pub trait MonarchSurface { }
@@ -81,23 +80,25 @@ pub trait MonarchResourceManager {
 }
 
 pub trait MonarchDispatcherInternal {
+    //type Frame: MonarchFrameInternal<'a>;
     type Swapchain: MonarchSwapchain;
 
     fn begin_frame<'a>(
         &'a mut self,
         desc: types::BeginFrameDesc<'a, Self::Swapchain>,
-    ) -> Result<impl MonarchFrameInternal<'a>, Box<dyn Error>>;
+    ) -> Result<impl MonarchFrameInternal + 'a, Box<dyn Error>>;
+    //) -> Result<Self::Frame, Box<dyn Error>>;
 }
 
-pub trait MonarchFrameInternal<'a> {
+pub trait MonarchFrameInternal {
     fn begin_rendering(
         &self,
         desc: types::PassRendererDesc,
     ) -> Result<impl MonarchPassRenderer, Box<dyn Error>>;
 
-    fn end_rendering<'b>(
+    fn end_rendering(
         &self,
-        pass_renderer: impl MonarchPassRenderer<'b>,
+        pass_renderer: impl MonarchPassRenderer,
     ) -> Result<(), Box<dyn Error>>;
 
     fn submit(
@@ -109,7 +110,7 @@ pub trait MonarchFrameInternal<'a> {
     ) -> types::Handle<types::Texture>;
 }
 
-pub trait MonarchPassRenderer<'a> {
+pub trait MonarchPassRenderer {
     fn draw(
         &self,
         draw_desc: &types::DrawDesc,
@@ -122,14 +123,27 @@ where T: MonarchDispatcherInternal {
     pub(crate) capabilities: std::marker::PhantomData<C>,
 }
 
+impl<T, C> MonarchDispatcher<T, C>
+//where T: for<'a> MonarchDispatcherInternal<'a> {
+where T: MonarchDispatcherInternal {
+    pub fn begin_frame<'a>(
+        &'a mut self,
+        desc: types::BeginFrameDesc<'a, T::Swapchain>,
+    ) -> Result<MonarchFrame<impl MonarchFrameInternal + 'a, C>, Box<dyn Error>> {
+    //) -> Result<MonarchFrame<T::Frame, C>, Box<dyn Error>> {
+        let internal = self.internal.begin_frame(desc)?;
+        Ok(MonarchFrame { internal, capabilities: std::marker::PhantomData })
+    }
+}
+
 pub struct MonarchFrame<T, C>
-where for<'a> T: MonarchFrameInternal<'a> {
+where T: MonarchFrameInternal {
     pub(crate) internal:     T,
     pub(crate) capabilities: std::marker::PhantomData<C>,
 }
 
 impl<T, C> MonarchFrame<T, C>
-where for<'a> T: MonarchFrameInternal<'a> {
+where T: MonarchFrameInternal {
     pub fn submit(
         self,
     ) -> Result<(), Box<dyn Error>> {
@@ -138,15 +152,15 @@ where for<'a> T: MonarchFrameInternal<'a> {
 }
 
 impl<T, A, B, C> MonarchFrame<T, (types::Graphics, A, B, C)>
-where for<'a> T: MonarchFrameInternal<'a> {
+where T: MonarchFrameInternal {
     pub fn begin_rendering<'a>(
         &'a self,
         desc: types::PassRendererDesc,
-    ) -> Result<impl MonarchPassRenderer<'a>, Box<dyn Error>> {
+    ) -> Result<impl MonarchPassRenderer + 'a, Box<dyn Error>> {
         self.internal.begin_rendering(desc)
     }
 
-    fn end_rendering<'b, P: MonarchPassRenderer<'b>>(
+    pub fn end_rendering<P: MonarchPassRenderer>(
         &self,
         pass_renderer: P,
     ) -> Result<(), Box<dyn Error>> {
@@ -155,15 +169,15 @@ where for<'a> T: MonarchFrameInternal<'a> {
 }
 
 impl<T, A, B, C> MonarchFrame<T, (A, types::Compute, B, C)>
-where for<'a> T: MonarchFrameInternal<'a> {
+where T: MonarchFrameInternal {
 }
 
 impl<T, A, B, C> MonarchFrame<T, (A, B, types::Transfer, C)>
-where for<'a> T: MonarchFrameInternal<'a> {
+where T: MonarchFrameInternal {
 }
 
 impl<T, A, B, C> MonarchFrame<T, (A, B, C, types::Present)>
-where for<'a> T: MonarchFrameInternal<'a> {
+where T: MonarchFrameInternal {
     pub fn swapchain_image(
         &self,
     ) -> types::Handle<types::Texture> {
