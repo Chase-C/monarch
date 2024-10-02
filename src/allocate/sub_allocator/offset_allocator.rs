@@ -1,4 +1,4 @@
-use log::{ debug, warn };
+use log::debug;
 //use test_log::test;
 //use env_logger;
 
@@ -199,11 +199,6 @@ impl OffsetAllocator {
             node.data_size = size;
             node.used      = true;
 
-            {
-                let test_node = &self.nodes[node_index as usize];
-                warn!("1: Allocated node {}: {:?}", node_index, test_node);
-            }
-
             self.bin_indices[bin_index as usize] = node.bin_list_next;
             if node.bin_list_next != Node::UNUSED {
                 self.nodes[node.bin_list_next as usize].bin_list_prev = Node::UNUSED;
@@ -231,13 +226,6 @@ impl OffsetAllocator {
                 node.neighbor_next = new_node_index;
             }
 
-            warn!("Allocating node {} (offset: {}, size: {})", node_index, node.data_offset, node.data_size);
-
-            {
-                let test_node = &self.nodes[node_index as usize];
-                warn!("2: Allocated node {}: {:?}", node_index, test_node);
-            }
-
             Some(OffsetAllocation {
                 offset:   node.data_offset,
                 metadata: node_index,
@@ -256,7 +244,6 @@ impl OffsetAllocator {
             let nodes_ptr  = self.nodes.as_mut_ptr();
             let node            = nodes_ptr.add(node_index as usize).as_mut().unwrap();
 
-            warn!("Freeing node {} (offset: {}, size: {})", node_index, node.data_offset, node.data_size);
             assert!(node.used);
 
             let mut offset = node.data_offset;

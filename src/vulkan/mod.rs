@@ -1,6 +1,7 @@
 pub mod allocate;
 pub mod backend;
 pub mod conversion;
+pub mod device;
 pub mod dispatcher;
 pub mod frame;
 pub mod pass_renderer;

@@ -1,9 +1,13 @@
-use std::sync::Arc;
-
 use ash::vk;
 
 use crate::allocate::{
-    AllocationScheme, AllocationError, DeviceAllocator, DeviceMemory, SendSyncPtr, DeviceMemoryRequirements, MemoryLocation,
+    AllocationScheme,
+    AllocationError,
+    DeviceAllocator,
+    DeviceMemory,
+    DeviceMemoryRequirements,
+    MemoryLocation,
+    SendSyncPtr,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -26,19 +30,19 @@ impl DeviceMemoryRequirements for VulkanMemoryRequirements {
     fn alignment(&self) -> u32 { self.0.alignment as _ }
 }
 
-pub(crate) struct VulkanAllocator {
-    device:       Arc<ash::Device>,
+pub(crate) struct VulkanAllocator<'a> {
+    device:       &'a ash::Device,
     memory_types: Vec<vk::MemoryType>,
 }
 
-impl VulkanAllocator {
+impl<'a> VulkanAllocator<'a> {
     pub(crate) fn new(
         instance:        ash::Instance,
-        device:          Arc<ash::Device>,
-        physical_device: &vk::PhysicalDevice,
+        device:          &'a ash::Device,
+        physical_device: vk::PhysicalDevice,
     ) -> Self {
         let mem_props = unsafe {
-            instance.get_physical_device_memory_properties(*physical_device)
+            instance.get_physical_device_memory_properties(physical_device)
         };
 
         let memory_types = mem_props.memory_types[..mem_props.memory_type_count as _].into();
@@ -61,7 +65,7 @@ impl VulkanAllocator {
     }
 }
 
-impl DeviceAllocator for VulkanAllocator {
+impl<'a> DeviceAllocator for VulkanAllocator<'a> {
     type Memory             = VulkanMemory;
     type MemoryRequirements = VulkanMemoryRequirements;
     type MemoryType         = u32;
@@ -127,14 +131,14 @@ impl DeviceAllocator for VulkanAllocator {
     ) -> Result<Self::Memory, AllocationError> {
         let (_dedicated_allocation, device_memory) = {
             let allocation_flags = vk::MemoryAllocateFlags::DEVICE_ADDRESS;
-            let mut flags_info   = vk::MemoryAllocateFlagsInfo::builder().flags(allocation_flags);
-            let alloc_info       = vk::MemoryAllocateInfo::builder()
+            let mut flags_info   = vk::MemoryAllocateFlagsInfo::default().flags(allocation_flags);
+            let alloc_info       = vk::MemoryAllocateInfo::default()
                 .allocation_size(size.into())
                 .memory_type_index(memory_type)
                 .push_next(&mut flags_info);
 
             // Flag the memory as dedicated if required.
-            let mut dedicated_memory_info = vk::MemoryDedicatedAllocateInfo::builder();
+            let mut dedicated_memory_info = vk::MemoryDedicatedAllocateInfo::default();
             let (dedicated_allocation, alloc_info) = match scheme {
                 AllocationScheme::DedicatedBuffer(buffer) => {
                     dedicated_memory_info = dedicated_memory_info.buffer(*buffer);

@@ -1,15 +1,23 @@
-use std::{
-    error::Error,
-    sync::Arc,
-};
-
 use ash::vk;
-use ash::extensions::khr;
+use ash::khr::swapchain;
+
+use std::error::Error;
 
 use crate::{
     monarch::MonarchSwapchain,
     types,
 };
+
+pub struct VulkanSwapchain<'a> {
+    pub(crate) device:           &'a ash::Device,
+    pub(crate) swapchain_loader: swapchain::Device,
+    pub(crate) swapchain:        vk::SwapchainKHR,
+    pub(crate) image_format:     vk::Format,
+    pub(crate) image_usage:      vk::ImageUsageFlags,
+    pub(crate) image_extent:     vk::Extent2D,
+    pub(crate) images:           Vec<SwapchainImage>,
+    pub(crate) recreated:        bool,
+}
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SwapchainImage {
@@ -21,26 +29,16 @@ pub(crate) struct SwapchainImage {
 }
 
 pub(crate) struct SwapchainInfo {
-    pub(crate) swapchain_loader: khr::Swapchain,
-    pub(crate) swapchain:        vk::SwapchainKHR,
 }
 
-pub struct VulkanSwapchain {
-    pub(crate) swapchain_info: Arc<SwapchainInfo>,
-    pub(crate) image_format:   vk::Format,
-    pub(crate) image_usage:    vk::ImageUsageFlags,
-    pub(crate) image_extent:   vk::Extent2D,
-    pub(crate) images:         Vec<SwapchainImage>,
-}
-
-impl VulkanSwapchain {
-    pub(crate) fn next_image<'a>(
+impl<'a> VulkanSwapchain<'a> {
+    pub(crate) fn next_image(
         &'a self,
         acquire_semaphore: &vk::Semaphore,
     ) -> Result<&'a SwapchainImage, Box<dyn Error>> {
         let (image_index, _) = unsafe {
-            self.swapchain_info.swapchain_loader.acquire_next_image(
-                self.swapchain_info.swapchain,
+            self.swapchain_loader.acquire_next_image(
+                self.swapchain,
                 std::u64::MAX,
                 *acquire_semaphore,
                 vk::Fence::null(),
@@ -51,12 +49,28 @@ impl VulkanSwapchain {
     }
 }
 
-impl MonarchSwapchain for VulkanSwapchain {
+impl<'a> MonarchSwapchain for VulkanSwapchain<'a> {
     fn image_format(&self) -> types::ImageFormat {
         self.image_format.into()
     }
 
     fn image_usage(&self)  -> types::ImageUsage {
         self.image_usage.into()
+    }
+}
+
+impl<'a> Drop for VulkanSwapchain<'a> {
+    fn drop(&mut self) {
+        if self.recreated {
+            return;
+        }
+
+        unsafe {
+            for image in self.images.iter() {
+                self.device.destroy_image_view(image.image_view, None);
+            }
+
+            self.swapchain_loader.destroy_swapchain(self.swapchain, None);
+        }
     }
 }

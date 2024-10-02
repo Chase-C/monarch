@@ -23,9 +23,10 @@ pub(crate) struct VkFramebuffer {
     pub(crate) framebuffer: vk::Framebuffer,
 }
 
+//pub(crate) struct VkBindGroupLayout<'a> {
 pub(crate) struct VkBindGroupLayout {
     pub(crate) descriptor_set_layout: vk::DescriptorSetLayout,
-    pub(crate) layout_bindings:       Vec<vk::DescriptorSetLayoutBinding>,
+    //pub(crate) layout_bindings:       Vec<vk::DescriptorSetLayoutBinding<'a>>,
     pub(crate) update_after_bind:     bool,
 }
 

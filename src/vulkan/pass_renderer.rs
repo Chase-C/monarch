@@ -9,11 +9,11 @@ use crate::{
 
 use super::frame::VulkanFrame;
 
-pub(crate) struct VulkanPassRenderer<'a> {
+pub struct VulkanPassRenderer<'a> {
     pub(crate) frame: &'a VulkanFrame<'a>,
 }
 
-impl MonarchPassRenderer for VulkanPassRenderer<'_> {
+impl<'a> MonarchPassRenderer for VulkanPassRenderer<'a> {
     fn draw(
         &self,
         draw_desc: &DrawDesc,

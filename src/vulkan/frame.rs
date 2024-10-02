@@ -1,13 +1,13 @@
-use ash::{ vk, extensions::khr };
+use ash::{ vk, khr::swapchain };
 
 use std::{
     error::Error,
-    sync::{ RwLock, Arc },
+    sync::RwLock,
 };
 
 use crate::{
     monarch::MonarchFrameInternal,
-    types::PassRendererDesc, MonarchPassRenderer,
+    types::PassRendererDesc,
 };
 
 use super::{
@@ -17,9 +17,10 @@ use super::{
     swapchain::SwapchainImage,
 };
 
-pub(crate) struct VulkanFrame<'a> {
+pub struct VulkanFrame<'a> {
     pub(crate) device:         &'a ash::Device,
-    pub(crate) resources:      &'a Arc<RwLock<VulkanResources>>,
+    //pub(crate) resources:      &'a RwLock<VulkanResources<'a>>,
+    pub(crate) resources:      &'a RwLock<VulkanResources>,
     pub(crate) dispatch_frame: &'a mut VulkanDispatchFrame,
     pub(crate) queue:          vk::Queue,
     pub(crate) command_buffer: vk::CommandBuffer,
@@ -28,15 +29,17 @@ pub(crate) struct VulkanFrame<'a> {
 
 pub(crate) struct SwapchainFrame<'a> {
     pub(crate) swapchain:        &'a vk::SwapchainKHR,
-    pub(crate) swapchain_loader: &'a khr::Swapchain,
+    pub(crate) swapchain_loader: &'a swapchain::Device,
     pub(crate) swapchain_image:  &'a SwapchainImage,
 }
 
-impl MonarchFrameInternal for VulkanFrame<'_> {
-    fn begin_rendering(
-        &self,
+impl<'a> MonarchFrameInternal for VulkanFrame<'a> {
+    type PassRenderer<'b> = VulkanPassRenderer<'b> where Self: 'b;
+
+    fn begin_rendering<'b>(
+        &'b self,
         desc: PassRendererDesc,
-    ) -> Result<impl MonarchPassRenderer, Box<dyn Error>> {
+    ) -> Result<Self::PassRenderer<'b>, Box<dyn Error>> {
         let bounds = desc.draw_area.bounds
             .map(|bounds| bounds.into())
             .or(self.swapchain.as_ref().map(|frame| vk::Rect2D {
@@ -84,7 +87,7 @@ impl MonarchFrameInternal for VulkanFrame<'_> {
             })
             .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
 
-        let mut rendering_info = vk::RenderingInfo::builder()
+        let mut rendering_info = vk::RenderingInfo::default()
             .color_attachments(&color_attachments)
             .layer_count(1)
             .render_area(bounds);
@@ -120,13 +123,13 @@ impl MonarchFrameInternal for VulkanFrame<'_> {
         }
 
         Ok(VulkanPassRenderer {
-            frame: &self,
+            frame: self,
         })
     }
 
-    fn end_rendering(
-        &self,
-        renderer: impl MonarchPassRenderer,
+    fn end_rendering<'b>(
+        &'b self,
+        _renderer: Self::PassRenderer<'b>,
     ) -> Result<(), Box<dyn Error>> {
         unsafe {
             self.device.cmd_end_rendering(self.command_buffer);
@@ -139,7 +142,7 @@ impl MonarchFrameInternal for VulkanFrame<'_> {
         self,
     ) -> Result<(), Box<dyn Error>> {
         self.swapchain.as_ref().map(|frame| {
-            let image_memory_barrier = vk::ImageMemoryBarrier2::builder()
+            let image_memory_barrier = vk::ImageMemoryBarrier2::default()
                 .old_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
                 .new_layout(vk::ImageLayout::PRESENT_SRC_KHR)
                 .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
@@ -152,11 +155,10 @@ impl MonarchFrameInternal for VulkanFrame<'_> {
                     level_count: 1,
                     layer_count: 1,
                     ..Default::default()
-                })
-                .build();
+                });
 
             let barriers = [ image_memory_barrier ];
-            let dependency_info = vk::DependencyInfo::builder()
+            let dependency_info = vk::DependencyInfo::default()
                 .image_memory_barriers(&barriers);
 
             unsafe {
@@ -180,12 +182,11 @@ impl MonarchFrameInternal for VulkanFrame<'_> {
             self.dispatch_frame.primary_buffers.push(self.command_buffer);
 
             let command_buffers = [ self.command_buffer ];
-            let submit_info = vk::SubmitInfo::builder()
+            let submit_info = vk::SubmitInfo::default()
                 .wait_semaphores(&wait_semaphores)
                 .wait_dst_stage_mask(&wait_mask)
                 .command_buffers(&command_buffers)
-                .signal_semaphores(&signal_semaphores)
-                .build();
+                .signal_semaphores(&signal_semaphores);
 
             self.device.queue_submit(
                 self.queue,
@@ -198,7 +199,7 @@ impl MonarchFrameInternal for VulkanFrame<'_> {
             let wait_semaphors = [ *render_finished ];
             let swapchains     = [ *frame.swapchain ];
             let image_indices  = [ frame.swapchain_image.image_index ];
-            let present_info   = vk::PresentInfoKHR::builder()
+            let present_info   = vk::PresentInfoKHR::default()
                 .wait_semaphores(&wait_semaphors) // &base.rendering_complete_semaphore)
                 .swapchains(&swapchains)
                 .image_indices(&image_indices);
@@ -216,6 +217,9 @@ impl MonarchFrameInternal for VulkanFrame<'_> {
     fn swapchain_image(
         &self,
     ) -> crate::types::Handle<crate::types::Texture> {
-        todo!()
+        self.swapchain
+            .as_ref()
+            .map(|swapchain| swapchain.swapchain_image.image_handle)
+            .unwrap()
     }
 }

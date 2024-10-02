@@ -3,20 +3,11 @@ use raw_window_handle::RawDisplayHandle;
 use crate::{
     allocate::types::MemoryLocation,
     monarch::{ MonarchResourceManager, MonarchSurface, MonarchSwapchain },
-    types::{ dispatch::*, primitives::*, resources::* }, MonarchDispatcherInternal,
+    types::{ primitives::*, resources::* },
 };
 
 pub struct BeginFrameDesc<'a, T: MonarchSwapchain> {
     pub swapchain: Option<&'a T>,
-}
-
-pub struct DeviceInitialization<R, D, L>
-where R: MonarchResourceManager,
-      D: MonarchDispatcherInternal,
-      L: DispatcherList,
-{
-    pub resource_manager: R,
-    pub dispatchers:      L::Output<D>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,14 +50,14 @@ where R:  MonarchResourceManager,
       S:  MonarchSurface,
       SW: MonarchSwapchain,
 {
-    pub resource_manager: &'a mut R,
+    pub resource_manager: &'a R,
     pub surface:          &'a S,
     pub format:           ImageFormat,
     pub usage:            ImageUsage,
     pub present_mode:     PresentMode,
     pub image_count:      u32,
     pub extent:           Extent2D<u32>,
-    pub old_swapchain:    Option<&'a SW>,
+    pub old_swapchain:    Option<SW>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

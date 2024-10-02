@@ -1,3 +1,4 @@
+/*
 use log::LevelFilter;
 use monarch::{ Monarch, MonarchBackend, MonarchDevice, MonarchSwapchain, types };
 use raw_window_handle::HasRawDisplayHandle;
@@ -111,3 +112,4 @@ fn render(
 
     Ok(())
 }
+*/

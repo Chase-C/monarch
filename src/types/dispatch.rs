@@ -9,7 +9,7 @@ use crate::{
 #[derive(Debug, Default)] pub struct Transfer;
 #[derive(Debug, Default)] pub struct Present;
 
-trait ToCapabilities {
+pub trait ToCapabilities {
     fn to_capabilities() -> types::DispatchCapabilities;
 }
 
@@ -204,11 +204,11 @@ where C:         Capabilities,
 }
 
 pub trait DispatcherList {
-    type Output<T: MonarchDispatcherInternal>;
+    type Output<'a, T: 'a + MonarchDispatcherInternal>;
 
-    fn build_output<T: MonarchDispatcherInternal>(
+    fn build_output<'a, T: MonarchDispatcherInternal>(
         internal_dispatchers: Vec<T>,
-    ) -> Self::Output<T>;
+    ) -> Self::Output<'a, T>;
 
     fn requested_capabilities(
         &self,
@@ -217,13 +217,13 @@ pub trait DispatcherList {
 
 impl<C> DispatcherList for DispatcherDesc<C>
 where C:         Capabilities,
-      C::Output: ToCapabilities,
+      C::Output: 'static + ToCapabilities,
 {
-    type Output<T: MonarchDispatcherInternal> = (MonarchDispatcher<T, C::Output>,);
+    type Output<'a, T: 'a + MonarchDispatcherInternal> = (MonarchDispatcher<'a, T, C::Output>,);
 
-    fn build_output<T: MonarchDispatcherInternal>(
+    fn build_output<'a, T: MonarchDispatcherInternal>(
         mut internal_dispatchers: Vec<T>,
-    ) -> Self::Output<T> {
+    ) -> Self::Output<'a, T> {
         assert_eq!(internal_dispatchers.len(), 1, "Dispatcher list must have 1 element");
         (
             MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
@@ -239,13 +239,13 @@ where C:         Capabilities,
 
 impl<C> DispatcherList for (DispatcherDesc<C>,)
 where C: Capabilities,
-      C::Output: ToCapabilities,
+      C::Output: 'static + ToCapabilities,
 {
-    type Output<T: MonarchDispatcherInternal> = (MonarchDispatcher<T, C::Output>,);
+    type Output<'a, T: 'a + MonarchDispatcherInternal> = (MonarchDispatcher<'a, T, C::Output>,);
 
-    fn build_output<T: MonarchDispatcherInternal>(
+    fn build_output<'a, T: MonarchDispatcherInternal>(
         mut internal_dispatchers: Vec<T>,
-    ) -> Self::Output<T> {
+    ) -> Self::Output<'a, T> {
         assert_eq!(internal_dispatchers.len(), 1, "Dispatcher list must have 1 element");
         (
             MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
@@ -263,17 +263,17 @@ impl<C1, C2> DispatcherList for (
     DispatcherDesc<C1>,
     DispatcherDesc<C2>,
 ) where
-    C1: Capabilities, C1::Output: ToCapabilities,
-    C2: Capabilities, C2::Output: ToCapabilities,
+    C1: Capabilities, C1::Output: 'static + ToCapabilities,
+    C2: Capabilities, C2::Output: 'static + ToCapabilities,
 {
-    type Output<T: MonarchDispatcherInternal> = (
-        MonarchDispatcher<T, C1::Output>,
-        MonarchDispatcher<T, C2::Output>,
+    type Output<'a, T: 'a + MonarchDispatcherInternal> = (
+        MonarchDispatcher<'a, T, C1::Output>,
+        MonarchDispatcher<'a, T, C2::Output>,
     );
 
-    fn build_output<T: MonarchDispatcherInternal>(
+    fn build_output<'a, T: MonarchDispatcherInternal>(
         mut internal_dispatchers: Vec<T>,
-    ) -> Self::Output<T> {
+    ) -> Self::Output<'a, T> {
         assert_eq!(internal_dispatchers.len(), 2, "Dispatcher list must have 2 elements");
         (
             MonarchDispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
@@ -291,22 +291,23 @@ impl<C1, C2> DispatcherList for (
     }
 }
 
-impl<C1, C2, C3> DispatcherList for (
+/*
+impl<'a, C1, C2, C3> DispatcherList<'a> for (
     DispatcherDesc<C1>,
     DispatcherDesc<C2>,
     DispatcherDesc<C3>,
 ) where
-    C1: Capabilities, C1::Output: ToCapabilities,
-    C2: Capabilities, C2::Output: ToCapabilities,
-    C3: Capabilities, C3::Output: ToCapabilities,
+    C1: Capabilities, C1::Output: 'a + ToCapabilities,
+    C2: Capabilities, C2::Output: 'a + ToCapabilities,
+    C3: Capabilities, C3::Output: 'a + ToCapabilities,
 {
-    type Output<T: MonarchDispatcherInternal> = (
-        MonarchDispatcher<T, C1::Output>,
-        MonarchDispatcher<T, C2::Output>,
-        MonarchDispatcher<T, C3::Output>,
+    type Output<T: 'a + MonarchDispatcherInternal<'a>> = (
+        MonarchDispatcher<'a, T, C1::Output>,
+        MonarchDispatcher<'a, T, C2::Output>,
+        MonarchDispatcher<'a, T, C3::Output>,
     );
 
-    fn build_output<T: MonarchDispatcherInternal>(
+    fn build_output<T: MonarchDispatcherInternal<'a>>(
         mut internal_dispatchers: Vec<T>,
     ) -> Self::Output<T> {
         assert_eq!(internal_dispatchers.len(), 3, "Dispatcher list must have 3 elements");
@@ -328,25 +329,25 @@ impl<C1, C2, C3> DispatcherList for (
     }
 }
 
-impl<C1, C2, C3, C4> DispatcherList for (
+impl<'a, C1, C2, C3, C4> DispatcherList<'a> for (
     DispatcherDesc<C1>,
     DispatcherDesc<C2>,
     DispatcherDesc<C3>,
     DispatcherDesc<C4>,
 ) where
-    C1: Capabilities, C1::Output: ToCapabilities,
-    C2: Capabilities, C2::Output: ToCapabilities,
-    C3: Capabilities, C3::Output: ToCapabilities,
-    C4: Capabilities, C4::Output: ToCapabilities,
+    C1: Capabilities, C1::Output: 'a + ToCapabilities,
+    C2: Capabilities, C2::Output: 'a + ToCapabilities,
+    C3: Capabilities, C3::Output: 'a + ToCapabilities,
+    C4: Capabilities, C4::Output: 'a + ToCapabilities,
 {
-    type Output<T: MonarchDispatcherInternal> = (
-        MonarchDispatcher<T, C1::Output>,
-        MonarchDispatcher<T, C2::Output>,
-        MonarchDispatcher<T, C3::Output>,
-        MonarchDispatcher<T, C4::Output>,
+    type Output<T: 'a + MonarchDispatcherInternal<'a>> = (
+        MonarchDispatcher<'a, T, C1::Output>,
+        MonarchDispatcher<'a, T, C2::Output>,
+        MonarchDispatcher<'a, T, C3::Output>,
+        MonarchDispatcher<'a, T, C4::Output>,
     );
 
-    fn build_output<T: MonarchDispatcherInternal>(
+    fn build_output<T: MonarchDispatcherInternal<'a>>(
         mut internal_dispatchers: Vec<T>,
     ) -> Self::Output<T> {
         assert_eq!(internal_dispatchers.len(), 4, "Dispatcher list must have 4 elements");
@@ -370,28 +371,28 @@ impl<C1, C2, C3, C4> DispatcherList for (
     }
 }
 
-impl<C1, C2, C3, C4, C5> DispatcherList for (
+impl<'a, C1, C2, C3, C4, C5> DispatcherList<'a> for (
     DispatcherDesc<C1>,
     DispatcherDesc<C2>,
     DispatcherDesc<C3>,
     DispatcherDesc<C4>,
     DispatcherDesc<C5>,
 ) where
-    C1: Capabilities, C1::Output: ToCapabilities,
-    C2: Capabilities, C2::Output: ToCapabilities,
-    C3: Capabilities, C3::Output: ToCapabilities,
-    C4: Capabilities, C4::Output: ToCapabilities,
-    C5: Capabilities, C5::Output: ToCapabilities,
+    C1: Capabilities, C1::Output: 'a + ToCapabilities,
+    C2: Capabilities, C2::Output: 'a + ToCapabilities,
+    C3: Capabilities, C3::Output: 'a + ToCapabilities,
+    C4: Capabilities, C4::Output: 'a + ToCapabilities,
+    C5: Capabilities, C5::Output: 'a + ToCapabilities,
 {
-    type Output<T: MonarchDispatcherInternal> = (
-        MonarchDispatcher<T, C1::Output>,
-        MonarchDispatcher<T, C2::Output>,
-        MonarchDispatcher<T, C3::Output>,
-        MonarchDispatcher<T, C4::Output>,
-        MonarchDispatcher<T, C5::Output>,
+    type Output<T: 'a + MonarchDispatcherInternal<'a>> = (
+        MonarchDispatcher<'a, T, C1::Output>,
+        MonarchDispatcher<'a, T, C2::Output>,
+        MonarchDispatcher<'a, T, C3::Output>,
+        MonarchDispatcher<'a, T, C4::Output>,
+        MonarchDispatcher<'a, T, C5::Output>,
     );
 
-    fn build_output<T: MonarchDispatcherInternal>(
+    fn build_output<T: MonarchDispatcherInternal<'a>>(
         mut internal_dispatchers: Vec<T>,
     ) -> Self::Output<T> {
         assert_eq!(internal_dispatchers.len(), 5, "Dispatcher list must have 5 elements");
@@ -417,7 +418,7 @@ impl<C1, C2, C3, C4, C5> DispatcherList for (
     }
 }
 
-impl<C1, C2, C3, C4, C5, C6> DispatcherList for (
+impl<'a, C1, C2, C3, C4, C5, C6> DispatcherList<'a> for (
     DispatcherDesc<C1>,
     DispatcherDesc<C2>,
     DispatcherDesc<C3>,
@@ -425,23 +426,23 @@ impl<C1, C2, C3, C4, C5, C6> DispatcherList for (
     DispatcherDesc<C5>,
     DispatcherDesc<C6>,
 ) where
-    C1: Capabilities, C1::Output: ToCapabilities,
-    C2: Capabilities, C2::Output: ToCapabilities,
-    C3: Capabilities, C3::Output: ToCapabilities,
-    C4: Capabilities, C4::Output: ToCapabilities,
-    C5: Capabilities, C5::Output: ToCapabilities,
-    C6: Capabilities, C6::Output: ToCapabilities,
+    C1: Capabilities, C1::Output: 'a + ToCapabilities,
+    C2: Capabilities, C2::Output: 'a + ToCapabilities,
+    C3: Capabilities, C3::Output: 'a + ToCapabilities,
+    C4: Capabilities, C4::Output: 'a + ToCapabilities,
+    C5: Capabilities, C5::Output: 'a + ToCapabilities,
+    C6: Capabilities, C6::Output: 'a + ToCapabilities,
 {
-    type Output<T: MonarchDispatcherInternal> = (
-        MonarchDispatcher<T, C1::Output>,
-        MonarchDispatcher<T, C2::Output>,
-        MonarchDispatcher<T, C3::Output>,
-        MonarchDispatcher<T, C4::Output>,
-        MonarchDispatcher<T, C5::Output>,
-        MonarchDispatcher<T, C6::Output>,
+    type Output<T: 'a + MonarchDispatcherInternal<'a>> = (
+        MonarchDispatcher<'a, T, C1::Output>,
+        MonarchDispatcher<'a, T, C2::Output>,
+        MonarchDispatcher<'a, T, C3::Output>,
+        MonarchDispatcher<'a, T, C4::Output>,
+        MonarchDispatcher<'a, T, C5::Output>,
+        MonarchDispatcher<'a, T, C6::Output>,
     );
 
-    fn build_output<T: MonarchDispatcherInternal>(
+    fn build_output<T: MonarchDispatcherInternal<'a>>(
         mut internal_dispatchers: Vec<T>,
     ) -> Self::Output<T> {
         assert_eq!(internal_dispatchers.len(), 6, "Dispatcher list must have 6 elements");
@@ -468,3 +469,4 @@ impl<C1, C2, C3, C4, C5, C6> DispatcherList for (
         ]
     }
 }
+*/

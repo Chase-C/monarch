@@ -1,8 +1,9 @@
-use log::LevelFilter;
+use log::{ LevelFilter, info };
 
 use monarch::{
     types,
     vulkan::renderer::VulkanRenderer,
+    MonarchDevice,
     MonarchDispatcher,
     MonarchDispatcherInternal,
     MonarchPassRenderer,
@@ -76,14 +77,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let device_details = renderer.enumerate_devices(Some(&surface))?;
     let device_id      = device_details.iter().next().map(|details| { details.device_id });
 
-    let (mut resource_manager, mut dispatchers) = renderer.create_device(device_id.unwrap(), (
+    let mut device = renderer.create_device(device_id.unwrap(), (
         types::DispatcherDesc::<(types::Graphics, types::Present)>::new(),
         //types::DispatcherDesc::<(types::Graphics, types::Compute, types::Transfer)>::new(),
         //types::DispatcherDesc::<types::Transfer>::new(),
     ))?;
 
+    let (mut resource_manager, mut dispatchers) = device.device_resources()?;
+
     let swapchain = renderer.create_swapchain(types::SwapchainCreateDesc {
-        resource_manager: &mut resource_manager,
+        resource_manager: &resource_manager,
         surface:          &surface,
         format:           types::ImageFormat::B8G8R8A8SRGB,
         usage:            types::ImageUsage::Color,
@@ -94,11 +97,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
 
     let shader = resource_manager.create_shader(&types::ShaderDesc {
-        debug_name:      Some("triangle".to_string()),
-        vertex_shader:   types::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle_vertices.vert.spv").to_vec(), entry_point: "main".to_string() },
-        fragment_shader: types::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle.frag.spv").to_vec(),          entry_point: "main".to_string() },
-        bind_groups:     Vec::new(),
-        graphics_state:  types::GraphicsStateDesc {
+        debug_name:    Some("triangle".to_string()),
+        vertex_shader: types::ShaderEntry {
+            byte_code:   include_bytes!("shaders/bin/triangle_vertices.vert.spv").to_vec(),
+            entry_point: "main".to_string(),
+        },
+        fragment_shader: types::ShaderEntry {
+            byte_code:   include_bytes!("shaders/bin/triangle.frag.spv").to_vec(),
+            entry_point: "main".to_string(),
+        },
+        bind_groups:    Vec::new(),
+        graphics_state: types::GraphicsStateDesc {
             color_formats: vec![ swapchain.image_format() ],
             buffer_bindings: vec![
                types::BufferBinding {
@@ -133,7 +142,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 window_id,
             } if window_id == window.id() => control_flow.set_exit(),
             Event::MainEventsCleared => {
-                println!("Frame: {}", frame);
+                if frame % 60 == 0 {
+                    info!("Frame: {}", frame);
+                }
+
                 frame += 1;
 
                 render(
@@ -141,7 +153,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     &swapchain,
                     shader,
                     vertex_buffer,
-                ).unwrap();
+                ).expect("Rendering failed");
             }
             _ => (),
         }
@@ -150,22 +162,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn render<T: MonarchDispatcherInternal>(
-    dispatcher:    &mut MonarchDispatcher<T, (types::Graphics, (), (), types::Present)>,
-    swapchain:     &T::Swapchain,
+fn render<'a, T: MonarchDispatcherInternal>(
+    dispatcher:    &'a mut MonarchDispatcher<'a, T, (types::Graphics, (), (), types::Present)>,
+    swapchain:     &'a T::Swapchain<'a>,
     //dispatcher:    &mut MonarchGraphicsDispatcher + MonarchPresentDispatcher,
     shader:        types::Handle<types::Shader>,
     vertex_buffer: types::Handle<types::Buffer>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // let present_context = device.create_context(types::ContextCreateDesc {
-    //     context_type: types::ContextType::Present | types::ContextType::Graphics | types::ContextType::Compute | types::ContextType::Transfer,
-    //     frames: 4,
-    //     swapchain: Some(swapchain),
-    // });
-    // let present_context = device.create_context<types::PresentContext, types::GraphicsContext>();
-    // let compute_context = device.create_context<types::ComputeContext>();
-    //
-
     let frame         = dispatcher.begin_frame(types::BeginFrameDesc { swapchain: Some(swapchain) })?;
     let frame_image   = frame.swapchain_image();
     let pass_renderer = frame.begin_rendering(types::PassRendererDesc {

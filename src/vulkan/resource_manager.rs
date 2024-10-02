@@ -4,7 +4,7 @@ use slotmap::{ SlotMap, DefaultKey };
 use std::error::Error;
 use std::ffi::CString;
 use std::io::Cursor;
-use std::sync::{ RwLock, Arc };
+use std::sync::RwLock;
 
 use crate::{
     allocate,
@@ -15,17 +15,16 @@ use crate::{
 
 use super::{
     allocate::VulkanAllocator,
-    swapchain::SwapchainInfo,
     types::{ VkBuffer, VkTexture, VkShader, VkBindGroupLayout, VkBindGroup, VkSemaphore },
 };
 
-pub struct VulkanResourceManager {
-    pub(crate) device:            Arc<ash::Device>,
+pub struct VulkanResourceManager<'a> {
+    pub(crate) device:            &'a ash::Device,
+    //pub(crate) resources:         &'a RwLock<VulkanResources<'a>>,
+    pub(crate) resources:         &'a RwLock<VulkanResources>,
     pub(crate) physical_device:   vk::PhysicalDevice,
     pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
-    pub(crate) swapchain_info:    Option<Arc<SwapchainInfo>>,
-    pub(crate) resources:         Arc<RwLock<VulkanResources>>,
-    pub(crate) allocator:         allocate::Allocator<VulkanAllocator>,
+    pub(crate) allocator:         allocate::Allocator<VulkanAllocator<'a>>,
 }
 
 pub(crate) struct TransferOperation {
@@ -34,16 +33,18 @@ pub(crate) struct TransferOperation {
 }
 
 #[derive(Default)]
+//pub(crate) struct VulkanResources<'a> {
 pub(crate) struct VulkanResources {
     pub(crate) shaders:            SlotMap<DefaultKey, VkShader>,
     pub(crate) buffers:            SlotMap<DefaultKey, VkBuffer>,
     pub(crate) textures:           SlotMap<DefaultKey, VkTexture>,
+    //pub(crate) bind_group_layouts: SlotMap<DefaultKey, VkBindGroupLayout<'a>>,
     pub(crate) bind_group_layouts: SlotMap<DefaultKey, VkBindGroupLayout>,
     pub(crate) bind_groups:        SlotMap<DefaultKey, VkBindGroup>,
     pub(crate) semaphores:         SlotMap<DefaultKey, VkSemaphore>,
 }
 
-impl MonarchResourceManager for VulkanResourceManager {
+impl<'a> MonarchResourceManager for VulkanResourceManager<'a> {
     fn create_bind_group_layout(
         &self,
         layout_desc: &types::BindGroupLayoutDesc,
@@ -60,7 +61,7 @@ impl MonarchResourceManager for VulkanResourceManager {
             })
             .collect::<Vec<_>>();
 
-        let mut layout_create_info = vk::DescriptorSetLayoutCreateInfo::builder();
+        let mut layout_create_info = vk::DescriptorSetLayoutCreateInfo::default();
         let mut flags = layout_desc.variable_binding.map(|variable_binding| {
             bindings.push(vk::DescriptorSetLayoutBinding {
                 binding:          layout_desc.bindings.len() as _,
@@ -70,7 +71,10 @@ impl MonarchResourceManager for VulkanResourceManager {
                 ..Default::default()
             });
 
-            let mut flags = layout_desc.bindings.iter().map(|_| { vk::DescriptorBindingFlags::empty() }).collect::<Vec<_>>();
+            let mut flags = layout_desc.bindings.iter()
+                .map(|_| { vk::DescriptorBindingFlags::empty() })
+                .collect::<Vec<_>>();
+
             flags.push(
                 // Use a variable number of descriptors in an array
                 vk::DescriptorBindingFlags::VARIABLE_DESCRIPTOR_COUNT |
@@ -82,11 +86,11 @@ impl MonarchResourceManager for VulkanResourceManager {
                 vk::DescriptorBindingFlags::PARTIALLY_BOUND,
             );
 
-            (vk::DescriptorSetLayoutBindingFlagsCreateInfo::builder(), flags)
+            (vk::DescriptorSetLayoutBindingFlagsCreateInfo::default(), flags)
         });
 
         if let Some((layout_binding_flags, flags)) = flags.as_mut() {
-            *layout_binding_flags = vk::DescriptorSetLayoutBindingFlagsCreateInfo::builder().binding_flags(flags);
+            *layout_binding_flags = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(flags);
             layout_create_info = layout_create_info
                 .flags(vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL)
                 .push_next(layout_binding_flags);
@@ -100,7 +104,7 @@ impl MonarchResourceManager for VulkanResourceManager {
         let mut resources = self.resources.write().unwrap();
         let key = resources.bind_group_layouts.insert(VkBindGroupLayout {
             descriptor_set_layout,
-            layout_bindings:   bindings,
+            //layout_bindings:   bindings,
             update_after_bind: layout_desc.variable_binding.is_some(),
         });
 
@@ -111,6 +115,7 @@ impl MonarchResourceManager for VulkanResourceManager {
         &self,
         bind_group_desc: &types::BindGroupDesc,
     ) -> Result<types::Handle<types::BindGroup>, Box<dyn Error>> {
+        /*
         let resources = self.resources.read().unwrap();
         let bind_group_layout = resources.bind_group_layouts
             .get(bind_group_desc.layout.key)
@@ -129,7 +134,7 @@ impl MonarchResourceManager for VulkanResourceManager {
         })
         .collect::<Vec<_>>();
 
-        let mut descriptor_pool_create_info = vk::DescriptorPoolCreateInfo::builder()
+        let mut descriptor_pool_create_info = vk::DescriptorPoolCreateInfo::default()
             .pool_sizes(&descriptor_pool_sizes)
             .max_sets(1);
 
@@ -147,11 +152,11 @@ impl MonarchResourceManager for VulkanResourceManager {
             .map(|layout| layout.descriptor_count)
             .collect::<Vec<_>>();
 
-        let mut variable_allocate_info = vk::DescriptorSetVariableDescriptorCountAllocateInfo::builder()
+        let mut variable_allocate_info = vk::DescriptorSetVariableDescriptorCountAllocateInfo::default()
             .descriptor_counts(&descriptor_counts);
 
         let set_layouts = [ bind_group_layout.descriptor_set_layout ];
-        let descriptor_set_allocate_info = vk::DescriptorSetAllocateInfo::builder()
+        let descriptor_set_allocate_info = vk::DescriptorSetAllocateInfo::default()
             .descriptor_pool(descriptor_pool)
             .set_layouts(&set_layouts)
             .push_next(&mut variable_allocate_info);
@@ -167,6 +172,8 @@ impl MonarchResourceManager for VulkanResourceManager {
         });
 
         Ok(types::Handle::new(key))
+*/
+        todo!()
     }
 
     fn create_shader(
@@ -194,8 +201,8 @@ impl MonarchResourceManager for VulkanResourceManager {
         let mut fragment_spv     = Cursor::new(&shader_desc.fragment_shader.byte_code);
         let vertex_code          = read_spv(&mut vertex_spv)?;
         let fragment_code        = read_spv(&mut fragment_spv)?;
-        let vertex_shader_info   = vk::ShaderModuleCreateInfo::builder().code(&vertex_code);
-        let fragment_shader_info = vk::ShaderModuleCreateInfo::builder().code(&fragment_code);
+        let vertex_shader_info   = vk::ShaderModuleCreateInfo::default().code(&vertex_code);
+        let fragment_shader_info = vk::ShaderModuleCreateInfo::default().code(&fragment_code);
 
         let vertex_shader_module = unsafe {
             self.device.create_shader_module(&vertex_shader_info, None)?
@@ -223,7 +230,7 @@ impl MonarchResourceManager for VulkanResourceManager {
             },
         ];
 
-        let layout_create_info = vk::PipelineLayoutCreateInfo::builder()
+        let layout_create_info = vk::PipelineLayoutCreateInfo::default()
             .set_layouts(&descriptor_set_layouts);
 
         let pipeline_layout = unsafe {
@@ -250,14 +257,14 @@ impl MonarchResourceManager for VulkanResourceManager {
             }
         }
 
-        let vertex_input_state_info = vk::PipelineVertexInputStateCreateInfo::builder()
+        let vertex_input_state_info = vk::PipelineVertexInputStateCreateInfo::default()
             .vertex_attribute_descriptions(&vertex_input_attribute_descriptions)
             .vertex_binding_descriptions(&vertex_input_binding_descriptions);
 
-        let vertex_input_assembly_state_info = vk::PipelineInputAssemblyStateCreateInfo::builder()
+        let vertex_input_assembly_state_info = vk::PipelineInputAssemblyStateCreateInfo::default()
             .topology(shader_desc.graphics_state.primitive_topology.into());
 
-        let mut rasterization_info = vk::PipelineRasterizationStateCreateInfo::builder()
+        let mut rasterization_info = vk::PipelineRasterizationStateCreateInfo::default()
             .front_face(shader_desc.graphics_state.front_face.into())
             .line_width(shader_desc.graphics_state.line_width)
             .polygon_mode(shader_desc.graphics_state.polygon_mode.into());
@@ -266,10 +273,10 @@ impl MonarchResourceManager for VulkanResourceManager {
             rasterization_info = rasterization_info.cull_mode(vk::CullModeFlags::BACK);
         }
 
-        let multisample_state_info = vk::PipelineMultisampleStateCreateInfo::builder()
+        let multisample_state_info = vk::PipelineMultisampleStateCreateInfo::default()
             .rasterization_samples(vk::SampleCountFlags::TYPE_1);
 
-        let mut depth_state_info = vk::PipelineDepthStencilStateCreateInfo::builder();
+        let mut depth_state_info = vk::PipelineDepthStencilStateCreateInfo::default();
 
         if let Some(depth_test) = shader_desc.graphics_state.depth_test.as_ref() {
             rasterization_info = rasterization_info.depth_clamp_enable(depth_test.clamp);
@@ -302,12 +309,11 @@ impl MonarchResourceManager for VulkanResourceManager {
                 .front(stencil_test.front.clone().into())
                 .back(stencil_test.back.clone().into());
         } else {
-            let noop_stencil_state = vk::StencilOpState::builder()
+            let noop_stencil_state = vk::StencilOpState::default()
                 .fail_op(vk::StencilOp::KEEP)
                 .pass_op(vk::StencilOp::KEEP)
                 .depth_fail_op(vk::StencilOp::KEEP)
-                .compare_op(vk::CompareOp::ALWAYS)
-                .build();
+                .compare_op(vk::CompareOp::ALWAYS);
 
             depth_state_info = depth_state_info
                 .stencil_test_enable(false)
@@ -329,7 +335,7 @@ impl MonarchResourceManager for VulkanResourceManager {
                         color_write_mask:       vk::ColorComponentFlags::RGBA,
                     })
                     .collect::<Vec<_>>();
-                (vk::PipelineColorBlendStateCreateInfo::builder(), blend_attachments)
+                (vk::PipelineColorBlendStateCreateInfo::default(), blend_attachments)
             },
             Some(types::BlendState { attachments, constant_color }) => {
                 let blend_attachments = attachments
@@ -349,7 +355,7 @@ impl MonarchResourceManager for VulkanResourceManager {
                     })
                     .collect::<Vec<_>>();
 
-                let mut color_blend_state = vk::PipelineColorBlendStateCreateInfo::builder();
+                let mut color_blend_state = vk::PipelineColorBlendStateCreateInfo::default();
                 if let Some(constant_color) = constant_color {
                     color_blend_state = color_blend_state.blend_constants([
                         constant_color.r,
@@ -369,15 +375,15 @@ impl MonarchResourceManager for VulkanResourceManager {
 
         // Viewport and Scissor are set dynamically
         let dynamic_state       = [ vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR ];
-        let viewport_state_info = vk::PipelineViewportStateCreateInfo::builder().scissor_count(1).viewport_count(1);
-        let dynamic_state_info  = vk::PipelineDynamicStateCreateInfo::builder().dynamic_states(&dynamic_state);
+        let viewport_state_info = vk::PipelineViewportStateCreateInfo::default().scissor_count(1).viewport_count(1);
+        let dynamic_state_info  = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic_state);
 
         let color_attachment_formats = shader_desc.graphics_state.color_formats
             .iter()
             .map(|&format| format.into())
             .collect::<Vec<_>>();
 
-        let mut rendering_create_info = vk::PipelineRenderingCreateInfo::builder()
+        let mut rendering_create_info = vk::PipelineRenderingCreateInfo::default()
             .color_attachment_formats(&color_attachment_formats);
 
         if let Some(depth_stencil_format) = shader_desc.graphics_state.depth_stencil_format {
@@ -386,7 +392,7 @@ impl MonarchResourceManager for VulkanResourceManager {
                 .stencil_attachment_format(depth_stencil_format.into());
         }
 
-        let graphic_pipeline_info = vk::GraphicsPipelineCreateInfo::builder()
+        let graphic_pipeline_info = vk::GraphicsPipelineCreateInfo::default()
             .stages(&shader_stage_create_infos)
             .vertex_input_state(&vertex_input_state_info)
             .input_assembly_state(&vertex_input_assembly_state_info)
@@ -397,8 +403,7 @@ impl MonarchResourceManager for VulkanResourceManager {
             .color_blend_state(&color_blend_state)
             .dynamic_state(&dynamic_state_info)
             .layout(pipeline_layout)
-            .push_next(&mut rendering_create_info)
-            .build();
+            .push_next(&mut rendering_create_info);
 
         let graphics_pipelines = unsafe {
             self.device
@@ -426,7 +431,7 @@ impl MonarchResourceManager for VulkanResourceManager {
         &mut self,
         buffer_desc: &types::BufferDesc,
     ) -> Result<types::Handle<types::Buffer>, Box<dyn Error>> {
-        let buffer_create_info = vk::BufferCreateInfo::builder()
+        let buffer_create_info = vk::BufferCreateInfo::default()
             .size(buffer_desc.size as u64)
             .usage(buffer_desc.usage.into())
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
@@ -469,7 +474,7 @@ impl MonarchResourceManager for VulkanResourceManager {
             (vk::ImageType::TYPE_1D, vk::ImageViewType::TYPE_1D)
         };
 
-        let image_create_info = vk::ImageCreateInfo::builder()
+        let image_create_info = vk::ImageCreateInfo::default()
             .image_type(image_type)
             .format(texture_desc.format.into())
             .extent(vk::Extent3D {
@@ -504,7 +509,7 @@ impl MonarchResourceManager for VulkanResourceManager {
             )?
         };
 
-        let image_view_create_info = vk::ImageViewCreateInfo::builder()
+        let image_view_create_info = vk::ImageViewCreateInfo::default()
             .image(image)
             .view_type(view_type)
             .format(texture_desc.format.into())
@@ -521,7 +526,7 @@ impl MonarchResourceManager for VulkanResourceManager {
         };
 
         let sampler = texture_desc.sampler.as_ref().map(|sampler_desc| {
-            let sampler_create_info = vk::SamplerCreateInfo::builder()
+            let sampler_create_info = vk::SamplerCreateInfo::default()
                 .mag_filter(sampler_desc.mag_filter.into())
                 .min_filter(sampler_desc.min_filter.into())
                 .mipmap_mode(vk::SamplerMipmapMode::LINEAR)
@@ -566,7 +571,7 @@ impl MonarchResourceManager for VulkanResourceManager {
         let buffer    = resources.buffers.get(buffer.key).unwrap();
 
         if let Some(mut slab) = buffer.allocation.as_ref().and_then(|alloc| alloc.mapped_slab()) {
-            presser::copy_from_slice_to_offset(slice, &mut slab, 0);
+            presser::copy_from_slice_to_offset(slice, &mut slab, 0)?;
         } else {
             return Err("Buffer is not mappable".into());
         }
@@ -575,7 +580,7 @@ impl MonarchResourceManager for VulkanResourceManager {
     }
 }
 
-impl VulkanResourceManager {
+impl<'a> VulkanResourceManager<'a> {
     fn create_temp_buffer(
         &mut self,
         bytes: u32,
@@ -656,7 +661,7 @@ impl VulkanResourceManager {
 
         let mut command_buffer = self.begin_single_time_commands()?;
 
-        let mut barrier = vk::ImageMemoryBarrier::builder()
+        let mut barrier = vk::ImageMemoryBarrier::default()
             .image(texture.image)
             .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
@@ -686,7 +691,7 @@ impl VulkanResourceManager {
             );
         }
 
-        let mut region = vk::BufferImageCopy::builder()
+        let mut region = vk::BufferImageCopy::default()
             .buffer_offset(0)
             .buffer_row_length(0)
             .buffer_image_height(0)
@@ -696,7 +701,7 @@ impl VulkanResourceManager {
     }
 }
 
-impl Drop for VulkanResourceManager {
+impl<'a> Drop for VulkanResourceManager<'a> {
     fn drop(&mut self) {
         unsafe {
             debug!("Dropping VulkanDevice");
@@ -717,7 +722,7 @@ impl Drop for VulkanResourceManager {
             //     self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
             // });
 
-            let resources = self.resources.write().unwrap();
+            let mut resources = self.resources.write().unwrap();
             resources.shaders.iter().for_each(|(_, shader)| {
                 shader.shader_modules.iter().for_each(|module| {
                     self.device.destroy_shader_module(*module, None);
@@ -730,15 +735,16 @@ impl Drop for VulkanResourceManager {
                 self.device.destroy_buffer(buffer.buffer, None);
             });
 
-            resources.textures.iter().for_each(|(_, texture)| {
-                self.device.destroy_image_view(texture.image_view, None);
-                if let Some(sampler) = texture.sampler {
-                    self.device.destroy_sampler(sampler, None);
-                }
-                if !texture.swapchain_image {
+            resources.textures.iter()
+                .filter(|(_, texture)| !texture.swapchain_image)
+                .for_each(|(_, texture)| {
+                    self.device.destroy_image_view(texture.image_view, None);
+                    if let Some(sampler) = texture.sampler {
+                        self.device.destroy_sampler(sampler, None);
+                    }
+
                     self.device.destroy_image(texture.image, None);
-                }
-            });
+                });
 
             resources.bind_group_layouts.iter().for_each(|(_, layout)| {
                 self.device.destroy_descriptor_set_layout(layout.descriptor_set_layout, None);
@@ -752,11 +758,12 @@ impl Drop for VulkanResourceManager {
                 self.device.destroy_semaphore(*semaphore, None);
             });
 
-            self.swapchain_info.as_ref().map(|swapchain_info| {
-                swapchain_info.swapchain_loader.destroy_swapchain(swapchain_info.swapchain, None);
-            });
-
-            self.device.destroy_device(None);
+            resources.shaders.clear();
+            resources.buffers.clear();
+            resources.textures.clear();
+            resources.bind_group_layouts.clear();
+            resources.bind_groups.clear();
+            resources.semaphores.clear();
         }
     }
 }

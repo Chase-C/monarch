@@ -1,10 +1,10 @@
 use ash::vk;
-use ash::extensions::khr::Surface;
+use ash::khr::surface;
 
 use crate::monarch::MonarchSurface;
 
 pub struct VulkanSurface {
-    pub(crate) surface_loader: Surface,
+    pub(crate) surface_loader: surface::Instance,
     pub(crate) surface:        vk::SurfaceKHR,
 }
 
