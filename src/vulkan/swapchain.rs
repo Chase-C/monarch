@@ -1,12 +1,17 @@
 use ash::vk;
 use ash::khr::swapchain;
 
-use std::error::Error;
+use std::{
+    error::Error,
+    sync::RwLock,
+};
 
 use crate::{
-    monarch::MonarchSwapchain,
+    monarch::Swapchain,
     types,
 };
+
+use super::VulkanApi;
 
 pub struct VulkanSwapchain<'a> {
     pub(crate) device:           &'a ash::Device,
@@ -15,7 +20,7 @@ pub struct VulkanSwapchain<'a> {
     pub(crate) image_format:     vk::Format,
     pub(crate) image_usage:      vk::ImageUsageFlags,
     pub(crate) image_extent:     vk::Extent2D,
-    pub(crate) images:           Vec<SwapchainImage>,
+    pub(crate) images:           RwLock<Vec<SwapchainImage>>,
     pub(crate) recreated:        bool,
 }
 
@@ -28,28 +33,9 @@ pub(crate) struct SwapchainImage {
     pub(crate) image_index:  u32,
 }
 
-pub(crate) struct SwapchainInfo {
-}
+impl<'a> Swapchain for VulkanSwapchain<'a> {
+    type A = VulkanApi;
 
-impl<'a> VulkanSwapchain<'a> {
-    pub(crate) fn next_image(
-        &'a self,
-        acquire_semaphore: &vk::Semaphore,
-    ) -> Result<&'a SwapchainImage, Box<dyn Error>> {
-        let (image_index, _) = unsafe {
-            self.swapchain_loader.acquire_next_image(
-                self.swapchain,
-                std::u64::MAX,
-                *acquire_semaphore,
-                vk::Fence::null(),
-            )?
-        };
-
-        Ok(&self.images[image_index as usize])
-    }
-}
-
-impl<'a> MonarchSwapchain for VulkanSwapchain<'a> {
     fn image_format(&self) -> types::ImageFormat {
         self.image_format.into()
     }
@@ -59,14 +45,47 @@ impl<'a> MonarchSwapchain for VulkanSwapchain<'a> {
     }
 }
 
+impl<'a> VulkanSwapchain<'a> {
+    pub(crate) fn pop_next_image(
+        &self,
+        acquire_semaphore: &vk::Semaphore,
+    ) -> Result<SwapchainImage, Box<dyn Error>> {
+        let (image_index, _) = unsafe {
+            self.swapchain_loader.acquire_next_image(
+                self.swapchain,
+                std::u64::MAX,
+                *acquire_semaphore,
+                vk::Fence::null(),
+            )?
+        };
+
+        let mut images = self.images.write().unwrap();
+        if let Some(index) = images.iter().position(|image| image.image_index == image_index) {
+            Ok(images.swap_remove(index))
+        } else {
+            Err("Unable to find swapchain image for index ".to_owned() + &image_index.to_string())?
+        }
+    }
+
+    pub(crate) fn push_image(
+        &self,
+        image: SwapchainImage,
+    ) -> Result<(), Box<dyn Error>> {
+        let mut images = self.images.write().unwrap();
+        images.push(image);
+        Ok(())
+    }
+}
+
 impl<'a> Drop for VulkanSwapchain<'a> {
     fn drop(&mut self) {
         if self.recreated {
             return;
         }
 
+        let images = self.images.read().unwrap();
         unsafe {
-            for image in self.images.iter() {
+            for image in images.iter() {
                 self.device.destroy_image_view(image.image_view, None);
             }
 

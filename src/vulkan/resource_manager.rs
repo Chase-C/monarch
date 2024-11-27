@@ -1,30 +1,31 @@
 use ash::{ vk, util::read_spv };
-use log::debug;
 use slotmap::{ SlotMap, DefaultKey };
-use std::error::Error;
-use std::ffi::CString;
-use std::io::Cursor;
-use std::sync::RwLock;
+use std::{
+    error::Error,
+    ffi::CString,
+    io::Cursor,
+    sync::RwLock,
+};
 
 use crate::{
     allocate,
-    monarch::MonarchResourceManager,
+    monarch::ResourceManager,
     temp_allocator,
     types,
 };
 
 use super::{
     allocate::VulkanAllocator,
-    types::{ VkBuffer, VkTexture, VkShader, VkBindGroupLayout, VkBindGroup, VkSemaphore },
+    types::{ VkBindGroup, VkBindGroupLayout, VkBuffer, VkSemaphore, VkShader, VkTexture },
+    VulkanApi,
 };
 
 pub struct VulkanResourceManager<'a> {
     pub(crate) device:            &'a ash::Device,
-    //pub(crate) resources:         &'a RwLock<VulkanResources<'a>>,
     pub(crate) resources:         &'a RwLock<VulkanResources>,
+    pub(crate) allocator:         RwLock<allocate::Allocator<VulkanAllocator<'a>>>,
     pub(crate) physical_device:   vk::PhysicalDevice,
     pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
-    pub(crate) allocator:         allocate::Allocator<VulkanAllocator<'a>>,
 }
 
 pub(crate) struct TransferOperation {
@@ -33,18 +34,18 @@ pub(crate) struct TransferOperation {
 }
 
 #[derive(Default)]
-//pub(crate) struct VulkanResources<'a> {
 pub(crate) struct VulkanResources {
     pub(crate) shaders:            SlotMap<DefaultKey, VkShader>,
     pub(crate) buffers:            SlotMap<DefaultKey, VkBuffer>,
-    pub(crate) textures:           SlotMap<DefaultKey, VkTexture>,
-    //pub(crate) bind_group_layouts: SlotMap<DefaultKey, VkBindGroupLayout<'a>>,
+    pub(crate) textures:           SlotMap<DefaultKey, VkTexture>,                 
     pub(crate) bind_group_layouts: SlotMap<DefaultKey, VkBindGroupLayout>,
     pub(crate) bind_groups:        SlotMap<DefaultKey, VkBindGroup>,
     pub(crate) semaphores:         SlotMap<DefaultKey, VkSemaphore>,
 }
 
-impl<'a> MonarchResourceManager for VulkanResourceManager<'a> {
+impl<'a> ResourceManager for VulkanResourceManager<'a> {
+    type A = VulkanApi;
+
     fn create_bind_group_layout(
         &self,
         layout_desc: &types::BindGroupLayoutDesc,
@@ -62,7 +63,10 @@ impl<'a> MonarchResourceManager for VulkanResourceManager<'a> {
             .collect::<Vec<_>>();
 
         let mut layout_create_info = vk::DescriptorSetLayoutCreateInfo::default();
-        let mut flags = layout_desc.variable_binding.map(|variable_binding| {
+        let mut layout_binding_flags;
+        let mut flags_create_info;
+
+        if let Some(variable_binding) = layout_desc.variable_binding {
             bindings.push(vk::DescriptorSetLayoutBinding {
                 binding:          layout_desc.bindings.len() as _,
                 descriptor_type:  variable_binding.binding_type.into(),
@@ -71,11 +75,11 @@ impl<'a> MonarchResourceManager for VulkanResourceManager<'a> {
                 ..Default::default()
             });
 
-            let mut flags = layout_desc.bindings.iter()
+            layout_binding_flags = layout_desc.bindings.iter()
                 .map(|_| { vk::DescriptorBindingFlags::empty() })
                 .collect::<Vec<_>>();
 
-            flags.push(
+            layout_binding_flags.push(
                 // Use a variable number of descriptors in an array
                 vk::DescriptorBindingFlags::VARIABLE_DESCRIPTOR_COUNT |
                 // Can update a descriptor while its still bound to a command buffer
@@ -86,14 +90,10 @@ impl<'a> MonarchResourceManager for VulkanResourceManager<'a> {
                 vk::DescriptorBindingFlags::PARTIALLY_BOUND,
             );
 
-            (vk::DescriptorSetLayoutBindingFlagsCreateInfo::default(), flags)
-        });
-
-        if let Some((layout_binding_flags, flags)) = flags.as_mut() {
-            *layout_binding_flags = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(flags);
+            flags_create_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&layout_binding_flags);
             layout_create_info = layout_create_info
                 .flags(vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL)
-                .push_next(layout_binding_flags);
+                .push_next(&mut flags_create_info);
         }
 
         layout_create_info = layout_create_info.bindings(&bindings);
@@ -101,10 +101,14 @@ impl<'a> MonarchResourceManager for VulkanResourceManager<'a> {
             self.device.create_descriptor_set_layout(&layout_create_info, None)?
         };
 
+        let descriptor_counts = bindings.iter()
+            .map(|binding| binding.descriptor_count)
+            .collect();
+
         let mut resources = self.resources.write().unwrap();
         let key = resources.bind_group_layouts.insert(VkBindGroupLayout {
             descriptor_set_layout,
-            //layout_bindings:   bindings,
+            descriptor_counts,
             update_after_bind: layout_desc.variable_binding.is_some(),
         });
 
@@ -115,22 +119,21 @@ impl<'a> MonarchResourceManager for VulkanResourceManager<'a> {
         &self,
         bind_group_desc: &types::BindGroupDesc,
     ) -> Result<types::Handle<types::BindGroup>, Box<dyn Error>> {
-        /*
         let resources = self.resources.read().unwrap();
         let bind_group_layout = resources.bind_group_layouts
             .get(bind_group_desc.layout.key)
             .ok_or("Unable to find bind group layout")?;
 
-        if bind_group_desc.bindings.len() != bind_group_layout.layout_bindings.len() {
+        if bind_group_desc.bindings.len() != bind_group_layout.descriptor_counts.len() {
             return Err("Bind group layout and bind group descriptor have different number of bindings".into());
         }
 
         let descriptor_pool_sizes = std::iter::zip(
             bind_group_desc.bindings.iter(),
-            bind_group_layout.layout_bindings.iter(),
-        ).map(|(binding, layout)| vk::DescriptorPoolSize {
-            ty:               binding.get_type().into(),
-            descriptor_count: layout.descriptor_count,
+            bind_group_layout.descriptor_counts.iter(),
+        ).map(|(binding, descriptor_count)| vk::DescriptorPoolSize {
+            ty: binding.get_type().into(),
+            descriptor_count: *descriptor_count,
         })
         .collect::<Vec<_>>();
 
@@ -147,13 +150,8 @@ impl<'a> MonarchResourceManager for VulkanResourceManager<'a> {
             self.device.create_descriptor_pool(&descriptor_pool_create_info, None)?
         };
 
-        let descriptor_counts = bind_group_layout.layout_bindings
-            .iter()
-            .map(|layout| layout.descriptor_count)
-            .collect::<Vec<_>>();
-
         let mut variable_allocate_info = vk::DescriptorSetVariableDescriptorCountAllocateInfo::default()
-            .descriptor_counts(&descriptor_counts);
+            .descriptor_counts(&bind_group_layout.descriptor_counts);
 
         let set_layouts = [ bind_group_layout.descriptor_set_layout ];
         let descriptor_set_allocate_info = vk::DescriptorSetAllocateInfo::default()
@@ -172,8 +170,6 @@ impl<'a> MonarchResourceManager for VulkanResourceManager<'a> {
         });
 
         Ok(types::Handle::new(key))
-*/
-        todo!()
     }
 
     fn create_shader(
@@ -440,7 +436,8 @@ impl<'a> MonarchResourceManager for VulkanResourceManager<'a> {
             self.device.create_buffer(&buffer_create_info, None)?
         };
 
-        let allocation = self.allocator.allocate(allocate::AllocationCreateDesc {
+        let mut allocator = self.allocator.write().unwrap();
+        let allocation = allocator.allocate(allocate::AllocationCreateDesc {
             name:     &buffer_desc.debug_name.clone().unwrap_or("Unnamed Buffer".into()),
             location: buffer_desc.location.into(),
             layout:   allocate::MemoryLayout::Linear,
@@ -494,7 +491,8 @@ impl<'a> MonarchResourceManager for VulkanResourceManager<'a> {
             self.device.create_image(&image_create_info, None)?
         };
 
-        let allocation = self.allocator.allocate(allocate::AllocationCreateDesc {
+        let mut allocator = self.allocator.write().unwrap();
+        let allocation = allocator.allocate(allocate::AllocationCreateDesc {
             name:     &texture_desc.debug_name.clone().unwrap_or("Unnamed Buffer".into()),
             location: allocate::MemoryLocation::GpuOnly,
             layout:   allocate::MemoryLayout::Tiled,
@@ -558,7 +556,12 @@ impl<'a> MonarchResourceManager for VulkanResourceManager<'a> {
             swapchain_image: false,
         };
 
-        let key = self.resources.write().unwrap().textures.insert(texture);
+        let key = self.resources
+            .write()
+            .unwrap()
+            .textures
+            .insert(texture);
+
         Ok(types::Handle::new(key))
     }
 
@@ -698,72 +701,5 @@ impl<'a> VulkanResourceManager<'a> {
             .image_subresource(vk::ImageSub
         */
         todo!()
-    }
-}
-
-impl<'a> Drop for VulkanResourceManager<'a> {
-    fn drop(&mut self) {
-        unsafe {
-            debug!("Dropping VulkanDevice");
-            self.device.device_wait_idle().unwrap();
-
-            // self.graphics_pools.pools.iter().for_each(|pool| {
-            //     self.device.destroy_command_pool(pool.command_pool, None);
-            //     self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
-            // });
-            //
-            // self.compute_pools.pools.iter().for_each(|pool| {
-            //     self.device.destroy_command_pool(pool.command_pool, None);
-            //     self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
-            // });
-            //
-            // self.transfer_pools.pools.iter().for_each(|pool| {
-            //     self.device.destroy_command_pool(pool.command_pool, None);
-            //     self.device.destroy_fence(pool.sync_objects.in_flight_fence, None);
-            // });
-
-            let mut resources = self.resources.write().unwrap();
-            resources.shaders.iter().for_each(|(_, shader)| {
-                shader.shader_modules.iter().for_each(|module| {
-                    self.device.destroy_shader_module(*module, None);
-                });
-                self.device.destroy_pipeline_layout(shader.pipeline_layout, None);
-                self.device.destroy_pipeline(shader.pipeline, None);
-            });
-
-            resources.buffers.iter().for_each(|(_, buffer)| {
-                self.device.destroy_buffer(buffer.buffer, None);
-            });
-
-            resources.textures.iter()
-                .filter(|(_, texture)| !texture.swapchain_image)
-                .for_each(|(_, texture)| {
-                    self.device.destroy_image_view(texture.image_view, None);
-                    if let Some(sampler) = texture.sampler {
-                        self.device.destroy_sampler(sampler, None);
-                    }
-
-                    self.device.destroy_image(texture.image, None);
-                });
-
-            resources.bind_group_layouts.iter().for_each(|(_, layout)| {
-                self.device.destroy_descriptor_set_layout(layout.descriptor_set_layout, None);
-            });
-
-            resources.bind_groups.iter().for_each(|(_, group)| {
-                self.device.destroy_descriptor_pool(group.descriptor_pool, None);
-            });
-
-            resources.semaphores.iter().for_each(|(_, semaphore)| {
-                self.device.destroy_semaphore(*semaphore, None);
-            });
-
-            resources.shaders.clear();
-            resources.buffers.clear();
-            resources.textures.clear();
-            resources.bind_group_layouts.clear();
-            resources.bind_groups.clear();
-            resources.semaphores.clear();
-        }
     }
 }

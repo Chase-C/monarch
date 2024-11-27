@@ -1,19 +1,25 @@
 use ash::vk;
 use log::debug;
-use std::error::Error;
-use std::sync::RwLock;
+
+use std::{
+    collections::VecDeque,
+    error::Error,
+    sync::RwLock,
+};
 
 use crate::{
     allocate::{ allocator::AllocatorCreateDesc, Allocator },
-    monarch::MonarchDevice,
+    monarch::Device,
     temp_allocator::TempAllocator,
     types::{ DispatchCapabilities, DispatcherList, Handle, Priority },
+    Api,
 };
 
 use super::{
     allocate::VulkanAllocator,
-    dispatcher::{SyncObjects, VulkanDispatchFrame, VulkanDispatcher},
-    resource_manager::{VulkanResourceManager, VulkanResources},
+    dispatcher::{ SyncObjects, VulkanDispatchFrame, VulkanDispatcher },
+    resource_manager::{ VulkanResourceManager, VulkanResources },
+    VulkanApi,
 };
 
 pub struct VulkanDevice<'a, L: DispatcherList> {
@@ -33,15 +39,14 @@ pub(crate) struct DispatchQueueDesc {
     pub(crate) priority:     Priority,
 }
 
-impl<'a, L: DispatcherList> MonarchDevice<L> for VulkanDevice<'a, L> {
-    type ResourceManager<'b>    = VulkanResourceManager<'b> where Self: 'b;
-    type InternalDispatcher<'b> = VulkanDispatcher<'b> where Self: 'b;
+impl<'a, L: DispatcherList> Device<L> for VulkanDevice<'a, L> {
+    type A = VulkanApi;
 
-    fn device_resources<'b, 's: 'b>(
-        &'s mut self,
+    fn device_resources<'b>(
+        &'b mut self,
     ) -> Result<(
-        Self::ResourceManager<'b>,
-        L::Output<'b, Self::InternalDispatcher<'b>>,
+        <Self::A as Api>::ResourceManager<'b>,
+        L::Output<<Self::A as Api>::Dispatcher<'b>>,
     ), Box<dyn Error>> {
         let dispatchers = self.queue_slots.iter()
             .map(|slot| {
@@ -59,16 +64,14 @@ impl<'a, L: DispatcherList> MonarchDevice<L> for VulkanDevice<'a, L> {
                         ).unwrap()
                     };
 
-                    let primary_buffers = (0..4).into_iter().map(|_| {
-                        unsafe {
-                            self.device.allocate_command_buffers(
-                                &vk::CommandBufferAllocateInfo::default()
-                                    .command_pool(command_pool)
-                                    .level(vk::CommandBufferLevel::PRIMARY)
-                                    .command_buffer_count(1),
-                            ).unwrap()[0]
-                        }
-                    }).collect::<Vec<_>>();
+                    let command_buffer = unsafe {
+                        self.device.allocate_command_buffers(
+                            &vk::CommandBufferAllocateInfo::default()
+                                .command_pool(command_pool)
+                                .level(vk::CommandBufferLevel::PRIMARY)
+                                .command_buffer_count(1),
+                        ).unwrap()[0]
+                    };
 
                     let (image_acquired, render_finished, in_flight_fence) = unsafe {
                         (
@@ -84,15 +87,15 @@ impl<'a, L: DispatcherList> MonarchDevice<L> for VulkanDevice<'a, L> {
 
                     Ok(VulkanDispatchFrame {
                         command_pool,
-                        primary_buffers,
-                        secondary_buffers: Vec::new(),
+                        command_buffer,
+                        //secondary_buffers: Vec::new(),
                         sync_objects: SyncObjects {
                             image_acquired,
                             render_finished,
                             in_flight_fence,
                         },
                     })
-                }).collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+                }).collect::<Result<VecDeque<_>, Box<dyn Error>>>()?;
 
                 Ok(VulkanDispatcher {
                     device:       &self.device,
@@ -108,29 +111,28 @@ impl<'a, L: DispatcherList> MonarchDevice<L> for VulkanDevice<'a, L> {
                         block_size:  64 * 1024 * 1024, // 64MB blocks
                         byte_offset: 0,
                     },
-                    frames,
-                    frame_index: 0,
+                    frames: RwLock::new(frames),
                 })
             })
             .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
 
-        let allocator = Allocator::new(AllocatorCreateDesc {
+        let allocator = RwLock::new(Allocator::new(AllocatorCreateDesc {
             device: VulkanAllocator::new(
-                self.instance.clone(),
+                &self.instance,
                 &self.device,
                 self.physical_device,
             ),
             buffer_device_address: false,
             allocation_sizes: Default::default(),
-        });
+        }));
 
         let typed_dispatchers = L::build_output(dispatchers);
         let resource_manager = VulkanResourceManager {
             allocator,
             device:            &self.device,
+            resources:         &self.resources,
             physical_device:   self.physical_device,
             memory_properties: self.memory_properties,
-            resources:         &self.resources,
         };
 
         Ok((resource_manager, typed_dispatchers))
@@ -140,7 +142,7 @@ impl<'a, L: DispatcherList> MonarchDevice<L> for VulkanDevice<'a, L> {
 impl<'a, L: DispatcherList> Drop for VulkanDevice<'a, L> {
     fn drop(&mut self) {
         unsafe {
-            debug!("Dropping VulkanDevice");
+            debug!("dropping Vulkan device");
             self.device.device_wait_idle().unwrap();
 
             let resources = self.resources.write().unwrap();

@@ -2,11 +2,12 @@ use raw_window_handle::RawDisplayHandle;
 
 use crate::{
     allocate::types::MemoryLocation,
-    monarch::{ MonarchResourceManager, MonarchSurface, MonarchSwapchain },
+    monarch::Swapchain,
     types::{ primitives::*, resources::* },
+    Api,
 };
 
-pub struct BeginFrameDesc<'a, T: MonarchSwapchain> {
+pub struct BeginFrameDesc<'a, T: Swapchain> {
     pub swapchain: Option<&'a T>,
 }
 
@@ -45,19 +46,17 @@ pub struct SurfaceDetails {
     pub current_extent:    Extent2D<u32>,
 }
 
-pub struct SwapchainCreateDesc<'a, R, S, SW>
-where R:  MonarchResourceManager,
-      S:  MonarchSurface,
-      SW: MonarchSwapchain,
+pub struct SwapchainCreateDesc<'a, 'b, A>
+where A: Api,
 {
-    pub resource_manager: &'a R,
-    pub surface:          &'a S,
+    pub resource_manager: &'a A::ResourceManager<'a>,
+    pub surface:          &'a A::Surface,
     pub format:           ImageFormat,
     pub usage:            ImageUsage,
     pub present_mode:     PresentMode,
     pub image_count:      u32,
     pub extent:           Extent2D<u32>,
-    pub old_swapchain:    Option<SW>,
+    pub old_swapchain:    Option<A::Swapchain<'b>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

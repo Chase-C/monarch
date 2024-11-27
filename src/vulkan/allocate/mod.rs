@@ -37,7 +37,7 @@ pub(crate) struct VulkanAllocator<'a> {
 
 impl<'a> VulkanAllocator<'a> {
     pub(crate) fn new(
-        instance:        ash::Instance,
+        instance:        &ash::Instance,
         device:          &'a ash::Device,
         physical_device: vk::PhysicalDevice,
     ) -> Self {

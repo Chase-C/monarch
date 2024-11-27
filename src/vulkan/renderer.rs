@@ -24,23 +24,24 @@ use std::{
 
 use crate::{
     types::*,
-    MonarchRenderer,
+    Api,
+    Renderer,
 };
 
 use super::{
     device::{ DispatchQueueDesc, VulkanDevice },
-    resource_manager::{ VulkanResourceManager, VulkanResources },
+    resource_manager::VulkanResources,
     swapchain::{ SwapchainImage, VulkanSwapchain },
     surface::VulkanSurface,
     types::VkTexture,
+    VulkanApi,
 };
 
 pub struct VulkanRenderer {
-    pub entry:    ash::Entry,
-    pub instance: ash::Instance,
-
-    pub debug_utils_loader: debug_utils::Instance,
-    pub debug_callback:     vk::DebugUtilsMessengerEXT,
+    pub(crate) entry:              ash::Entry,
+    pub(crate) instance:           ash::Instance,
+    pub(crate) debug_utils_loader: debug_utils::Instance,
+    pub(crate) debug_callback:     vk::DebugUtilsMessengerEXT,
 }
 
 pub struct Texture {
@@ -133,11 +134,8 @@ impl VulkanRenderer {
     }
 }
 
-impl<'b> MonarchRenderer for VulkanRenderer {
-    type Device<L: DispatcherList> = VulkanDevice<'b, L>;
-    type ResourceManager<'a>           = VulkanResourceManager<'a>;
-    type Surface                       = VulkanSurface;
-    type Swapchain<'a>                 = VulkanSwapchain<'a>;
+impl Renderer for VulkanRenderer {
+    type A = VulkanApi;
 
     fn create_surface<W: HasWindowHandle + HasDisplayHandle>(
         &self,
@@ -154,7 +152,10 @@ impl<'b> MonarchRenderer for VulkanRenderer {
         };
 
         Ok(VulkanSurface {
-            surface_loader: surface::Instance::new(&self.entry, &self.instance),
+            surface_loader: surface::Instance::new(
+                &self.entry,
+                &self.instance,
+            ),
             surface,
         })
     }
@@ -247,11 +248,11 @@ impl<'b> MonarchRenderer for VulkanRenderer {
         Ok(details)
     }
 
-    fn create_device<'a, 's: 'a, L: DispatcherList>(
-        &'s self,
-        device_id:       DeviceId,
-        dispatcher_list: L,
-    ) -> Result<Self::Device<'a, L>, Box<dyn Error>> {
+    fn create_device<'a, L: DispatcherList>(
+        &'a self,
+        device_id:   DeviceId,
+        dispatchers: L,
+    ) -> Result<<Self::A as Api>::Device<'a, L>, Box<dyn Error>> {
         let physical_devices = unsafe {
             self.instance
                 .enumerate_physical_devices()
@@ -296,7 +297,7 @@ impl<'b> MonarchRenderer for VulkanRenderer {
         // to ensure they are filled before more general ones.
         queue_slots.sort();
 
-        let dispatchers = dispatcher_list.requested_capabilities()
+        let dispatchers = dispatchers.requested_capabilities()
             .iter()
             .enumerate()
             .map(|(idx, (caps, priority))| { (*caps, *priority, idx) })
@@ -401,10 +402,10 @@ impl<'b> MonarchRenderer for VulkanRenderer {
     }
 
     #[allow(refining_impl_trait)]
-    fn create_swapchain<'a, 's: 'a>(
-        &'s self,
-        create_desc: SwapchainCreateDesc<'_, VulkanResourceManager<'a>, VulkanSurface, VulkanSwapchain<'_>>
-    ) -> Result<VulkanSwapchain<'a>, Box<dyn Error>> {
+    fn create_swapchain<'a>(
+        &'a self,
+        create_desc: SwapchainCreateDesc<'a, '_, Self::A>,
+    ) -> Result<<Self::A as Api>::Swapchain<'a>, Box<dyn Error>> {
         let resource_manager = create_desc.resource_manager;
         let surface          = create_desc.surface;
         let old_swapchain    = create_desc.old_swapchain;
@@ -437,7 +438,7 @@ impl<'b> MonarchRenderer for VulkanRenderer {
 
         let swapchain_create_info = if let Some(mut old_swapchain) = old_swapchain {
             unsafe {
-                for image in old_swapchain.images.iter() {
+                for image in old_swapchain.images.write().unwrap().iter() {
                     resource_manager.device.destroy_image_view(image.image_view, None);
                 }
             }
@@ -503,12 +504,12 @@ impl<'b> MonarchRenderer for VulkanRenderer {
 
         Ok(VulkanSwapchain {
             swapchain,
+            swapchain_loader,
             device:           resource_manager.device,
-            swapchain_loader: swapchain_loader.clone(),
             image_format:     create_desc.format.into(),
             image_usage:      create_desc.usage.into(),
             image_extent:     create_desc.extent.into(),
-            images:           swapchain_images,
+            images:           RwLock::new(swapchain_images),
             recreated:        false,
         })
     }
