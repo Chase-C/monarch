@@ -19,7 +19,7 @@ use std::{
     error::Error,
     ffi::{ CStr, CString },
     os::raw::c_char,
-    sync::RwLock,
+    sync::{ Arc, RwLock },
 };
 
 use crate::{
@@ -38,6 +38,10 @@ use super::{
 };
 
 pub struct VulkanRenderer {
+    pub(crate) renderer: Arc<RendererShared>,
+}
+
+pub(crate) struct RendererShared {
     pub(crate) entry:              ash::Entry,
     pub(crate) instance:           ash::Instance,
     pub(crate) debug_utils_loader: debug_utils::Instance,
@@ -126,10 +130,12 @@ impl VulkanRenderer {
         };
 
         Ok(VulkanRenderer {
-            entry,
-            instance,
-            debug_utils_loader,
-            debug_callback,
+            renderer: Arc::new(RendererShared {
+                entry,
+                instance,
+                debug_utils_loader,
+                debug_callback,
+            }),
         })
     }
 }
@@ -248,11 +254,11 @@ impl Renderer for VulkanRenderer {
         Ok(details)
     }
 
-    fn create_device<'a, L: DispatcherList>(
-        &'a self,
+    fn create_device<L: DispatcherList>(
+        &self,
         device_id:   DeviceId,
         dispatchers: L,
-    ) -> Result<<Self::A as Api>::Device<'a, L>, Box<dyn Error>> {
+    ) -> Result<<Self::A as Api>::Device<L>, Box<dyn Error>> {
         let physical_devices = unsafe {
             self.instance
                 .enumerate_physical_devices()
@@ -402,10 +408,10 @@ impl Renderer for VulkanRenderer {
     }
 
     #[allow(refining_impl_trait)]
-    fn create_swapchain<'a>(
-        &'a self,
-        create_desc: SwapchainCreateDesc<'a, '_, Self::A>,
-    ) -> Result<<Self::A as Api>::Swapchain<'a>, Box<dyn Error>> {
+    fn create_swapchain(
+        &self,
+        create_desc: SwapchainCreateDesc<'_, Self::A>,
+    ) -> Result<<Self::A as Api>::Swapchain, Box<dyn Error>> {
         let resource_manager = create_desc.resource_manager;
         let surface          = create_desc.surface;
         let old_swapchain    = create_desc.old_swapchain;

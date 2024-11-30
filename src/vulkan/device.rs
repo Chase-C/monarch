@@ -22,8 +22,8 @@ use super::{
     VulkanApi,
 };
 
-pub struct VulkanDevice<'a, L: DispatcherList> {
-    pub(crate) instance:          &'a ash::Instance,
+pub struct VulkanDevice<L: DispatcherList> {
+    pub(crate) instance:          &ash::Instance,
     pub(crate) device:            ash::Device,
     pub(crate) physical_device:   vk::PhysicalDevice,
     pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
@@ -39,14 +39,14 @@ pub(crate) struct DispatchQueueDesc {
     pub(crate) priority:     Priority,
 }
 
-impl<'a, L: DispatcherList> Device<L> for VulkanDevice<'a, L> {
+impl<L: DispatcherList> Device<L> for VulkanDevice<L> {
     type A = VulkanApi;
 
-    fn device_resources<'b>(
-        &'b mut self,
+    fn device_resources(
+        &mut self,
     ) -> Result<(
-        <Self::A as Api>::ResourceManager<'b>,
-        L::Output<<Self::A as Api>::Dispatcher<'b>>,
+        <Self::A as Api>::ResourceManager,
+        L::Output<<Self::A as Api>::Dispatcher>,
     ), Box<dyn Error>> {
         let dispatchers = self.queue_slots.iter()
             .map(|slot| {
@@ -139,7 +139,7 @@ impl<'a, L: DispatcherList> Device<L> for VulkanDevice<'a, L> {
     }
 }
 
-impl<'a, L: DispatcherList> Drop for VulkanDevice<'a, L> {
+impl<L: DispatcherList> Drop for VulkanDevice<L> {
     fn drop(&mut self) {
         unsafe {
             debug!("dropping Vulkan device");

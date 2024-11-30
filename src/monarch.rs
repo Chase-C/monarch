@@ -7,13 +7,13 @@ pub trait Api {
     type Renderer: Renderer<A = Self>;
     type Surface:  Surface<A = Self>;
 
-    type ResourceManager<'a>: ResourceManager<A = Self>;
-    type Swapchain<'a>:       Swapchain<A = Self>;
-    type Dispatcher<'a>:      DispatcherInternal<A = Self>;
-    type Frame<'a>:           FrameInternal<A = Self>;
-    type PassRenderer<'a>:    PassRenderer<A = Self>;
+    type ResourceManager: ResourceManager<A = Self>;
+    type Swapchain:       Swapchain<A = Self>;
+    type Dispatcher:      DispatcherInternal<A = Self>;
+    type Frame:           FrameInternal<A = Self>;
+    type PassRenderer:    PassRenderer<A = Self>;
 
-    type Device<'a, L: types::DispatcherList>: Device<L, A = Self>;
+    type Device<L: types::DispatcherList>: Device<L, A = Self>;
 }
 
 pub trait Renderer {
@@ -29,11 +29,11 @@ pub trait Renderer {
         surface: Option<&<Self::A as Api>::Surface>,
     ) -> Result<Vec<types::DeviceDetails>, Box<dyn Error>>;
 
-    fn create_device<'a, L: types::DispatcherList>(
-        &'a self,
+    fn create_device<L: types::DispatcherList>(
+        &self,
         device_id:   types::DeviceId,
         dispatchers: L,
-    ) -> Result<<Self::A as Api>::Device<'a, L>, Box<dyn Error>>;
+    ) -> Result<<Self::A as Api>::Device<L>, Box<dyn Error>>;
 
     /*
     fn get_surface_capabilities(
@@ -43,20 +43,20 @@ pub trait Renderer {
     ) -> Result<types::SurfaceDetails, Box<dyn Error>>;
     */
 
-    fn create_swapchain<'a>(
-        &'a self,
-        create_desc: types::SwapchainCreateDesc<'a, '_, Self::A>,
-    ) -> Result<<Self::A as Api>::Swapchain<'a>, Box<dyn Error>>;
+    fn create_swapchain(
+        &self,
+        create_desc: types::SwapchainCreateDesc<'_, Self::A>,
+    ) -> Result<<Self::A as Api>::Swapchain, Box<dyn Error>>;
 }
 
 pub trait Device<L: types::DispatcherList> {
     type A: Api;
 
-    fn device_resources<'a>(
-        &'a mut self,
+    fn device_resources(
+        &mut self,
     ) -> Result<(
-        <Self::A as Api>::ResourceManager<'a>,
-        L::Output<<Self::A as Api>::Dispatcher<'a>>,
+        <Self::A as Api>::ResourceManager,
+        L::Output<<Self::A as Api>::Dispatcher>,
     ), Box<dyn Error>>;
 }
 

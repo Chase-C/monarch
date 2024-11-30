@@ -16,7 +16,7 @@ use super::{
     VulkanApi,
 };
 
-pub struct VulkanDispatcher<'a> {
+pub struct VulkanDispatcher {
     pub(crate) device:         &'a ash::Device,
     pub(crate) resources:      &'a RwLock<VulkanResources>,
     pub(crate) capabilities:   types::DispatchCapabilities,
