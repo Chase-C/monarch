@@ -1,11 +1,11 @@
-use log::{ LevelFilter, info };
+use log::{ debug, info, LevelFilter };
 
 use monarch::{
     types,
     vulkan::{renderer::VulkanRenderer, VulkanApi},
+    Api,
     Device,
     Dispatcher,
-    DispatcherInternal,
     PassRenderer,
     Renderer,
     ResourceManager,
@@ -14,7 +14,7 @@ use monarch::{
 
 use raw_window_handle::HasDisplayHandle;
 use winit::{
-    event::{ Event, WindowEvent },
+    event::WindowEvent,
     event_loop::{ EventLoop, ControlFlow },
     window::Window,
 };
@@ -40,30 +40,26 @@ const VERTICES: [ Vertex; 3 ] = [
     },
 ];
 
-struct AppState<'a, A: monarch::Api, L: types::DispatcherList> {
-    pub api:              A,
-    pub window:           Window,
-    pub renderer:         A::Renderer,
-    pub device:           A::Device<'a, L>,
-    pub swapchain:        A::Swapchain<'a>,
-    pub resource_manager: A::ResourceManager<'a>,
-    pub dispatchers:      L::Output<A::Dispatcher<'a>>,
+struct AppState<A: monarch::Api> {
+    pub window:        winit::window::Window,
+    pub swapchain:     A::Swapchain,
+    pub dispatcher:    Dispatcher<A::Dispatcher, (types::Graphics, (), (), types::Present)>,
+    pub shader:        types::Handle<types::Shader>,
+    pub vertex_buffer: types::Handle<types::Buffer>,
 }
 
-struct App<'a, A, L, F>
-    where A: monarch::Api,
-          L: types::DispatcherList,
-          F: FnMut(&winit::event_loop::ActiveEventLoop) -> Result<AppState<'a, A, L>, Box<dyn std::error::Error>>,
+struct App<A, F>
+where A: monarch::Api,
+      F: FnMut(&winit::event_loop::ActiveEventLoop) -> Result<AppState<A>, Box<dyn std::error::Error>>,
 {
     pub builder: F,
-    pub state: Option<AppState<'a, A, L>>,
-    pub frame: u32,
+    pub state:   Option<AppState<A>>,
+    pub frame:   u32,
 }
 
-impl<'a, A, L, F> App<'a, A, L, F>
+impl<A, F> App<A, F>
     where A: monarch::Api,
-          L: types::DispatcherList,
-          F: FnMut(&winit::event_loop::ActiveEventLoop) -> Result<AppState<'a, A, L>, Box<dyn std::error::Error>>,
+          F: FnMut(&winit::event_loop::ActiveEventLoop) -> Result<AppState<A>, Box<dyn std::error::Error>>,
 {
     pub fn new(
         builder: F,
@@ -72,10 +68,9 @@ impl<'a, A, L, F> App<'a, A, L, F>
     }
 }
 
-impl<'a, A, L, F> winit::application::ApplicationHandler for App<'a, A, L, F>
+impl<A, F> winit::application::ApplicationHandler for App<A, F>
     where A: monarch::Api,
-          L: types::DispatcherList,
-          F: FnMut(&winit::event_loop::ActiveEventLoop) -> Result<AppState<'a, A, L>, Box<dyn std::error::Error>>,
+          F: FnMut(&winit::event_loop::ActiveEventLoop) -> Result<AppState<A>, Box<dyn std::error::Error>>,
 {
     fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
         if self.state.is_none() {
@@ -91,6 +86,8 @@ impl<'a, A, L, F> winit::application::ApplicationHandler for App<'a, A, L, F>
     ) {
         match event {
             WindowEvent::CloseRequested => {
+                debug!("Closing window");
+                event_loop.exit();
             },
             WindowEvent::RedrawRequested => {
                 if self.frame % 60 == 0 {
@@ -98,12 +95,13 @@ impl<'a, A, L, F> winit::application::ApplicationHandler for App<'a, A, L, F>
                 }
 
                 self.frame += 1;
+                let state = self.state.as_mut().unwrap();
 
-                render(
-                    &mut self.state.unwrap().dispatchers.0,
-                    &self.state.unwrap().swapchain,
-                    self.state.unwrap().shader,
-                    self.state.unwrap().vertex_buffer,
+                render::<A>(
+                    &mut state.dispatcher,
+                    state.swapchain.clone(),
+                    state.shader,
+                    state.vertex_buffer,
                 ).expect("Rendering failed");
             }
             _ => (),
@@ -151,15 +149,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         let mut device = renderer.create_device(device_id.unwrap(), (
             types::DispatcherDesc::<(types::Graphics, types::Present)>::new(),
-            //types::DispatcherDesc::<(types::Graphics, types::Compute, types::Transfer)>::new(),
-            //types::DispatcherDesc::<types::Transfer>::new(),
         ))?;
 
-        let (mut resource_manager, mut dispatchers) = device.device_resources()?;
+        let (mut resource_manager, dispatchers) = device.device_resources()?;
 
         let swapchain = renderer.create_swapchain(types::SwapchainCreateDesc {
-            resource_manager: &resource_manager,
-            surface:          &surface,
+            resource_manager: resource_manager.clone(),
+            surface:          surface.clone(),
             format:           types::ImageFormat::B8G8R8A8SRGB,
             usage:            types::ImageUsage::Color,
             present_mode:     types::PresentMode::Fifo,
@@ -204,14 +200,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         resource_manager.copy_slice_to_buffer(vertex_buffer, &VERTICES)?;
 
-        Ok(AppState {
-            api: VulkanApi { },
+        Ok(AppState::<VulkanApi> {
             window,
-            renderer,
-            device,
             swapchain,
-            resource_manager,
-            dispatchers,
+            shader,
+            vertex_buffer,
+            dispatcher: dispatchers.0,
         })
     });
 
@@ -221,9 +215,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn render<'a, T: DispatcherInternal>(
-    dispatcher:    &'a mut Dispatcher<T, (types::Graphics, (), (), types::Present)>,
-    swapchain:     &'a T::Swapchain<'a>,
+fn render<A: Api>(
+    dispatcher:    &mut Dispatcher<A::Dispatcher, (types::Graphics, (), (), types::Present)>,
+    swapchain:     <A as Api>::Swapchain,
     //dispatcher:    &mut MonarchGraphicsDispatcher + MonarchPresentDispatcher,
     shader:        types::Handle<types::Shader>,
     vertex_buffer: types::Handle<types::Buffer>,

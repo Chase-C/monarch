@@ -22,11 +22,11 @@ impl Api for VulkanApi {
     type Renderer = renderer::VulkanRenderer;
     type Surface  = surface::VulkanSurface;
 
-    type ResourceManager<'a> = resource_manager::VulkanResourceManager<'a>;
-    type Swapchain<'a>       = swapchain::VulkanSwapchain<'a>;
-    type Dispatcher<'a>      = dispatcher::VulkanDispatcher<'a>;
-    type Frame<'a>           = frame::VulkanFrame<'a>;
-    type PassRenderer<'a>    = pass_renderer::VulkanPassRenderer<'a>;
+    type ResourceManager = resource_manager::VulkanResourceManager;
+    type Swapchain       = swapchain::VulkanSwapchain;
+    type Dispatcher      = dispatcher::VulkanDispatcher;
+    type Frame           = frame::VulkanFrame;
+    type PassRenderer    = pass_renderer::VulkanPassRenderer;
 
-    type Device<'a, L: DispatcherList> = device::VulkanDevice<'a, L>;
+    type Device<L: DispatcherList> = device::VulkanDevice<L>;
 }

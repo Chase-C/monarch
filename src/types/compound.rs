@@ -7,8 +7,8 @@ use crate::{
     Api,
 };
 
-pub struct BeginFrameDesc<'a, T: Swapchain> {
-    pub swapchain: Option<&'a T>,
+pub struct BeginFrameDesc<T: Swapchain> {
+    pub swapchain: Option<T>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,11 +46,11 @@ pub struct SurfaceDetails {
     pub current_extent:    Extent2D<u32>,
 }
 
-pub struct SwapchainCreateDesc<'a, A>
+pub struct SwapchainCreateDesc<A>
 where A: Api,
 {
-    pub resource_manager: &'a A::ResourceManager,
-    pub surface:          &'a A::Surface,
+    pub resource_manager: A::ResourceManager,
+    pub surface:          A::Surface,
     pub format:           ImageFormat,
     pub usage:            ImageUsage,
     pub present_mode:     PresentMode,

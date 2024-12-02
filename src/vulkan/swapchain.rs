@@ -3,7 +3,7 @@ use ash::khr::swapchain;
 
 use std::{
     error::Error,
-    sync::RwLock,
+    sync::{ atomic, Arc, RwLock },
 };
 
 use crate::{
@@ -11,17 +11,27 @@ use crate::{
     types,
 };
 
-use super::VulkanApi;
+use super::{
+    device::DeviceShared,
+    surface::SurfaceShared,
+    VulkanApi,
+};
 
-pub struct VulkanSwapchain<'a> {
-    pub(crate) device:           &'a ash::Device,
+#[derive(Clone)]
+pub struct VulkanSwapchain {
+    pub(crate) shared: Arc<SwapchainShared>,
+}
+
+pub(crate) struct SwapchainShared {
+    pub(crate) device:           Arc<DeviceShared>,
+    pub(crate) surface:          Arc<SurfaceShared>,
     pub(crate) swapchain_loader: swapchain::Device,
     pub(crate) swapchain:        vk::SwapchainKHR,
     pub(crate) image_format:     vk::Format,
     pub(crate) image_usage:      vk::ImageUsageFlags,
     pub(crate) image_extent:     vk::Extent2D,
     pub(crate) images:           RwLock<Vec<SwapchainImage>>,
-    pub(crate) recreated:        bool,
+    pub(crate) recreated:        atomic::AtomicBool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -33,19 +43,19 @@ pub(crate) struct SwapchainImage {
     pub(crate) image_index:  u32,
 }
 
-impl<'a> Swapchain for VulkanSwapchain<'a> {
+impl Swapchain for VulkanSwapchain {
     type A = VulkanApi;
 
     fn image_format(&self) -> types::ImageFormat {
-        self.image_format.into()
+        self.shared.image_format.into()
     }
 
     fn image_usage(&self)  -> types::ImageUsage {
-        self.image_usage.into()
+        self.shared.image_usage.into()
     }
 }
 
-impl<'a> VulkanSwapchain<'a> {
+impl SwapchainShared {
     pub(crate) fn pop_next_image(
         &self,
         acquire_semaphore: &vk::Semaphore,
@@ -77,16 +87,16 @@ impl<'a> VulkanSwapchain<'a> {
     }
 }
 
-impl<'a> Drop for VulkanSwapchain<'a> {
+impl Drop for SwapchainShared {
     fn drop(&mut self) {
-        if self.recreated {
+        if self.recreated.load(atomic::Ordering::Relaxed) {
             return;
         }
 
         let images = self.images.read().unwrap();
         unsafe {
             for image in images.iter() {
-                self.device.destroy_image_view(image.image_view, None);
+                self.device.device.destroy_image_view(image.image_view, None);
             }
 
             self.swapchain_loader.destroy_swapchain(self.swapchain, None);

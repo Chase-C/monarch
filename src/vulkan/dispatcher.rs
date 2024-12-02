@@ -2,7 +2,7 @@ use ash::vk;
 use std::{
     collections::VecDeque,
     error::Error,
-    sync::RwLock,
+    sync::{ Arc, RwLock },
 };
 
 use crate::{
@@ -10,15 +10,17 @@ use crate::{
 };
 
 use super::{
-    frame::{ SwapchainFrame, VulkanFrame },
-    resource_manager::VulkanResources,
-    swapchain::VulkanSwapchain,
+    device::DeviceShared,
+    frame::{ FrameShared, SwapchainFrame, VulkanFrame },
     VulkanApi,
 };
 
 pub struct VulkanDispatcher {
-    pub(crate) device:         &'a ash::Device,
-    pub(crate) resources:      &'a RwLock<VulkanResources>,
+    pub(crate) shared: Arc<DispatcherShared>,
+}
+
+pub(crate) struct DispatcherShared {
+    pub(crate) device:         Arc<DeviceShared>,
     pub(crate) capabilities:   types::DispatchCapabilities,
     pub(crate) priority:       types::Priority,
     pub(crate) queue:          vk::Queue,
@@ -28,6 +30,7 @@ pub struct VulkanDispatcher {
     pub(crate) frames:         RwLock<VecDeque<VulkanDispatchFrame>>,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct VulkanDispatchFrame {
     pub(crate) command_pool:      vk::CommandPool,
     pub(crate) command_buffer:    vk::CommandBuffer,
@@ -42,15 +45,15 @@ pub(crate) struct SyncObjects {
     pub(crate) in_flight_fence: vk::Fence,
 }
 
-impl<'a> DispatcherInternal for VulkanDispatcher<'a> {
+impl DispatcherInternal for VulkanDispatcher {
     type A = VulkanApi;
 
-    fn begin_frame<'b>(
-        &'b mut self,
-        desc: types::BeginFrameDesc<'b, VulkanSwapchain<'b>>,
-    ) -> Result<<Self::A as Api>::Frame<'b>, Box<dyn Error>> {
-        let device = &self.device;
-        let frame  = self.frames.write().unwrap().pop_front().unwrap();
+    fn begin_frame(
+        &self,
+        desc: types::BeginFrameDesc<<Self::A as Api>::Swapchain>,
+    ) -> Result<<Self::A as Api>::Frame, Box<dyn Error>> {
+        let device = &self.shared.device.device;
+        let frame  = self.shared.frames.write().unwrap().pop_front().ok_or("No available frames")?;
 
         unsafe {
             device.wait_for_fences(&[ frame.sync_objects.in_flight_fence ], true, std::u64::MAX)?;
@@ -63,11 +66,9 @@ impl<'a> DispatcherInternal for VulkanDispatcher<'a> {
         }
 
         let swapchain_opt = desc.swapchain.map(|swapchain| -> Result<SwapchainFrame, Box<dyn Error>> {
-            let swapchain: &VulkanSwapchain = swapchain.try_into()?;
-
-            let resources         = self.resources.read().unwrap();
+            let resources         = self.shared.device.resources.read().unwrap();
             let acquire_semaphore = resources.semaphores.get(frame.sync_objects.image_acquired.key).ok_or("Unable to find semaphore")?;
-            let swapchain_image   = swapchain.pop_next_image(&acquire_semaphore)?;
+            let swapchain_image   = swapchain.shared.pop_next_image(&acquire_semaphore)?;
 
             let image_memory_barrier = vk::ImageMemoryBarrier2::default()
                 .old_layout(vk::ImageLayout::UNDEFINED)
@@ -92,19 +93,16 @@ impl<'a> DispatcherInternal for VulkanDispatcher<'a> {
                 device.cmd_pipeline_barrier2(frame.command_buffer, &dependency_info);
             }
 
-            Ok(SwapchainFrame {
-                swapchain_image,
-                swapchain:        &swapchain.swapchain,
-                swapchain_loader: &swapchain.swapchain_loader,
-            })
+            Ok(SwapchainFrame { swapchain: swapchain.shared.clone(), swapchain_image })
         }).transpose()?;
 
         Ok(VulkanFrame {
-            device:           &self.device,
-            resources:        &self.resources,
-            dispatch_frame:   frame,
-            queue:            self.queue,
-            swapchain_opt,
+            shared: Arc::new(FrameShared {
+                dispatcher:     self.shared.clone(),
+                dispatch_frame: frame,
+                queue:          self.shared.queue,
+                swapchain_opt,
+            }),
         })
     }
 }

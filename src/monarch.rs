@@ -8,7 +8,7 @@ pub trait Api {
     type Surface:  Surface<A = Self>;
 
     type ResourceManager: ResourceManager<A = Self>;
-    type Swapchain:       Swapchain<A = Self>;
+    type Swapchain:       Swapchain<A = Self> + Clone;
     type Dispatcher:      DispatcherInternal<A = Self>;
     type Frame:           FrameInternal<A = Self>;
     type PassRenderer:    PassRenderer<A = Self>;
@@ -45,7 +45,7 @@ pub trait Renderer {
 
     fn create_swapchain(
         &self,
-        create_desc: types::SwapchainCreateDesc<'_, Self::A>,
+        create_desc: types::SwapchainCreateDesc<Self::A>,
     ) -> Result<<Self::A as Api>::Swapchain, Box<dyn Error>>;
 }
 
@@ -115,18 +115,18 @@ where T: DispatcherInternal {
 pub trait DispatcherInternal {
     type A: Api;
 
-    fn begin_frame<'a>(
-        &'a mut self,
-        desc: types::BeginFrameDesc<'a, <Self::A as Api>::Swapchain<'a>>,
-    ) -> Result<<Self::A as Api>::Frame<'a>, Box<dyn Error>>;
+    fn begin_frame(
+        &self,
+        desc: types::BeginFrameDesc<<Self::A as Api>::Swapchain>,
+    ) -> Result<<Self::A as Api>::Frame, Box<dyn Error>>;
 }
 
 impl<T, C> Dispatcher<T, C>
 where T: DispatcherInternal {
-    pub fn begin_frame<'a>(
-        &'a mut self,
-        desc: types::BeginFrameDesc<'a, <T::A as Api>::Swapchain<'a>>,
-    ) -> Result<Frame<<T::A as Api>::Frame<'a>, C>, Box<dyn Error>> {
+    pub fn begin_frame(
+        &self,
+        desc: types::BeginFrameDesc<<T::A as Api>::Swapchain>,
+    ) -> Result<Frame<<T::A as Api>::Frame, C>, Box<dyn Error>> {
         let internal = self.internal.begin_frame(desc)?;
         Ok(Frame { internal, capabilities: std::marker::PhantomData })
     }
@@ -141,14 +141,14 @@ where T: FrameInternal {
 pub trait FrameInternal {
     type A: Api;
 
-    fn begin_rendering<'a>(
-        &'a self,
+    fn begin_rendering(
+        &self,
         desc: types::PassRendererDesc,
-    ) -> Result<<Self::A as Api>::PassRenderer<'a>, Box<dyn Error>>;
+    ) -> Result<<Self::A as Api>::PassRenderer, Box<dyn Error>>;
 
     fn end_rendering(
         &self,
-        pass_renderer: <Self::A as Api>::PassRenderer<'_>,
+        pass_renderer: <Self::A as Api>::PassRenderer,
     ) -> Result<(), Box<dyn Error>>;
 
     fn submit(
@@ -171,16 +171,16 @@ where T: FrameInternal {
 
 impl<T, A, B, C> Frame<T, (types::Graphics, A, B, C)>
 where T: FrameInternal {
-    pub fn begin_rendering<'a>(
-        &'a self,
+    pub fn begin_rendering(
+        &self,
         desc: types::PassRendererDesc,
-    ) -> Result<<T::A as Api>::PassRenderer<'a>, Box<dyn Error>> {
+    ) -> Result<<T::A as Api>::PassRenderer, Box<dyn Error>> {
         self.internal.begin_rendering(desc)
     }
 
     pub fn end_rendering(
         &self,
-        pass_renderer: <T::A as Api>::PassRenderer<'_>,
+        pass_renderer: <T::A as Api>::PassRenderer,
     ) -> Result<(), Box<dyn Error>> {
         self.internal.end_rendering(pass_renderer)
     }

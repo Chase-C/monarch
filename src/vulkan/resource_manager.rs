@@ -4,7 +4,7 @@ use std::{
     error::Error,
     ffi::CString,
     io::Cursor,
-    sync::RwLock,
+    sync::{ Arc, RwLock },
 };
 
 use crate::{
@@ -16,21 +16,15 @@ use crate::{
 
 use super::{
     allocate::VulkanAllocator,
+    device::DeviceShared,
     types::{ VkBindGroup, VkBindGroupLayout, VkBuffer, VkSemaphore, VkShader, VkTexture },
     VulkanApi,
 };
 
-pub struct VulkanResourceManager<'a> {
-    pub(crate) device:            &'a ash::Device,
-    pub(crate) resources:         &'a RwLock<VulkanResources>,
-    pub(crate) allocator:         RwLock<allocate::Allocator<VulkanAllocator<'a>>>,
-    pub(crate) physical_device:   vk::PhysicalDevice,
-    pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
-}
-
-pub(crate) struct TransferOperation {
-    pub(crate) fence:     vk::Fence,
-    pub(crate) semaphore: vk::Semaphore,
+#[derive(Clone)]
+pub struct VulkanResourceManager {
+    pub(crate) device:    Arc<DeviceShared>,
+    pub(crate) allocator: Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
 }
 
 #[derive(Default)]
@@ -43,7 +37,7 @@ pub(crate) struct VulkanResources {
     pub(crate) semaphores:         SlotMap<DefaultKey, VkSemaphore>,
 }
 
-impl<'a> ResourceManager for VulkanResourceManager<'a> {
+impl ResourceManager for VulkanResourceManager {
     type A = VulkanApi;
 
     fn create_bind_group_layout(
@@ -98,14 +92,14 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
 
         layout_create_info = layout_create_info.bindings(&bindings);
         let descriptor_set_layout = unsafe {
-            self.device.create_descriptor_set_layout(&layout_create_info, None)?
+            self.device.device.create_descriptor_set_layout(&layout_create_info, None)?
         };
 
         let descriptor_counts = bindings.iter()
             .map(|binding| binding.descriptor_count)
             .collect();
 
-        let mut resources = self.resources.write().unwrap();
+        let mut resources = self.device.resources.write().unwrap();
         let key = resources.bind_group_layouts.insert(VkBindGroupLayout {
             descriptor_set_layout,
             descriptor_counts,
@@ -119,7 +113,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
         &self,
         bind_group_desc: &types::BindGroupDesc,
     ) -> Result<types::Handle<types::BindGroup>, Box<dyn Error>> {
-        let resources = self.resources.read().unwrap();
+        let resources = self.device.resources.read().unwrap();
         let bind_group_layout = resources.bind_group_layouts
             .get(bind_group_desc.layout.key)
             .ok_or("Unable to find bind group layout")?;
@@ -147,7 +141,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
         }
 
         let descriptor_pool = unsafe {
-            self.device.create_descriptor_pool(&descriptor_pool_create_info, None)?
+            self.device.device.create_descriptor_pool(&descriptor_pool_create_info, None)?
         };
 
         let mut variable_allocate_info = vk::DescriptorSetVariableDescriptorCountAllocateInfo::default()
@@ -160,10 +154,10 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
             .push_next(&mut variable_allocate_info);
 
         let descriptor_set = unsafe {
-            self.device.allocate_descriptor_sets(&descriptor_set_allocate_info)?[0]
+            self.device.device.allocate_descriptor_sets(&descriptor_set_allocate_info)?[0]
         };
 
-        let mut resources = self.resources.write().unwrap();
+        let mut resources = self.device.resources.write().unwrap();
         let key = resources.bind_groups.insert(VkBindGroup {
             descriptor_pool,
             descriptor_set,
@@ -176,7 +170,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
         &mut self,
         shader_desc: &types::ShaderDesc,
     ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
-        let resources = self.resources.read().unwrap();
+        let resources = self.device.resources.read().unwrap();
         let bind_group_layouts = shader_desc.bind_groups
             .iter()
             .map(|layout| {
@@ -201,11 +195,11 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
         let fragment_shader_info = vk::ShaderModuleCreateInfo::default().code(&fragment_code);
 
         let vertex_shader_module = unsafe {
-            self.device.create_shader_module(&vertex_shader_info, None)?
+            self.device.device.create_shader_module(&vertex_shader_info, None)?
         };
 
         let fragment_shader_module = unsafe {
-            self.device.create_shader_module(&fragment_shader_info, None)?
+            self.device.device.create_shader_module(&fragment_shader_info, None)?
         };
 
         let vertex_entry_name   = CString::new(shader_desc.vertex_shader.entry_point.clone())?;
@@ -230,7 +224,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
             .set_layouts(&descriptor_set_layouts);
 
         let pipeline_layout = unsafe {
-            self.device.create_pipeline_layout(&layout_create_info, None)?
+            self.device.device.create_pipeline_layout(&layout_create_info, None)?
         };
 
         let mut vertex_input_binding_descriptions   = Vec::new();
@@ -402,7 +396,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
             .push_next(&mut rendering_create_info);
 
         let graphics_pipelines = unsafe {
-            self.device
+            self.device.device
                 .create_graphics_pipelines(vk::PipelineCache::null(), &[ graphic_pipeline_info ], None)
                 .expect("Unable to create graphics pipeline")
         };
@@ -410,7 +404,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
         drop(resources);
 
         let graphic_pipeline = graphics_pipelines[0];
-        let mut resources = self.resources.write().unwrap();
+        let mut resources = self.device.resources.write().unwrap();
         let key = resources.shaders.insert(VkShader {
             pipeline: graphic_pipeline,
             pipeline_layout,
@@ -433,7 +427,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
 
         let buffer = unsafe {
-            self.device.create_buffer(&buffer_create_info, None)?
+            self.device.device.create_buffer(&buffer_create_info, None)?
         };
 
         let mut allocator = self.allocator.write().unwrap();
@@ -445,7 +439,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
         })?;
 
         unsafe {
-            self.device.bind_buffer_memory(
+            self.device.device.bind_buffer_memory(
                 buffer,
                 allocation.memory().device_memory,
                 allocation.offset() as _,
@@ -454,7 +448,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
 
         let size      = allocation.size() as u64;
         let vk_buffer = VkBuffer { buffer, allocation: Some(allocation), size };
-        let key       = self.resources.write().unwrap().buffers.insert(vk_buffer);
+        let key       = self.device.resources.write().unwrap().buffers.insert(vk_buffer);
 
         Ok(types::Handle::new(key))
     }
@@ -488,7 +482,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
             .initial_layout(vk::ImageLayout::UNDEFINED);
 
         let image = unsafe {
-            self.device.create_image(&image_create_info, None)?
+            self.device.device.create_image(&image_create_info, None)?
         };
 
         let mut allocator = self.allocator.write().unwrap();
@@ -500,7 +494,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
         })?;
 
         unsafe {
-            self.device.bind_image_memory(
+            self.device.device.bind_image_memory(
                 image,
                 allocation.memory().device_memory,
                 allocation.offset() as _,
@@ -520,7 +514,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
             });
 
         let image_view = unsafe {
-            self.device.create_image_view(&image_view_create_info, None)?
+            self.device.device.create_image_view(&image_view_create_info, None)?
         };
 
         let sampler = texture_desc.sampler.as_ref().map(|sampler_desc| {
@@ -543,7 +537,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
                 .mip_lod_bias(0.0);
 
             unsafe {
-                self.device.create_sampler(&sampler_create_info, None)
+                self.device.device.create_sampler(&sampler_create_info, None)
             }
         }).transpose()?;
 
@@ -556,7 +550,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
             swapchain_image: false,
         };
 
-        let key = self.resources
+        let key = self.device.resources
             .write()
             .unwrap()
             .textures
@@ -570,7 +564,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
         buffer: types::Handle<types::Buffer>,
         slice:  &[T],
     ) -> Result<(), Box<dyn Error>> {
-        let resources = self.resources.read().unwrap();
+        let resources = self.device.resources.read().unwrap();
         let buffer    = resources.buffers.get(buffer.key).unwrap();
 
         if let Some(mut slab) = buffer.allocation.as_ref().and_then(|alloc| alloc.mapped_slab()) {
@@ -583,7 +577,7 @@ impl<'a> ResourceManager for VulkanResourceManager<'a> {
     }
 }
 
-impl<'a> VulkanResourceManager<'a> {
+impl VulkanResourceManager {
     fn create_temp_buffer(
         &mut self,
         bytes: u32,

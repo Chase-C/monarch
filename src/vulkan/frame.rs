@@ -1,9 +1,8 @@
 use ash::vk;
-use ash::khr::swapchain;
 
 use std::{
     error::Error,
-    sync::RwLock,
+    sync::Arc,
 };
 
 use crate::{
@@ -13,37 +12,39 @@ use crate::{
 };
 
 use super::{
-    dispatcher::VulkanDispatchFrame,
+    dispatcher::{ DispatcherShared, VulkanDispatchFrame },
     pass_renderer::VulkanPassRenderer,
-    resource_manager::VulkanResources,
-    swapchain::SwapchainImage,
+    swapchain::{ SwapchainImage, SwapchainShared },
     VulkanApi
 };
 
-pub struct VulkanFrame<'a> {
-    pub(crate) device:         &'a ash::Device,
-    pub(crate) resources:      &'a RwLock<VulkanResources>,
+pub struct VulkanFrame {
+    pub(crate) shared: Arc<FrameShared>,
+}
+
+pub(crate) struct FrameShared {
+    pub(crate) dispatcher:     Arc<DispatcherShared>,
     pub(crate) dispatch_frame: VulkanDispatchFrame,
     pub(crate) queue:          vk::Queue,
-    pub(crate) swapchain_opt:  Option<SwapchainFrame<'a>>,
+    pub(crate) swapchain_opt:  Option<SwapchainFrame>,
 }
 
-pub(crate) struct SwapchainFrame<'a> {
-    pub(crate) swapchain:        &'a vk::SwapchainKHR,
-    pub(crate) swapchain_loader: &'a swapchain::Device,
-    pub(crate) swapchain_image:  SwapchainImage,
+pub(crate) struct SwapchainFrame {
+    pub(crate) swapchain:       Arc<SwapchainShared>,
+    pub(crate) swapchain_image: SwapchainImage,
 }
 
-impl<'a> FrameInternal for VulkanFrame<'a> {
+impl FrameInternal for VulkanFrame {
     type A = VulkanApi;
 
-    fn begin_rendering<'b>(
-        &'b self,
+    fn begin_rendering(
+        &self,
         desc: PassRendererDesc,
-    ) -> Result<<Self::A as Api>::PassRenderer<'b>, Box<dyn Error>> {
+    ) -> Result<<Self::A as Api>::PassRenderer, Box<dyn Error>> {
+        let device = &self.shared.dispatcher.device.device;
         let bounds = desc.draw_area.bounds
             .map(|bounds| bounds.into())
-            .or(self.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
+            .or(self.shared.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
                 extent: swap.swapchain_image.image_extent,
             }))
@@ -51,7 +52,7 @@ impl<'a> FrameInternal for VulkanFrame<'a> {
 
         let viewport = desc.draw_area.viewport
             .map(|viewport| viewport.into())
-            .or(self.swapchain_opt.as_ref().map(|swap| vk::Viewport {
+            .or(self.shared.swapchain_opt.as_ref().map(|swap| vk::Viewport {
                 x:         0.0,
                 y:         0.0,
                 width:     swap.swapchain_image.image_extent.width  as f32,
@@ -63,13 +64,13 @@ impl<'a> FrameInternal for VulkanFrame<'a> {
 
         let scissor = desc.draw_area.scissor
             .map(|scissor| scissor.into())
-            .or(self.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
+            .or(self.shared.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
                 extent: swap.swapchain_image.image_extent,
             }))
             .ok_or("No given scissor")?;
 
-        let resources = self.resources.read().unwrap();
+        let resources = self.shared.dispatcher.device.resources.read().unwrap();
         let color_attachments = desc.color_attachments.iter()
             .map(|attachment| {
                 let texture = resources.textures.get(attachment.key)
@@ -118,22 +119,20 @@ impl<'a> FrameInternal for VulkanFrame<'a> {
         }
 
         unsafe {
-            self.device.cmd_begin_rendering(self.dispatch_frame.command_buffer, &rendering_info);
-            self.device.cmd_set_viewport(self.dispatch_frame.command_buffer, 0, &[ viewport ]);
-            self.device.cmd_set_scissor(self.dispatch_frame.command_buffer, 0, &[ scissor ]);
+            device.cmd_begin_rendering(self.shared.dispatch_frame.command_buffer, &rendering_info);
+            device.cmd_set_viewport(self.shared.dispatch_frame.command_buffer, 0, &[ viewport ]);
+            device.cmd_set_scissor(self.shared.dispatch_frame.command_buffer, 0, &[ scissor ]);
         }
 
-        Ok(VulkanPassRenderer {
-            frame: self,
-        })
+        Ok(VulkanPassRenderer { frame: self.shared.clone() })
     }
 
     fn end_rendering(
         &self,
-        _renderer: <Self::A as Api>::PassRenderer<'_>,
+        _renderer: <Self::A as Api>::PassRenderer,
     ) -> Result<(), Box<dyn Error>> {
         unsafe {
-            self.device.cmd_end_rendering(self.dispatch_frame.command_buffer);
+            self.shared.dispatcher.device.device.cmd_end_rendering(self.shared.dispatch_frame.command_buffer);
         }
 
         Ok(())
@@ -142,7 +141,7 @@ impl<'a> FrameInternal for VulkanFrame<'a> {
     fn submit(
         self,
     ) -> Result<(), Box<dyn Error>> {
-        self.swapchain_opt.as_ref().map(|swap| {
+        self.shared.swapchain_opt.as_ref().map(|swap| {
             let image_memory_barrier = vk::ImageMemoryBarrier2::default()
                 .old_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
                 .new_layout(vk::ImageLayout::PRESENT_SRC_KHR)
@@ -163,40 +162,40 @@ impl<'a> FrameInternal for VulkanFrame<'a> {
                 .image_memory_barriers(&barriers);
 
             unsafe {
-                self.device.cmd_pipeline_barrier2(
-                    self.dispatch_frame.command_buffer,
+                self.shared.dispatcher.device.device.cmd_pipeline_barrier2(
+                    self.shared.dispatch_frame.command_buffer,
                     &dependency_info,
                 );
             }
         });
 
-        let resources       = self.resources.read().unwrap();
-        let image_acquired  = resources.semaphores.get(self.dispatch_frame.sync_objects.image_acquired.key).ok_or("Unable to find semaphore")?;
-        let render_finished = resources.semaphores.get(self.dispatch_frame.sync_objects.render_finished.key).ok_or("Unable to find semaphore")?;
+        let resources       = self.shared.dispatcher.device.resources.read().unwrap();
+        let image_acquired  = resources.semaphores.get(self.shared.dispatch_frame.sync_objects.image_acquired.key).ok_or("Unable to find semaphore")?;
+        let render_finished = resources.semaphores.get(self.shared.dispatch_frame.sync_objects.render_finished.key).ok_or("Unable to find semaphore")?;
 
         let wait_semaphores   = [ *image_acquired ];
         let wait_mask         = [ vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT ];
         let signal_semaphores = [ *render_finished ];
 
         unsafe {
-            self.device.end_command_buffer(self.dispatch_frame.command_buffer)?;
-            let command_buffers = [ self.dispatch_frame.command_buffer ];
+            self.shared.dispatcher.device.device.end_command_buffer(self.shared.dispatch_frame.command_buffer)?;
+            let command_buffers = [ self.shared.dispatch_frame.command_buffer ];
             let submit_info = vk::SubmitInfo::default()
                 .wait_semaphores(&wait_semaphores)
                 .wait_dst_stage_mask(&wait_mask)
                 .command_buffers(&command_buffers)
                 .signal_semaphores(&signal_semaphores);
 
-            self.device.queue_submit(
-                self.queue,
+            self.shared.dispatcher.device.device.queue_submit(
+                self.shared.queue,
                 &[ submit_info ],
-                self.dispatch_frame.sync_objects.in_flight_fence,
+                self.shared.dispatch_frame.sync_objects.in_flight_fence,
             )?;
         }
 
-        self.swapchain_opt.as_ref().map(|swap| {
+        self.shared.swapchain_opt.as_ref().map(|swap| {
             let wait_semaphors = [ *render_finished ];
-            let swapchains     = [ *swap.swapchain ];
+            let swapchains     = [ swap.swapchain.swapchain ];
             let image_indices  = [ swap.swapchain_image.image_index ];
             let present_info   = vk::PresentInfoKHR::default()
                 .wait_semaphores(&wait_semaphors) // &base.rendering_complete_semaphore)
@@ -204,11 +203,16 @@ impl<'a> FrameInternal for VulkanFrame<'a> {
                 .image_indices(&image_indices);
 
             unsafe {
-                swap.swapchain_loader
-                    .queue_present(self.queue, &present_info)
+                swap.swapchain.swapchain_loader
+                    .queue_present(self.shared.queue, &present_info)
                     .unwrap();
             }
+
+            swap.swapchain.push_image(swap.swapchain_image).unwrap();
         });
+
+        let mut frames = self.shared.dispatcher.frames.write().unwrap();
+        frames.push_back(self.shared.dispatch_frame);
 
         Ok(())
     }
@@ -216,7 +220,7 @@ impl<'a> FrameInternal for VulkanFrame<'a> {
     fn swapchain_image(
         &self,
     ) -> crate::types::Handle<crate::types::Texture> {
-        self.swapchain_opt.as_ref()
+        self.shared.swapchain_opt.as_ref()
             .map(|swap| swap.swapchain_image.image_handle)
             .unwrap()
     }

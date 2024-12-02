@@ -4,7 +4,7 @@ use log::debug;
 use std::{
     collections::VecDeque,
     error::Error,
-    sync::RwLock,
+    sync::{ Arc, RwLock },
 };
 
 use crate::{
@@ -17,19 +17,24 @@ use crate::{
 
 use super::{
     allocate::VulkanAllocator,
-    dispatcher::{ SyncObjects, VulkanDispatchFrame, VulkanDispatcher },
+    dispatcher::{ DispatcherShared, SyncObjects, VulkanDispatchFrame, VulkanDispatcher },
+    renderer::RendererShared,
     resource_manager::{ VulkanResourceManager, VulkanResources },
     VulkanApi,
 };
 
 pub struct VulkanDevice<L: DispatcherList> {
-    pub(crate) instance:          &ash::Instance,
+    pub(crate) shared:  Arc<DeviceShared>,
+    pub(crate) phantom: std::marker::PhantomData<L>,
+}
+
+pub(crate) struct DeviceShared {
+    pub(crate) renderer:          Arc<RendererShared>,
     pub(crate) device:            ash::Device,
     pub(crate) physical_device:   vk::PhysicalDevice,
     pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
     pub(crate) resources:         RwLock<VulkanResources>,
     pub(crate) queue_slots:       Vec<DispatchQueueDesc>,
-    pub(crate) phantom:           std::marker::PhantomData<L>,
 }
 
 pub(crate) struct DispatchQueueDesc {
@@ -48,15 +53,15 @@ impl<L: DispatcherList> Device<L> for VulkanDevice<L> {
         <Self::A as Api>::ResourceManager,
         L::Output<<Self::A as Api>::Dispatcher>,
     ), Box<dyn Error>> {
-        let dispatchers = self.queue_slots.iter()
+        let dispatchers = self.shared.queue_slots.iter()
             .map(|slot| {
                 let queue = unsafe {
-                    self.device.get_device_queue(slot.queue_family as _, slot.queue_index as _)
+                    self.shared.device.get_device_queue(slot.queue_family as _, slot.queue_index as _)
                 };
 
                 let frames = (0..4).map(|_| {
                     let command_pool = unsafe {
-                        self.device.create_command_pool(
+                        self.shared.device.create_command_pool(
                             &vk::CommandPoolCreateInfo::default()
                                 .queue_family_index(slot.queue_family as _)
                                 .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
@@ -65,7 +70,7 @@ impl<L: DispatcherList> Device<L> for VulkanDevice<L> {
                     };
 
                     let command_buffer = unsafe {
-                        self.device.allocate_command_buffers(
+                        self.shared.device.allocate_command_buffers(
                             &vk::CommandBufferAllocateInfo::default()
                                 .command_pool(command_pool)
                                 .level(vk::CommandBufferLevel::PRIMARY)
@@ -75,13 +80,13 @@ impl<L: DispatcherList> Device<L> for VulkanDevice<L> {
 
                     let (image_acquired, render_finished, in_flight_fence) = unsafe {
                         (
-                            self.device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
-                            self.device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
-                            self.device.create_fence(&vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED), None)?,
+                            self.shared.device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
+                            self.shared.device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
+                            self.shared.device.create_fence(&vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED), None)?,
                         )
                     };
 
-                    let mut resource_writer = self.resources.write().unwrap();
+                    let mut resource_writer = self.shared.resources.write().unwrap();
                     let image_acquired  = Handle::new(resource_writer.semaphores.insert(image_acquired));
                     let render_finished = Handle::new(resource_writer.semaphores.insert(render_finished));
 
@@ -98,48 +103,41 @@ impl<L: DispatcherList> Device<L> for VulkanDevice<L> {
                 }).collect::<Result<VecDeque<_>, Box<dyn Error>>>()?;
 
                 Ok(VulkanDispatcher {
-                    device:       &self.device,
-                    resources:    &self.resources,
-                    capabilities: slot.capabilities,
-                    priority:     slot.priority,
-                    queue,
-                    family_index: slot.queue_family,
-                    queue_index:  slot.queue_index,
-                    temp_allocator: TempAllocator {
-                        blocks:      Vec::new(),
-                        unused:      Vec::new(),
-                        block_size:  64 * 1024 * 1024, // 64MB blocks
-                        byte_offset: 0,
-                    },
-                    frames: RwLock::new(frames),
+                    shared: Arc::new(DispatcherShared {
+                        device:       self.shared.clone(),
+                        capabilities: slot.capabilities,
+                        priority:     slot.priority,
+                        queue,
+                        family_index: slot.queue_family,
+                        queue_index:  slot.queue_index,
+                        temp_allocator: TempAllocator {
+                            blocks:      Vec::new(),
+                            unused:      Vec::new(),
+                            block_size:  64 * 1024 * 1024, // 64MB blocks
+                            byte_offset: 0,
+                        },
+                        frames: RwLock::new(frames),
+                    }),
                 })
             })
             .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
 
-        let allocator = RwLock::new(Allocator::new(AllocatorCreateDesc {
+        let allocator = Arc::new(RwLock::new(Allocator::new(AllocatorCreateDesc {
             device: VulkanAllocator::new(
-                &self.instance,
-                &self.device,
-                self.physical_device,
+                self.shared.clone(),
+                self.shared.physical_device,
             ),
             buffer_device_address: false,
             allocation_sizes: Default::default(),
-        }));
+        })));
 
+        let resource_manager  = VulkanResourceManager { device: self.shared.clone(), allocator };
         let typed_dispatchers = L::build_output(dispatchers);
-        let resource_manager = VulkanResourceManager {
-            allocator,
-            device:            &self.device,
-            resources:         &self.resources,
-            physical_device:   self.physical_device,
-            memory_properties: self.memory_properties,
-        };
-
         Ok((resource_manager, typed_dispatchers))
     }
 }
 
-impl<L: DispatcherList> Drop for VulkanDevice<L> {
+impl Drop for DeviceShared {
     fn drop(&mut self) {
         unsafe {
             debug!("dropping Vulkan device");

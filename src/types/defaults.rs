@@ -53,7 +53,7 @@ impl Default for PassRendererDesc {
     }
 }
 
-impl<'a, T> Default for BeginFrameDesc<'a, T>
+impl<T> Default for BeginFrameDesc<T>
 where T: Swapchain {
     fn default() -> Self {
         Self {

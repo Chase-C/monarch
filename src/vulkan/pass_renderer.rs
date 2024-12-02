@@ -1,4 +1,7 @@
-use std::error::Error;
+use std::{
+    error::Error,
+    sync::Arc,
+};
 
 use ash::vk;
 
@@ -7,21 +10,24 @@ use crate::{
     types::DrawDesc,
 };
 
-use super::{frame::VulkanFrame, VulkanApi};
+use super::{
+    frame::FrameShared,
+    VulkanApi,
+};
 
-pub struct VulkanPassRenderer<'a> {
-    pub(crate) frame: &'a VulkanFrame<'a>,
+pub struct VulkanPassRenderer {
+    pub(crate) frame: Arc<FrameShared>,
 }
 
-impl<'a> PassRenderer for VulkanPassRenderer<'a> {
+impl PassRenderer for VulkanPassRenderer {
     type A = VulkanApi;
 
     fn draw(
         &self,
         draw_desc: &DrawDesc,
     ) -> Result<(), Box<dyn Error>> {
-        let device    = &self.frame.device;
-        let resources = self.frame.resources.read().unwrap();
+        let device    = &self.frame.dispatcher.device.device;
+        let resources = self.frame.dispatcher.device.resources.read().unwrap();
         let shader    = resources.shaders.get(draw_desc.shader.key).ok_or("Unable to find shader")?;
 
         unsafe {
