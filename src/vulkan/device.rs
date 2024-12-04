@@ -53,6 +53,15 @@ impl<L: DispatcherList> Device<L> for VulkanDevice<L> {
         <Self::A as Api>::ResourceManager,
         L::Output<<Self::A as Api>::Dispatcher>,
     ), Box<dyn Error>> {
+        let allocator = Arc::new(RwLock::new(Allocator::new(AllocatorCreateDesc {
+            device: VulkanAllocator::new(
+                self.shared.clone(),
+                self.shared.physical_device,
+            ),
+            buffer_device_address: false,
+            allocation_sizes: Default::default(),
+        })));
+
         let dispatchers = self.shared.queue_slots.iter()
             .map(|slot| {
                 let queue = unsafe {
@@ -116,20 +125,12 @@ impl<L: DispatcherList> Device<L> for VulkanDevice<L> {
                             block_size:  64 * 1024 * 1024, // 64MB blocks
                             byte_offset: 0,
                         },
-                        frames: RwLock::new(frames),
+                        frames:     RwLock::new(frames),
+                        _allocator: allocator.clone(),
                     }),
                 })
             })
             .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
-
-        let allocator = Arc::new(RwLock::new(Allocator::new(AllocatorCreateDesc {
-            device: VulkanAllocator::new(
-                self.shared.clone(),
-                self.shared.physical_device,
-            ),
-            buffer_device_address: false,
-            allocation_sizes: Default::default(),
-        })));
 
         let resource_manager  = VulkanResourceManager { device: self.shared.clone(), allocator };
         let typed_dispatchers = L::build_output(dispatchers);

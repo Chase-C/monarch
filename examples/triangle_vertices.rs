@@ -17,26 +17,25 @@ struct Vertex {
 
 const VERTICES: [ Vertex; 3 ] = [
     Vertex {
-        pos:   [ -1.0, 1.0, 0.0, 1.0 ],
+        pos:   [ -0.5, 0.5, 0.0, 1.0 ],
         color: [  0.0, 1.0, 0.0, 1.0 ],
     },
     Vertex {
-        pos:   [ 1.0, 1.0, 0.0, 1.0 ],
+        pos:   [ 0.5, 0.5, 0.0, 1.0 ],
         color: [ 0.0, 0.0, 1.0, 1.0 ],
     },
     Vertex {
-        pos:   [ 0.0, -1.0, 0.0, 1.0 ],
+        pos:   [ 0.0, -0.5, 0.0, 1.0 ],
         color: [ 1.0,  0.0, 0.0, 1.0 ],
     },
 ];
 
 struct AppState<A: monarch::Api> {
-    pub swapchain:         A::Swapchain,
-    pub dispatcher:        monarch::Dispatcher<A::Dispatcher, (monarch::Graphics, (), (), monarch::Present)>,
-    pub shader:            monarch::Handle<monarch::Shader>,
-    pub vertex_buffer:     monarch::Handle<monarch::Buffer>,
-    pub _resource_manager: A::ResourceManager,
-    pub _window:           winit::window::Window,
+    pub swapchain:     A::Swapchain,
+    pub dispatcher:    monarch::Dispatcher<A::Dispatcher, (monarch::Graphics, (), (), monarch::Present)>,
+    pub shader:        monarch::Handle<monarch::Shader>,
+    pub vertex_buffer: monarch::Handle<monarch::Buffer>,
+    pub _window:       winit::window::Window,
 }
 
 struct App<A: monarch::Api> {
@@ -121,9 +120,8 @@ impl<A: monarch::Api> winit::application::ApplicationHandler for App<A> {
                 swapchain,
                 shader,
                 vertex_buffer,
-                dispatcher:        dispatchers.0,
-                _resource_manager: resource_manager,
-                _window:           window,
+                dispatcher: dispatchers.0,
+                _window:    window,
             });
         }
     }

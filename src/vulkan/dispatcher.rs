@@ -7,10 +7,15 @@ use std::{
 };
 
 use crate::{
-    temp_allocator, types, Api, DispatcherInternal
+    allocate,
+    temp_allocator,
+    types,
+    Api,
+    DispatcherInternal,
 };
 
 use super::{
+    allocate::VulkanAllocator,
     device::DeviceShared,
     frame::{ FrameShared, SwapchainFrame, VulkanFrame },
     VulkanApi,
@@ -29,6 +34,7 @@ pub(crate) struct DispatcherShared {
     pub(crate) queue_index:    u32,
     pub(crate) temp_allocator: temp_allocator::TempAllocator,
     pub(crate) frames:         RwLock<VecDeque<VulkanDispatchFrame>>,
+    pub(crate) _allocator:     Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
 }
 
 #[derive(Clone, Copy)]
