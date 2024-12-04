@@ -358,6 +358,7 @@ impl Renderer for VulkanRenderer {
 
         let queue_create_infos = queue_priorities.iter()
             .enumerate()
+            .filter(|(_, priorities)| priorities.len() > 0)
             .map(|(idx, priorities)| {
                 vk::DeviceQueueCreateInfo::default()
                     .queue_family_index(idx as _)
@@ -374,14 +375,14 @@ impl Renderer for VulkanRenderer {
         let features = vk::PhysicalDeviceFeatures::default()
             .shader_clip_distance(true);
 
+        let mut buffer_device_address_feature = vk::PhysicalDeviceBufferDeviceAddressFeatures::default()
+            .buffer_device_address(true);
+
         let mut dynamic_rendering_feature = vk::PhysicalDeviceDynamicRenderingFeatures::default()
             .dynamic_rendering(true);
 
         let mut synchronization2_feature = vk::PhysicalDeviceSynchronization2Features::default()
             .synchronization2(true);
-
-        let mut buffer_device_address_feature = vk::PhysicalDeviceBufferDeviceAddressFeatures::default()
-            .buffer_device_address(true);
 
         let device_create_info = vk::DeviceCreateInfo::default()
             .queue_create_infos(&queue_create_infos)
@@ -517,13 +518,13 @@ impl Renderer for VulkanRenderer {
             shared: Arc::new(SwapchainShared {
                 swapchain,
                 swapchain_loader,
-                device:           resource_manager.device.clone(),
-                surface:          surface.shared.clone(),
-                image_format:     create_desc.format.into(),
-                image_usage:      create_desc.usage.into(),
-                image_extent:     create_desc.extent.into(),
-                images:           RwLock::new(swapchain_images),
-                recreated:        atomic::AtomicBool::new(false),
+                device:       resource_manager.device.clone(),
+                surface:      surface.shared.clone(),
+                image_format: create_desc.format.into(),
+                image_usage:  create_desc.usage.into(),
+                image_extent: create_desc.extent.into(),
+                images:       RwLock::new(swapchain_images),
+                recreated:    atomic::AtomicBool::new(false),
             }),
         })
     }
@@ -531,12 +532,10 @@ impl Renderer for VulkanRenderer {
 
 impl Drop for RendererShared {
     fn drop(&mut self) {
+        debug!("Dropping Vulkan renderer");
         unsafe {
-            self.debug_utils_loader
-                .destroy_debug_utils_messenger(self.debug_callback, None);
-
-            self.instance
-                .destroy_instance(None);
+            self.debug_utils_loader.destroy_debug_utils_messenger(self.debug_callback, None);
+            self.instance.destroy_instance(None);
         }
     }
 }
@@ -563,7 +562,7 @@ unsafe extern "system" fn vulkan_debug_callback(
     };
 
     debug!(
-        "[{:?}] ({:?} - {} [{}]): {}\n",
+        "[{:?}] ({:?} - {} [{}]): {}",
         message_severity,
         message_type,
         message_id_name,

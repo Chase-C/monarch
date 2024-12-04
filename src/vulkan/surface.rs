@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use ash::vk;
 use ash::khr::surface;
+use log::debug;
 
 use crate::monarch::Surface;
 
@@ -27,6 +28,7 @@ impl Surface for VulkanSurface {
 
 impl Drop for SurfaceShared {
     fn drop(&mut self) {
+        debug!("Dropping Vulkan surface");
         unsafe {
             self.surface_loader.destroy_surface(self.surface, None);
         }

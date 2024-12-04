@@ -140,7 +140,7 @@ impl<L: DispatcherList> Device<L> for VulkanDevice<L> {
 impl Drop for DeviceShared {
     fn drop(&mut self) {
         unsafe {
-            debug!("dropping Vulkan device");
+            debug!("Dropping Vulkan device");
             self.device.device_wait_idle().unwrap();
 
             let resources = self.resources.write().unwrap();
@@ -156,15 +156,16 @@ impl Drop for DeviceShared {
                 self.device.destroy_buffer(buffer.buffer, None);
             });
 
-            resources.textures.iter().for_each(|(_, texture)| {
-                self.device.destroy_image_view(texture.image_view, None);
-                if let Some(sampler) = texture.sampler {
-                    self.device.destroy_sampler(sampler, None);
-                }
-                if !texture.swapchain_image {
+            resources.textures.iter()
+                .filter(|(_, texture)| !texture.swapchain_image)
+                .for_each(|(_, texture)| {
+                    self.device.destroy_image_view(texture.image_view, None);
+                    if let Some(sampler) = texture.sampler {
+                        self.device.destroy_sampler(sampler, None);
+                    }
+
                     self.device.destroy_image(texture.image, None);
-                }
-            });
+                });
 
             resources.bind_group_layouts.iter().for_each(|(_, layout)| {
                 self.device.destroy_descriptor_set_layout(layout.descriptor_set_layout, None);

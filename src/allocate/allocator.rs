@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 
+use log::debug;
+
 use super::{
     allocation::Allocation,
     block_heap::BlockHeap,
@@ -71,15 +73,16 @@ impl<D: DeviceAllocator> Allocator<D> {
 }
 
 impl<D: DeviceAllocator> Drop for Allocator<D> {
-   fn drop(&mut self) {
-      // Free all remaining memory blocks
-      for block_heap in self.block_heaps.values_mut() {
-         for mem_block in block_heap.memory_blocks.iter_mut() {
-            let block = mem_block.take();
-            if let Some(block) = block {
-               block.destroy(&self.device);
+    fn drop(&mut self) {
+        debug!("Dropping Vulkan device allocator");
+        // Free all remaining memory blocks
+        for block_heap in self.block_heaps.values_mut() {
+            for mem_block in block_heap.memory_blocks.iter_mut() {
+                let block = mem_block.take();
+                if let Some(block) = block {
+                    block.destroy(&self.device);
+                }
             }
-         }
-      }
-   }
+        }
+    }
 }

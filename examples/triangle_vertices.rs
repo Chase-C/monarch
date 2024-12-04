@@ -1,16 +1,6 @@
 use log::{ debug, info, LevelFilter };
 
-use monarch::{
-    types,
-    vulkan::{renderer::VulkanRenderer, VulkanApi},
-    Api,
-    Device,
-    Dispatcher,
-    PassRenderer,
-    Renderer,
-    ResourceManager,
-    Swapchain,
-};
+use monarch::traits::*;
 
 use raw_window_handle::HasDisplayHandle;
 use winit::{
@@ -41,47 +31,107 @@ const VERTICES: [ Vertex; 3 ] = [
 ];
 
 struct AppState<A: monarch::Api> {
-    pub window:        winit::window::Window,
-    pub swapchain:     A::Swapchain,
-    pub dispatcher:    Dispatcher<A::Dispatcher, (types::Graphics, (), (), types::Present)>,
-    pub shader:        types::Handle<types::Shader>,
-    pub vertex_buffer: types::Handle<types::Buffer>,
+    pub swapchain:         A::Swapchain,
+    pub dispatcher:        monarch::Dispatcher<A::Dispatcher, (monarch::Graphics, (), (), monarch::Present)>,
+    pub shader:            monarch::Handle<monarch::Shader>,
+    pub vertex_buffer:     monarch::Handle<monarch::Buffer>,
+    pub _resource_manager: A::ResourceManager,
+    pub _window:           winit::window::Window,
 }
 
-struct App<A, F>
-where A: monarch::Api,
-      F: FnMut(&winit::event_loop::ActiveEventLoop) -> Result<AppState<A>, Box<dyn std::error::Error>>,
-{
-    pub builder: F,
-    pub state:   Option<AppState<A>>,
-    pub frame:   u32,
+struct App<A: monarch::Api> {
+    pub state: Option<AppState<A>>,
+    pub frame: u32,
 }
 
-impl<A, F> App<A, F>
-    where A: monarch::Api,
-          F: FnMut(&winit::event_loop::ActiveEventLoop) -> Result<AppState<A>, Box<dyn std::error::Error>>,
-{
-    pub fn new(
-        builder: F,
-    ) -> Self {
-        Self { builder, state: None, frame: 0 }
-    }
-}
-
-impl<A, F> winit::application::ApplicationHandler for App<A, F>
-    where A: monarch::Api,
-          F: FnMut(&winit::event_loop::ActiveEventLoop) -> Result<AppState<A>, Box<dyn std::error::Error>>,
-{
+impl<A: monarch::Api> winit::application::ApplicationHandler for App<A> {
     fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
         if self.state.is_none() {
-            self.state = Some((self.builder)(event_loop).unwrap());
+            let title        = "Monarch Triangle Example";
+            let window_attrs = Window::default_attributes()
+                .with_title(title)
+                .with_inner_size(winit::dpi::LogicalSize::new(720.0, 480.0))
+                .with_resizable(false);
+
+            let window = event_loop.create_window(window_attrs).unwrap();
+
+            let renderer = A::initialize(
+                monarch::RendererCreateDesc {
+                    application_name:    title,
+                    application_version: 1,
+                    raw_display_handle:  Some(window.display_handle().unwrap().as_raw()),
+                    enable_validation:   true,
+                },
+            ).expect("Failed to initialize Vulkan renderer");
+
+            let surface        = renderer.create_surface(&window).expect("Failed to create surface");
+            let device_details = renderer.enumerate_devices(Some(&surface)).expect("Failed to enumerate devices");
+            let device_id      = device_details.iter().next().map(|details| { details.device_id });
+
+            let mut device = renderer.create_device(device_id.unwrap(), (
+                monarch::DispatcherDesc::<(monarch::Graphics, monarch::Present)>::new(),
+            )).expect("Failed to create device");
+
+            let (mut resource_manager, dispatchers) = device.device_resources().expect("Failed to get device resources");
+
+            let swapchain = renderer.create_swapchain(monarch::SwapchainCreateDesc {
+                resource_manager: resource_manager.clone(),
+                surface:          surface.clone(),
+                format:           monarch::ImageFormat::B8G8R8A8SRGB,
+                usage:            monarch::ImageUsage::Color,
+                present_mode:     monarch::PresentMode::Fifo,
+                image_count:      4,
+                extent:           monarch::Extent2D { width: 720, height: 480 },
+                old_swapchain:    None,
+            }).expect("Failed to create swapchain");
+
+            let shader = resource_manager.create_shader(&monarch::ShaderDesc {
+                debug_name:      Some("triangle".to_string()),
+                vertex_shader:   monarch::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle_vertices.vert.spv").to_vec(), entry_point: "main".to_string() },
+                fragment_shader: monarch::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle.frag.spv").to_vec(),          entry_point: "main".to_string() },
+                bind_groups:     Vec::new(),
+                graphics_state:  monarch::GraphicsStateDesc {
+                    color_formats: vec![ swapchain.image_format() ],
+                    buffer_bindings: vec![
+                        monarch::BufferBinding {
+                            stride:     std::mem::size_of::<Vertex>() as _,
+                            input_rate: monarch::InputRate::Vertex,
+                            attributes: vec![
+                                monarch::BufferAttributes { offset: offset_of!(Vertex, pos)   as u32, format: monarch::ImageFormat::R32G32B32A32Float },
+                                monarch::BufferAttributes { offset: offset_of!(Vertex, color) as u32, format: monarch::ImageFormat::R32G32B32A32Float },
+                            ],
+                        },
+                    ],
+                    ..Default::default()
+                },
+            }).expect("Failed to create shader");
+
+            let vertex_buffer = resource_manager.create_buffer(&monarch::BufferDesc {
+                debug_name: Some("triangle vertex buffer".to_string()),
+                size:       3 * std::mem::size_of::<Vertex>(),
+                usage:      monarch::BufferUsage::Vertex,
+                location:   monarch::MemoryLocation::CpuToGpu,
+            }).expect("Failed to create buffer");
+
+            resource_manager
+                .copy_slice_to_buffer(vertex_buffer, &VERTICES)
+                .expect("Failed to copy slice to buffer");
+
+            self.state = Some(AppState::<A> {
+                swapchain,
+                shader,
+                vertex_buffer,
+                dispatcher:        dispatchers.0,
+                _resource_manager: resource_manager,
+                _window:           window,
+            });
         }
     }
 
     fn window_event(
         &mut self,
         event_loop: &winit::event_loop::ActiveEventLoop,
-        window_id: winit::window::WindowId,
+        _window_id: winit::window::WindowId,
         event: WindowEvent,
     ) {
         match event {
@@ -96,13 +146,25 @@ impl<A, F> winit::application::ApplicationHandler for App<A, F>
 
                 self.frame += 1;
                 let state = self.state.as_mut().unwrap();
+                let frame = state.dispatcher
+                    .begin_frame(monarch::BeginFrameDesc { swapchain: Some(state.swapchain.clone()) })
+                    .expect("Failed to begin frame");
 
-                render::<A>(
-                    &mut state.dispatcher,
-                    state.swapchain.clone(),
-                    state.shader,
-                    state.vertex_buffer,
-                ).expect("Rendering failed");
+                let frame_image   = frame.swapchain_image();
+                let pass_renderer = frame.begin_rendering(monarch::PassRendererDesc {
+                    color_attachments: vec![ frame_image ],
+                    ..Default::default()
+                }).expect("Failed to begin rendering");
+
+                pass_renderer.draw(&monarch::DrawDesc {
+                    shader: state.shader,
+                    triangles: 1,
+                    vertex_buffer: Some(state.vertex_buffer),
+                    ..Default::default()
+                }).expect("Failed to draw");
+
+                frame.end_rendering(pass_renderer).expect("Failed to end rendering");
+                frame.submit().expect("Failed to submit frame");
             }
             _ => (),
         }
@@ -125,119 +187,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::builder().filter_level(LevelFilter::Debug).try_init()?;
 
     let event_loop = EventLoop::new()?;
-    let mut app = App::new(|event_loop| {
-        let title        = "Monarch Triangle Vertices Example";
-        let window_attrs = Window::default_attributes()
-            .with_title(title)
-            .with_inner_size(winit::dpi::LogicalSize::new(1920.0, 1080.0))
-            .with_resizable(false);
-
-        let window = event_loop.create_window(window_attrs).unwrap();
-
-        let renderer = VulkanRenderer::initialize(
-            types::RendererCreateDesc {
-                application_name:    title,
-                application_version: 1,
-                raw_display_handle:  Some(window.display_handle()?.as_raw()),
-                enable_validation:   true,
-            },
-        )?;
-
-        let surface        = renderer.create_surface(&window)?;
-        let device_details = renderer.enumerate_devices(Some(&surface))?;
-        let device_id      = device_details.iter().next().map(|details| { details.device_id });
-
-        let mut device = renderer.create_device(device_id.unwrap(), (
-            types::DispatcherDesc::<(types::Graphics, types::Present)>::new(),
-        ))?;
-
-        let (mut resource_manager, dispatchers) = device.device_resources()?;
-
-        let swapchain = renderer.create_swapchain(types::SwapchainCreateDesc {
-            resource_manager: resource_manager.clone(),
-            surface:          surface.clone(),
-            format:           types::ImageFormat::B8G8R8A8SRGB,
-            usage:            types::ImageUsage::Color,
-            present_mode:     types::PresentMode::Fifo,
-            image_count:      4,
-            extent:           types::Extent2D { width: 1920, height: 1080 },
-            old_swapchain:    None,
-        })?;
-
-        let shader = resource_manager.create_shader(&types::ShaderDesc {
-            debug_name:    Some("triangle".to_string()),
-            vertex_shader: types::ShaderEntry {
-                byte_code:   include_bytes!("shaders/bin/triangle_vertices.vert.spv").to_vec(),
-                entry_point: "main".to_string(),
-            },
-            fragment_shader: types::ShaderEntry {
-                byte_code:   include_bytes!("shaders/bin/triangle.frag.spv").to_vec(),
-                entry_point: "main".to_string(),
-            },
-            bind_groups:    Vec::new(),
-            graphics_state: types::GraphicsStateDesc {
-                color_formats: vec![ swapchain.image_format() ],
-                buffer_bindings: vec![
-                   types::BufferBinding {
-                       stride:     std::mem::size_of::<Vertex>() as _,
-                       input_rate: types::InputRate::Vertex,
-                       attributes: vec![
-                           types::BufferAttributes { offset: offset_of!(Vertex, pos)   as u32, format: types::ImageFormat::R32G32B32A32Float },
-                           types::BufferAttributes { offset: offset_of!(Vertex, color) as u32, format: types::ImageFormat::R32G32B32A32Float },
-                       ],
-                   },
-                ],
-                ..Default::default()
-            },
-        })?;
-
-        let vertex_buffer = resource_manager.create_buffer(&types::BufferDesc {
-            debug_name: Some("triangle vertex buffer".to_string()),
-            size:       3 * std::mem::size_of::<Vertex>(),
-            usage:      types::BufferUsage::Vertex,
-            location:   types::MemoryLocation::CpuToGpu,
-        })?;
-
-        resource_manager.copy_slice_to_buffer(vertex_buffer, &VERTICES)?;
-
-        Ok(AppState::<VulkanApi> {
-            window,
-            swapchain,
-            shader,
-            vertex_buffer,
-            dispatcher: dispatchers.0,
-        })
-    });
+    let mut app = App::<monarch::VulkanApi> { state: None, frame: 0 };
 
     event_loop.set_control_flow(ControlFlow::Poll);
     event_loop.run_app(&mut app)?;
-
-    Ok(())
-}
-
-fn render<A: Api>(
-    dispatcher:    &mut Dispatcher<A::Dispatcher, (types::Graphics, (), (), types::Present)>,
-    swapchain:     <A as Api>::Swapchain,
-    //dispatcher:    &mut MonarchGraphicsDispatcher + MonarchPresentDispatcher,
-    shader:        types::Handle<types::Shader>,
-    vertex_buffer: types::Handle<types::Buffer>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let frame         = dispatcher.begin_frame(types::BeginFrameDesc { swapchain: Some(swapchain) })?;
-    let frame_image   = frame.swapchain_image();
-    let pass_renderer = frame.begin_rendering(types::PassRendererDesc {
-        color_attachments: vec![ frame_image ],
-        ..Default::default()
-    })?;
-    
-    pass_renderer.draw(&types::DrawDesc {
-        shader,
-        triangles: 1,
-        vertex_buffer: Some(vertex_buffer),
-        ..Default::default()
-    })?;
-    
-    frame.end_rendering(pass_renderer)?;
-    frame.submit()?;
 
     Ok(())
 }

@@ -1,5 +1,6 @@
 use ash::vk;
 use ash::khr::swapchain;
+use log::debug;
 
 use std::{
     error::Error,
@@ -93,8 +94,10 @@ impl Drop for SwapchainShared {
             return;
         }
 
+        debug!("Dropping Vulkan swapchain");
         let images = self.images.read().unwrap();
         unsafe {
+            self.device.device.device_wait_idle().unwrap();
             for image in images.iter() {
                 self.device.device.destroy_image_view(image.image_view, None);
             }

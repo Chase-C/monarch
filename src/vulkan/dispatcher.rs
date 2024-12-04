@@ -1,4 +1,5 @@
 use ash::vk;
+use log::debug;
 use std::{
     collections::VecDeque,
     error::Error,
@@ -104,5 +105,20 @@ impl DispatcherInternal for VulkanDispatcher {
                 swapchain_opt,
             }),
         })
+    }
+}
+
+impl Drop for DispatcherShared {
+    fn drop(&mut self) {
+        unsafe {
+            debug!("Dropping Vulkan dispatcher");
+            self.device.device.device_wait_idle().unwrap();
+
+            let frames = self.frames.write().unwrap();
+            frames.iter().for_each(|frame| {
+                self.device.device.destroy_command_pool(frame.command_pool, None);
+                self.device.device.destroy_fence(frame.sync_objects.in_flight_fence, None);
+            });
+        }
     }
 }

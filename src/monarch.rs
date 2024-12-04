@@ -5,15 +5,19 @@ use crate::types;
 
 pub trait Api {
     type Renderer: Renderer<A = Self>;
-    type Surface:  Surface<A = Self>;
+    type Surface:  Surface<A = Self> + Clone;
 
-    type ResourceManager: ResourceManager<A = Self>;
+    type ResourceManager: ResourceManager<A = Self> + Clone;
     type Swapchain:       Swapchain<A = Self> + Clone;
     type Dispatcher:      DispatcherInternal<A = Self>;
     type Frame:           FrameInternal<A = Self>;
     type PassRenderer:    PassRenderer<A = Self>;
 
     type Device<L: types::DispatcherList>: Device<L, A = Self>;
+
+    fn initialize(
+        create_desc: types::RendererCreateDesc,
+    ) -> Result<Self::Renderer, Box<dyn Error>>;
 }
 
 pub trait Renderer {
