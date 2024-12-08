@@ -11,22 +11,24 @@ use crate::{
     temp_allocator,
     types,
     Api,
-    DispatcherInternal,
+    Dispatcher,
 };
 
 use super::{
     allocate::VulkanAllocator,
-    device::DeviceShared,
+    renderer::DeviceShared,
     frame::{ FrameShared, SwapchainFrame, VulkanFrame },
     VulkanApi,
 };
 
+#[derive(Clone)]
 pub struct VulkanDispatcher {
     pub(crate) shared: Arc<DispatcherShared>,
 }
 
 pub(crate) struct DispatcherShared {
     pub(crate) device:         Arc<DeviceShared>,
+    pub(crate) allocator:      Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
     pub(crate) capabilities:   types::DispatchCapabilities,
     pub(crate) priority:       types::Priority,
     pub(crate) queue:          vk::Queue,
@@ -34,7 +36,6 @@ pub(crate) struct DispatcherShared {
     pub(crate) queue_index:    u32,
     pub(crate) temp_allocator: temp_allocator::TempAllocator,
     pub(crate) frames:         RwLock<VecDeque<VulkanDispatchFrame>>,
-    pub(crate) _allocator:     Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
 }
 
 #[derive(Clone, Copy)]
@@ -52,7 +53,7 @@ pub(crate) struct SyncObjects {
     pub(crate) in_flight_fence: vk::Fence,
 }
 
-impl DispatcherInternal for VulkanDispatcher {
+impl Dispatcher for VulkanDispatcher {
     type A = VulkanApi;
 
     fn begin_frame(

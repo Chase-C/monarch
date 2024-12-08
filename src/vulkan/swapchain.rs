@@ -13,7 +13,7 @@ use crate::{
 };
 
 use super::{
-    device::DeviceShared,
+    renderer::DeviceShared,
     surface::SurfaceShared,
     VulkanApi,
 };

@@ -32,7 +32,7 @@ const VERTICES: [ Vertex; 3 ] = [
 
 struct AppState<A: monarch::Api> {
     pub swapchain:     A::Swapchain,
-    pub dispatcher:    monarch::Dispatcher<A::Dispatcher, (monarch::Graphics, (), (), monarch::Present)>,
+    pub dispatcher:    A::Dispatcher,
     pub shader:        monarch::Handle<monarch::Shader>,
     pub vertex_buffer: monarch::Handle<monarch::Buffer>,
     pub _window:       winit::window::Window,
@@ -67,11 +67,15 @@ impl<A: monarch::Api> winit::application::ApplicationHandler for App<A> {
             let device_details = renderer.enumerate_devices(Some(&surface)).expect("Failed to enumerate devices");
             let device_id      = device_details.iter().next().map(|details| { details.device_id });
 
-            let mut device = renderer.create_device(device_id.unwrap(), (
-                monarch::DispatcherDesc::<(monarch::Graphics, monarch::Present)>::new(),
-            )).expect("Failed to create device");
-
-            let (mut resource_manager, dispatchers) = device.device_resources().expect("Failed to get device resources");
+            let monarch::DeviceResources {
+                mut resource_manager,
+                dispatchers,
+            } = renderer.create_device(device_id.unwrap(), [
+                monarch::DispatcherDesc {
+                    capabilities: monarch::DispatchCapabilities::Graphics,
+                    priority:     monarch::Priority::High,
+                },
+            ]).expect("Failed to create device");
 
             let swapchain = renderer.create_swapchain(monarch::SwapchainCreateDesc {
                 resource_manager: resource_manager.clone(),
@@ -120,7 +124,7 @@ impl<A: monarch::Api> winit::application::ApplicationHandler for App<A> {
                 swapchain,
                 shader,
                 vertex_buffer,
-                dispatcher: dispatchers.0,
+                dispatcher: dispatchers[0].clone(),
                 _window:    window,
             });
         }

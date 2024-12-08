@@ -14,12 +14,12 @@ pub mod traits {
     pub use crate::monarch::{
         Api,
         Renderer,
-        Device,
+        //Device,
         Surface,
         Swapchain,
         ResourceManager,
-        DispatcherInternal,
-        FrameInternal,
+        Dispatcher,
+        Frame,
         PassRenderer,
     };
 }

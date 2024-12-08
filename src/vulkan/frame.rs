@@ -6,7 +6,7 @@ use std::{
 };
 
 use crate::{
-    monarch::FrameInternal,
+    monarch::Frame,
     types::PassRendererDesc,
     Api,
 };
@@ -34,7 +34,7 @@ pub(crate) struct SwapchainFrame {
     pub(crate) swapchain_image: SwapchainImage,
 }
 
-impl FrameInternal for VulkanFrame {
+impl Frame for VulkanFrame {
     type A = VulkanApi;
 
     fn begin_rendering(

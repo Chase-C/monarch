@@ -9,11 +9,9 @@ pub trait Api {
 
     type ResourceManager: ResourceManager<A = Self> + Clone;
     type Swapchain:       Swapchain<A = Self> + Clone;
-    type Dispatcher:      DispatcherInternal<A = Self>;
-    type Frame:           FrameInternal<A = Self>;
+    type Dispatcher:      Dispatcher<A = Self> + Clone;
+    type Frame:           Frame<A = Self>;
     type PassRenderer:    PassRenderer<A = Self>;
-
-    type Device<L: types::DispatcherList>: Device<L, A = Self>;
 
     fn initialize(
         create_desc: types::RendererCreateDesc,
@@ -33,11 +31,11 @@ pub trait Renderer {
         surface: Option<&<Self::A as Api>::Surface>,
     ) -> Result<Vec<types::DeviceDetails>, Box<dyn Error>>;
 
-    fn create_device<L: types::DispatcherList>(
+    fn create_device<const N: usize>(
         &self,
         device_id:   types::DeviceId,
-        dispatchers: L,
-    ) -> Result<<Self::A as Api>::Device<L>, Box<dyn Error>>;
+        dispatchers: [ types::DispatcherDesc; N ],
+    ) -> Result<DeviceResources<Self::A, N>, Box<dyn Error>>;
 
     /*
     fn get_surface_capabilities(
@@ -53,6 +51,12 @@ pub trait Renderer {
     ) -> Result<<Self::A as Api>::Swapchain, Box<dyn Error>>;
 }
 
+pub struct DeviceResources<A: Api, const N: usize> {
+    pub resource_manager: A::ResourceManager,
+    pub dispatchers:      [ A::Dispatcher; N ],
+}
+
+/*
 pub trait Device<L: types::DispatcherList> {
     type A: Api;
 
@@ -63,6 +67,7 @@ pub trait Device<L: types::DispatcherList> {
         L::Output<<Self::A as Api>::Dispatcher>,
     ), Box<dyn Error>>;
 }
+*/
 
 pub trait Surface {
     type A: Api;
@@ -110,13 +115,7 @@ pub trait ResourceManager {
     ) -> Result<(), Box<dyn Error>>;
 }
 
-pub struct Dispatcher<T, C>
-where T: DispatcherInternal {
-    pub(crate) internal:     T,
-    pub(crate) capabilities: std::marker::PhantomData<C>,
-}
-
-pub trait DispatcherInternal {
+pub trait Dispatcher {
     type A: Api;
 
     fn begin_frame(
@@ -125,24 +124,7 @@ pub trait DispatcherInternal {
     ) -> Result<<Self::A as Api>::Frame, Box<dyn Error>>;
 }
 
-impl<T, C> Dispatcher<T, C>
-where T: DispatcherInternal {
-    pub fn begin_frame(
-        &self,
-        desc: types::BeginFrameDesc<<T::A as Api>::Swapchain>,
-    ) -> Result<Frame<<T::A as Api>::Frame, C>, Box<dyn Error>> {
-        let internal = self.internal.begin_frame(desc)?;
-        Ok(Frame { internal, capabilities: std::marker::PhantomData })
-    }
-}
-
-pub struct Frame<T, C>
-where T: FrameInternal {
-    pub(crate) internal:     T,
-    pub(crate) capabilities: std::marker::PhantomData<C>,
-}
-
-pub trait FrameInternal {
+pub trait Frame {
     type A: Api;
 
     fn begin_rendering(
@@ -162,49 +144,6 @@ pub trait FrameInternal {
     fn swapchain_image(
         &self,
     ) -> types::Handle<types::Texture>;
-}
-
-impl<T, C> Frame<T, C>
-where T: FrameInternal {
-    pub fn submit(
-        self,
-    ) -> Result<(), Box<dyn Error>> {
-        self.internal.submit()
-    }
-}
-
-impl<T, A, B, C> Frame<T, (types::Graphics, A, B, C)>
-where T: FrameInternal {
-    pub fn begin_rendering(
-        &self,
-        desc: types::PassRendererDesc,
-    ) -> Result<<T::A as Api>::PassRenderer, Box<dyn Error>> {
-        self.internal.begin_rendering(desc)
-    }
-
-    pub fn end_rendering(
-        &self,
-        pass_renderer: <T::A as Api>::PassRenderer,
-    ) -> Result<(), Box<dyn Error>> {
-        self.internal.end_rendering(pass_renderer)
-    }
-}
-
-impl<T, A, B, C> Frame<T, (A, types::Compute, B, C)>
-where T: FrameInternal {
-}
-
-impl<T, A, B, C> Frame<T, (A, B, types::Transfer, C)>
-where T: FrameInternal {
-}
-
-impl<T, A, B, C> Frame<T, (A, B, C, types::Present)>
-where T: FrameInternal {
-    pub fn swapchain_image(
-        &self,
-    ) -> types::Handle<types::Texture> {
-        self.internal.swapchain_image()
-    }
 }
 
 pub trait PassRenderer {

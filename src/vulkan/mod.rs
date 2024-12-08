@@ -1,14 +1,15 @@
 use std::error::Error;
 
 use crate::{
-    types::{ DispatcherList, RendererCreateDesc },
+    //types::{ DispatcherList, RendererCreateDesc },
+    types::RendererCreateDesc,
     Api,
 };
 
 pub mod allocate;
 pub mod backend;
 pub mod conversion;
-pub mod device;
+//pub mod device;
 pub mod dispatcher;
 pub mod frame;
 pub mod pass_renderer;
@@ -30,7 +31,7 @@ impl Api for VulkanApi {
     type Frame           = frame::VulkanFrame;
     type PassRenderer    = pass_renderer::VulkanPassRenderer;
 
-    type Device<L: DispatcherList> = device::VulkanDevice<L>;
+    //type Device<L: DispatcherList> = device::VulkanDevice<L>;
 
     fn initialize(
         create_desc: RendererCreateDesc,

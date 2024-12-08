@@ -37,13 +37,6 @@ pub(crate) struct DeviceShared {
     pub(crate) queue_slots:       Vec<DispatchQueueDesc>,
 }
 
-pub(crate) struct DispatchQueueDesc {
-    pub(crate) queue_family: u32,
-    pub(crate) queue_index:  u32,
-    pub(crate) capabilities: DispatchCapabilities,
-    pub(crate) priority:     Priority,
-}
-
 impl<L: DispatcherList> Device<L> for VulkanDevice<L> {
     type A = VulkanApi;
 

@@ -46,9 +46,7 @@ pub struct SurfaceDetails {
     pub current_extent:    Extent2D<u32>,
 }
 
-pub struct SwapchainCreateDesc<A>
-where A: Api,
-{
+pub struct SwapchainCreateDesc<A: Api> {
     pub resource_manager: A::ResourceManager,
     pub surface:          A::Surface,
     pub format:           ImageFormat,
@@ -57,6 +55,12 @@ where A: Api,
     pub image_count:      u32,
     pub extent:           Extent2D<u32>,
     pub old_swapchain:    Option<A::Swapchain>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DispatcherDesc {
+    pub priority:     Priority,
+    pub capabilities: DispatchCapabilities,
 }
 
 #[derive(Debug, Clone, PartialEq)]

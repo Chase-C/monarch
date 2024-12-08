@@ -502,15 +502,11 @@ impl From<types::DispatchCapabilities> for vk::QueueFlags {
         let mut flags = vk::QueueFlags::empty();
 
         if capabilities.contains(types::DispatchCapabilities::Graphics) {
-            flags |= vk::QueueFlags::GRAPHICS;
+            flags |= vk::QueueFlags::GRAPHICS | vk::QueueFlags::TRANSFER;
         }
 
         if capabilities.contains(types::DispatchCapabilities::Compute) {
             flags |= vk::QueueFlags::COMPUTE;
-        }
-
-        if capabilities.contains(types::DispatchCapabilities::Transfer) {
-            flags |= vk::QueueFlags::TRANSFER;
         }
 
         flags
@@ -527,10 +523,6 @@ impl From<vk::QueueFlags> for types::DispatchCapabilities {
 
         if queue_flags.contains(vk::QueueFlags::COMPUTE) {
             capabilities |= types::DispatchCapabilities::Compute;
-        }
-
-        if queue_flags.contains(vk::QueueFlags::TRANSFER) {
-            capabilities |= types::DispatchCapabilities::Transfer;
         }
 
         capabilities
