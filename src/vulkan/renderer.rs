@@ -64,7 +64,7 @@ pub(crate) struct DeviceShared {
     pub(crate) resources:         RwLock<VulkanResources>,
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct QueueDesc {
     flags:        vk::QueueFlags,
     priority:     Priority,
@@ -337,8 +337,8 @@ impl Renderer for VulkanRenderer {
                 QueueDesc {
                     flags:        desc.capabilities.into(),
                     priority:     desc.priority,
-                    queue_family: 0,
-                    queue_index:  0,
+                    queue_family: 0, // Ignored
+                    queue_index:  0, // Ignored
                 }
             })
             .collect::<Vec<_>>();
@@ -347,8 +347,8 @@ impl Renderer for VulkanRenderer {
         queue_descs.push(QueueDesc {
             flags:        vk::QueueFlags::TRANSFER,
             priority:     Priority::High,
-            queue_family: 0,
-            queue_index:  0,
+            queue_family: 0, // Ignored
+            queue_index:  0, // Ignored
         });
 
         let mut slot_uses = queue_slots.iter().map(|_| 0).collect::<Vec<_>>();
@@ -371,35 +371,41 @@ impl Renderer for VulkanRenderer {
 
                 if let Some(idx) = candidate_idx {
                     slot_uses[idx] += 1;
-                    if slot_uses[idx] > 1 {
-                        return Err("More than one dispatcher requested usage of the same queue".into());
-                    } else {
-                        return Ok(QueueDesc {
-                            flags:        desc.flags,
-                            priority:     desc.priority,
-                            queue_family: queue_slots[idx].queue_family,
-                            queue_index:  queue_slots[idx].queue_index,
-                        });
-                    }
+                    Ok(QueueDesc {
+                        flags:        desc.flags,
+                        priority:     desc.priority,
+                        queue_family: queue_slots[idx].queue_family,
+                        queue_index:  queue_slots[idx].queue_index,
+                    })
                 }
                 else {
-                    return Err("Unable to find suitable queue for dispatcher".into());
+                    Err("Unable to find suitable queue for dispatcher".into())
                 }
             })
             .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
 
-        // (Queue Family, Vec<Queue Priority>)
+        // (Queue Family, Vec<(Queue Index, Queue Priority)>)
         let mut queue_priorities = (0..queue_families)
-            .map(|_| Vec::<f32>::new())
+            .map(|_| Vec::<(u32, f32)>::new())
             .collect::<Vec<_>>();
 
         dispatch_queues.iter().for_each(|queue| {
             let priorities = &mut queue_priorities[queue.queue_family as usize];
             let priority   = queue.priority.value();
-            priorities.push(priority);
+            let existing   = priorities.iter_mut().find(|(idx, _)| *idx == queue.queue_index);
+
+            if let Some(idx_pri) = existing {
+                idx_pri.1 = idx_pri.1.max(priority);
+            } else {
+                priorities.push((queue.queue_index, priority));
+            }
         });
 
-        let queue_create_infos = queue_priorities.iter()
+        let just_priorities = queue_priorities.iter()
+            .map(|idx_priorities| idx_priorities.iter().map(|(_, priority)| *priority).collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+
+        let queue_create_infos = just_priorities.iter()
             .enumerate()
             .filter(|(_, priorities)| priorities.len() > 0)
             .map(|(idx, priorities)| {
