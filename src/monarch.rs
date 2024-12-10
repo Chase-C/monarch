@@ -9,14 +9,30 @@ pub trait Api {
 
     type ResourceManager: ResourceManager<A = Self> + Clone;
     type Swapchain:       Swapchain<A = Self> + Clone;
-    type Dispatcher:      Dispatcher<A = Self> + Clone;
     type Frame:           Frame<A = Self>;
     type PassRenderer:    PassRenderer<A = Self>;
+
+    type Dispatcher<C: types::ToCapabilities>: Dispatcher<C, A = Self> + Clone;
 
     fn initialize(
         create_desc: types::RendererCreateDesc,
     ) -> Result<Self::Renderer, Box<dyn Error>>;
 }
+
+/*
+
+
+
+let monarch::DeviceResources {
+    mut resource_manager,
+    dispatchers: (dispatcher,),
+} = renderer.create_device(device_id.unwrap(), (
+    monarch::DispatcherDesc::<(monarch::DispatchCapabilities::Graphics,)>::new(),
+)).expect("Failed to create device");
+
+
+*/
+
 
 pub trait Renderer {
     type A: Api;
@@ -33,8 +49,8 @@ pub trait Renderer {
 
     fn create_device<const N: usize>(
         &self,
-        device_id:   types::DeviceId,
-        dispatchers: [ types::DispatcherDesc; N ],
+        device_id:        types::DeviceId,
+        dispatcher_descs: [ types::DispatcherDesc; N ],
     ) -> Result<DeviceResources<Self::A, N>, Box<dyn Error>>;
 
     /*
@@ -115,7 +131,7 @@ pub trait ResourceManager {
     ) -> Result<(), Box<dyn Error>>;
 }
 
-pub trait Dispatcher {
+pub trait Dispatcher<C: types::ToCapabilities> {
     type A: Api;
 
     fn begin_frame(

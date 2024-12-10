@@ -3,7 +3,7 @@ use std::{
     error::Error,
     ffi::CString,
     io::Cursor,
-    sync::{ Arc, RwLock },
+    sync::{Arc, RwLock},
 };
 
 use crate::{
@@ -15,13 +15,29 @@ use crate::{
 
 use super::{
     dispatcher::DispatcherShared,
-    types::{ VkBindGroup, VkBindGroupLayout, VkBuffer, VkSemaphore, VkShader, VkTexture },
+    types::{ VkBindGroup, VkBindGroupLayout, VkBuffer, VkShader, VkTexture },
     VulkanApi,
 };
 
 #[derive(Clone)]
 pub struct VulkanResourceManager {
     pub(crate) dispatcher: Arc<DispatcherShared>,
+}
+
+pub(crate) struct ResourceManagerShared {
+    pub(crate) dispatcher:   Arc<DispatcherShared>,
+    pub(crate) transfer_ops: RwLock<TransferOp>,
+}
+
+pub(crate) enum TransferOp {
+    BufferToBuffer {
+        src: types::Handle<types::Buffer>,
+        dst: types::Handle<types::Buffer>,
+    },
+    BufferToTexture {
+        src: types::Handle<types::Buffer>,
+        dst: types::Handle<types::Texture>,
+    },
 }
 
 impl ResourceManager for VulkanResourceManager {
@@ -564,7 +580,7 @@ impl ResourceManager for VulkanResourceManager {
     }
 }
 
-impl VulkanResourceManager {
+impl ResourceManagerShared {
     fn create_temp_buffer(
         &mut self,
         bytes: u32,
@@ -614,7 +630,7 @@ impl VulkanResourceManager {
         */
     }
 
-/*
+    /*
     fn upload_texture(
         &mut self,
         upload_desc: &types::TextureUploadDesc,
@@ -622,6 +638,7 @@ impl VulkanResourceManager {
         let resources = self.dispatcher.device.resources.read().unwrap();
         let texture   = resources.textures.get(upload_desc.texture.key).unwrap();
 
+        /*
         let staging_buffer = self.create_buffer(&types::BufferDesc {
             debug_name: Some("Staging Buffer".into()),
             size:       upload_desc.data.len() as _,
@@ -642,6 +659,7 @@ impl VulkanResourceManager {
         } else {
             return Err("Buffer is not mappable".into());
         }
+        */
 
         //let mut command_buffer = self.begin_single_time_commands()?;
 
@@ -681,5 +699,5 @@ impl VulkanResourceManager {
             .buffer_image_height(0)
             .image_subresource(vk::ImageSub);
     }
-*/
+    */
 }

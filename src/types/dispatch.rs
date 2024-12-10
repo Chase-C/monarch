@@ -1,11 +1,15 @@
 use crate::{
-    types, Dispatcher, DispatcherInternal
+    types, Dispatcher,//DispatcherInternal
 };
 
 #[derive(Debug, Default)] pub struct Graphics;
 #[derive(Debug, Default)] pub struct Compute;
 #[derive(Debug, Default)] pub struct Transfer;
 #[derive(Debug, Default)] pub struct Present;
+
+pub trait Test<C: ToCapabilities> {
+    fn test() -> C;
+}
 
 pub trait ToCapabilities {
     fn to_capabilities() -> types::DispatchCapabilities;
@@ -19,6 +23,7 @@ impl ToCapabilities for Compute {
     fn to_capabilities() -> types::DispatchCapabilities { types::DispatchCapabilities::Compute }
 }
 
+/*
 impl ToCapabilities for Transfer {
     fn to_capabilities() -> types::DispatchCapabilities { types::DispatchCapabilities::Transfer }
 }
@@ -30,6 +35,7 @@ impl ToCapabilities for Present {
 impl ToCapabilities for () {
     fn to_capabilities() -> types::DispatchCapabilities { types::DispatchCapabilities::None }
 }
+*/
 
 impl<G, C, T, P> ToCapabilities for (G, C, T, P)
 where
@@ -201,6 +207,7 @@ where C:         Capabilities,
     }
 }
 
+/*
 pub trait DispatcherList {
     type Output<T: DispatcherInternal>;
 
@@ -466,3 +473,4 @@ impl<C1, C2, C3, C4, C5, C6> DispatcherList for (
         ]
     }
 }
+*/

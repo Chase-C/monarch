@@ -377,8 +377,7 @@ impl Renderer for VulkanRenderer {
                         queue_family: queue_slots[idx].queue_family,
                         queue_index:  queue_slots[idx].queue_index,
                     })
-                }
-                else {
+                } else {
                     Err("Unable to find suitable queue for dispatcher".into())
                 }
             })
