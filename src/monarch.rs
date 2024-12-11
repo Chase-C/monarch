@@ -9,10 +9,9 @@ pub trait Api {
 
     type ResourceManager: ResourceManager<A = Self> + Clone;
     type Swapchain:       Swapchain<A = Self> + Clone;
-    type Frame:           Frame<A = Self>;
+    type Dispatcher:      RawDispatcher<A = Self> + Clone;
+    type Frame:           RawFrame<A = Self>;
     type PassRenderer:    PassRenderer<A = Self>;
-
-    type Dispatcher<C: types::ToCapabilities>: Dispatcher<C, A = Self> + Clone;
 
     fn initialize(
         create_desc: types::RendererCreateDesc,
@@ -47,11 +46,11 @@ pub trait Renderer {
         surface: Option<&<Self::A as Api>::Surface>,
     ) -> Result<Vec<types::DeviceDetails>, Box<dyn Error>>;
 
-    fn create_device<const N: usize>(
+    fn create_device<L: types::DispatcherList>(
         &self,
         device_id:        types::DeviceId,
-        dispatcher_descs: [ types::DispatcherDesc; N ],
-    ) -> Result<DeviceResources<Self::A, N>, Box<dyn Error>>;
+        dispatcher_descs: L,
+    ) -> Result<DeviceResources<Self::A, L>, Box<dyn Error>>;
 
     /*
     fn get_surface_capabilities(
@@ -67,23 +66,10 @@ pub trait Renderer {
     ) -> Result<<Self::A as Api>::Swapchain, Box<dyn Error>>;
 }
 
-pub struct DeviceResources<A: Api, const N: usize> {
+pub struct DeviceResources<A: Api, L: types::DispatcherList> {
     pub resource_manager: A::ResourceManager,
-    pub dispatchers:      [ A::Dispatcher; N ],
+    pub dispatchers:      L::Output<A>,
 }
-
-/*
-pub trait Device<L: types::DispatcherList> {
-    type A: Api;
-
-    fn device_resources(
-        &mut self,
-    ) -> Result<(
-        <Self::A as Api>::ResourceManager,
-        L::Output<<Self::A as Api>::Dispatcher>,
-    ), Box<dyn Error>>;
-}
-*/
 
 pub trait Surface {
     type A: Api;
@@ -131,7 +117,7 @@ pub trait ResourceManager {
     ) -> Result<(), Box<dyn Error>>;
 }
 
-pub trait Dispatcher<C: types::ToCapabilities> {
+pub trait RawDispatcher {
     type A: Api;
 
     fn begin_frame(
@@ -140,7 +126,7 @@ pub trait Dispatcher<C: types::ToCapabilities> {
     ) -> Result<<Self::A as Api>::Frame, Box<dyn Error>>;
 }
 
-pub trait Frame {
+pub trait RawFrame {
     type A: Api;
 
     fn begin_rendering(
@@ -169,4 +155,66 @@ pub trait PassRenderer {
         &self,
         draw_desc: &types::DrawDesc,
     ) -> Result<(), Box<dyn Error>>;
+}
+
+pub struct Dispatcher<A: Api, C> {
+    pub(crate) internal:     A::Dispatcher,
+    pub(crate) capabilities: std::marker::PhantomData<C>,
+}
+
+impl<A: Api, C> Dispatcher<A, C> {
+    pub fn begin_frame(
+        &self,
+        desc: types::BeginFrameDesc<A::Swapchain>,
+    ) -> Result<Frame<A, C>, Box<dyn Error>> {
+        self.internal.begin_frame(desc).map(|internal| Frame { internal, capabilities: std::marker::PhantomData })
+    }
+}
+
+pub struct Frame<A: Api, C> {
+    pub(crate) internal:     A::Frame,
+    pub(crate) capabilities: std::marker::PhantomData<C>,
+}
+
+impl<A, C> Frame<A, C>
+where A: Api {
+    pub fn submit(
+        self,
+    ) -> Result<(), Box<dyn Error>> {
+        self.internal.submit()
+    }
+}
+
+impl<A, T1, T2, T3> Frame<A, (types::Graphics, T1, T2, T3)>
+where A: Api {
+    pub fn begin_rendering(
+        &self,
+        desc: types::PassRendererDesc,
+    ) -> Result<A::PassRenderer, Box<dyn Error>> {
+        self.internal.begin_rendering(desc)
+    }
+
+    pub fn end_rendering(
+        &self,
+        pass_renderer: A::PassRenderer,
+    ) -> Result<(), Box<dyn Error>> {
+        self.internal.end_rendering(pass_renderer)
+    }
+}
+
+impl<A, T1, T2, T3> Frame<A, (T1, types::Compute, T2, T3)>
+where A: Api {
+}
+
+impl<A, T1, T2, T3> Frame<A, (T1, T2, types::Transfer, T3)>
+where A: Api {
+}
+
+impl<A, T1, T2, T3> Frame<A, (T1, T2, T3, types::Present)>
+where A: Api {
+    pub fn swapchain_image(
+        &self,
+    ) -> types::Handle<types::Texture> {
+        self.internal.swapchain_image()
+    }
 }

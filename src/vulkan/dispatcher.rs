@@ -11,13 +11,13 @@ use crate::{
     temp_allocator,
     types,
     Api,
-    Dispatcher,
+    RawDispatcher,
 };
 
 use super::{
     allocate::VulkanAllocator,
-    renderer::DeviceShared,
     frame::{ FrameShared, SwapchainFrame, VulkanFrame },
+    renderer::DeviceShared,
     VulkanApi,
 };
 
@@ -53,7 +53,7 @@ pub(crate) struct SyncObjects {
     pub(crate) in_flight_fence: vk::Fence,
 }
 
-impl Dispatcher for VulkanDispatcher {
+impl RawDispatcher for VulkanDispatcher {
     type A = VulkanApi;
 
     fn begin_frame(

@@ -1,15 +1,13 @@
 use crate::{
-    types, Dispatcher,//DispatcherInternal
+    types,
+    Api,
+    Dispatcher,
 };
 
 #[derive(Debug, Default)] pub struct Graphics;
 #[derive(Debug, Default)] pub struct Compute;
 #[derive(Debug, Default)] pub struct Transfer;
 #[derive(Debug, Default)] pub struct Present;
-
-pub trait Test<C: ToCapabilities> {
-    fn test() -> C;
-}
 
 pub trait ToCapabilities {
     fn to_capabilities() -> types::DispatchCapabilities;
@@ -23,7 +21,6 @@ impl ToCapabilities for Compute {
     fn to_capabilities() -> types::DispatchCapabilities { types::DispatchCapabilities::Compute }
 }
 
-/*
 impl ToCapabilities for Transfer {
     fn to_capabilities() -> types::DispatchCapabilities { types::DispatchCapabilities::Transfer }
 }
@@ -35,7 +32,6 @@ impl ToCapabilities for Present {
 impl ToCapabilities for () {
     fn to_capabilities() -> types::DispatchCapabilities { types::DispatchCapabilities::None }
 }
-*/
 
 impl<G, C, T, P> ToCapabilities for (G, C, T, P)
 where
@@ -207,13 +203,12 @@ where C:         Capabilities,
     }
 }
 
-/*
 pub trait DispatcherList {
-    type Output<T: DispatcherInternal>;
+    type Output<A: Api>;
 
-    fn build_output<T: DispatcherInternal>(
-        internal_dispatchers: Vec<T>,
-    ) -> Self::Output<T>;
+    fn build_output<A: Api>(
+        internal_dispatchers: Vec<A::Dispatcher>,
+    ) -> Self::Output<A>;
 
     fn requested_capabilities(
         &self,
@@ -224,11 +219,11 @@ impl<C> DispatcherList for DispatcherDesc<C>
 where C:         Capabilities,
       C::Output: 'static + ToCapabilities,
 {
-    type Output<T: DispatcherInternal> = (Dispatcher<T, C::Output>,);
+    type Output<A: Api> = (Dispatcher<A, C::Output>,);
 
-    fn build_output<T: DispatcherInternal>(
-        mut internal_dispatchers: Vec<T>,
-    ) -> Self::Output<T> {
+    fn build_output<A: Api>(
+        mut internal_dispatchers: Vec<A::Dispatcher>,
+    ) -> Self::Output<A> {
         assert_eq!(internal_dispatchers.len(), 1, "Dispatcher list must have 1 element");
         (
             Dispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
@@ -246,11 +241,11 @@ impl<C> DispatcherList for (DispatcherDesc<C>,)
 where C: Capabilities,
       C::Output: 'static + ToCapabilities,
 {
-    type Output<T: DispatcherInternal> = (Dispatcher<T, C::Output>,);
+    type Output<A: Api> = (Dispatcher<A, C::Output>,);
 
-    fn build_output<T: DispatcherInternal>(
-        mut internal_dispatchers: Vec<T>,
-    ) -> Self::Output<T> {
+    fn build_output<A: Api>(
+        mut internal_dispatchers: Vec<A::Dispatcher>,
+    ) -> Self::Output<A> {
         assert_eq!(internal_dispatchers.len(), 1, "Dispatcher list must have 1 element");
         (
             Dispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
@@ -271,14 +266,14 @@ impl<C1, C2> DispatcherList for (
     C1: Capabilities, C1::Output: 'static + ToCapabilities,
     C2: Capabilities, C2::Output: 'static + ToCapabilities,
 {
-    type Output<T: DispatcherInternal> = (
-        Dispatcher<T, C1::Output>,
-        Dispatcher<T, C2::Output>,
+    type Output<A: Api> = (
+        Dispatcher<A, C1::Output>,
+        Dispatcher<A, C2::Output>,
     );
 
-    fn build_output<T: DispatcherInternal>(
-        mut internal_dispatchers: Vec<T>,
-    ) -> Self::Output<T> {
+    fn build_output<A: Api>(
+        mut internal_dispatchers: Vec<A::Dispatcher>
+    ) -> Self::Output<A> {
         assert_eq!(internal_dispatchers.len(), 2, "Dispatcher list must have 2 elements");
         (
             Dispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
@@ -305,15 +300,15 @@ impl<C1, C2, C3> DispatcherList for (
     C2: Capabilities, C2::Output: ToCapabilities,
     C3: Capabilities, C3::Output: ToCapabilities,
 {
-    type Output<T: DispatcherInternal> = (
-        Dispatcher<T, C1::Output>,
-        Dispatcher<T, C2::Output>,
-        Dispatcher<T, C3::Output>,
+    type Output<A: Api> = (
+        Dispatcher<A, C1::Output>,
+        Dispatcher<A, C2::Output>,
+        Dispatcher<A, C3::Output>,
     );
 
-    fn build_output<T: DispatcherInternal>(
-        mut internal_dispatchers: Vec<T>,
-    ) -> Self::Output<T> {
+    fn build_output<A: Api>(
+        mut internal_dispatchers: Vec<A::Dispatcher>,
+    ) -> Self::Output<A> {
         assert_eq!(internal_dispatchers.len(), 3, "Dispatcher list must have 3 elements");
         (
             Dispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
@@ -344,16 +339,16 @@ impl<C1, C2, C3, C4> DispatcherList for (
     C3: Capabilities, C3::Output: ToCapabilities,
     C4: Capabilities, C4::Output: ToCapabilities,
 {
-    type Output<T: DispatcherInternal> = (
-        Dispatcher<T, C1::Output>,
-        Dispatcher<T, C2::Output>,
-        Dispatcher<T, C3::Output>,
-        Dispatcher<T, C4::Output>,
+    type Output<A: Api> = (
+        Dispatcher<A, C1::Output>,
+        Dispatcher<A, C2::Output>,
+        Dispatcher<A, C3::Output>,
+        Dispatcher<A, C4::Output>,
     );
 
-    fn build_output<T: DispatcherInternal>(
-        mut internal_dispatchers: Vec<T>,
-    ) -> Self::Output<T> {
+    fn build_output<A: Api>(
+        mut internal_dispatchers: Vec<A::Dispatcher>,
+    ) -> Self::Output<A> {
         assert_eq!(internal_dispatchers.len(), 4, "Dispatcher list must have 4 elements");
         (
             Dispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
@@ -388,17 +383,17 @@ impl<C1, C2, C3, C4, C5> DispatcherList for (
     C4: Capabilities, C4::Output: ToCapabilities,
     C5: Capabilities, C5::Output: ToCapabilities,
 {
-    type Output<T: DispatcherInternal> = (
-        Dispatcher<T, C1::Output>,
-        Dispatcher<T, C2::Output>,
-        Dispatcher<T, C3::Output>,
-        Dispatcher<T, C4::Output>,
-        Dispatcher<T, C5::Output>,
+    type Output<A: Api> = (
+        Dispatcher<A, C1::Output>,
+        Dispatcher<A, C2::Output>,
+        Dispatcher<A, C3::Output>,
+        Dispatcher<A, C4::Output>,
+        Dispatcher<A, C5::Output>,
     );
 
-    fn build_output<T: DispatcherInternal>(
-        mut internal_dispatchers: Vec<T>,
-    ) -> Self::Output<T> {
+    fn build_output<A: Api>(
+        mut internal_dispatchers: Vec<A::Dispatcher>,
+    ) -> Self::Output<A> {
         assert_eq!(internal_dispatchers.len(), 5, "Dispatcher list must have 5 elements");
         (
             Dispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
@@ -437,18 +432,18 @@ impl<C1, C2, C3, C4, C5, C6> DispatcherList for (
     C5: Capabilities, C5::Output: ToCapabilities,
     C6: Capabilities, C6::Output: ToCapabilities,
 {
-    type Output<T: DispatcherInternal> = (
-        Dispatcher<T, C1::Output>,
-        Dispatcher<T, C2::Output>,
-        Dispatcher<T, C3::Output>,
-        Dispatcher<T, C4::Output>,
-        Dispatcher<T, C5::Output>,
-        Dispatcher<T, C6::Output>,
+    type Output<A: Api> = (
+        Dispatcher<A, C1::Output>,
+        Dispatcher<A, C2::Output>,
+        Dispatcher<A, C3::Output>,
+        Dispatcher<A, C4::Output>,
+        Dispatcher<A, C5::Output>,
+        Dispatcher<A, C6::Output>,
     );
 
-    fn build_output<T: DispatcherInternal>(
-        mut internal_dispatchers: Vec<T>,
-    ) -> Self::Output<T> {
+    fn build_output<A: Api>(
+        mut internal_dispatchers: Vec<A::Dispatcher>,
+    ) -> Self::Output<A> {
         assert_eq!(internal_dispatchers.len(), 6, "Dispatcher list must have 6 elements");
         (
             Dispatcher { internal: internal_dispatchers.remove(0), capabilities: std::marker::PhantomData },
@@ -473,4 +468,3 @@ impl<C1, C2, C3, C4, C5, C6> DispatcherList for (
         ]
     }
 }
-*/

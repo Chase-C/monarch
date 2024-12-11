@@ -11,7 +11,7 @@ use winit::{
 
 struct AppState<A: monarch::Api> {
     pub swapchain:  A::Swapchain,
-    pub dispatcher: A::Dispatcher,
+    pub dispatcher: monarch::Dispatcher<A, (monarch::Graphics, (), (), monarch::Present)>,
     pub shader:     monarch::Handle<monarch::Shader>,
     pub _window:    winit::window::Window,
 }
@@ -47,13 +47,10 @@ impl<A: monarch::Api> winit::application::ApplicationHandler for App<A> {
 
             let monarch::DeviceResources {
                 mut resource_manager,
-                dispatchers,
-            } = renderer.create_device(device_id.unwrap(), [
-                monarch::DispatcherDesc {
-                    capabilities: monarch::DispatchCapabilities::Graphics,
-                    priority:     monarch::Priority::High,
-                },
-            ]).expect("Failed to create device");
+                dispatchers: (dispatcher,),
+            } = renderer.create_device(device_id.unwrap(), (
+                monarch::DispatcherDesc::<(monarch::Graphics, monarch::Present)>::new(),
+            )).expect("Failed to create device");
 
             let swapchain = renderer.create_swapchain(monarch::SwapchainCreateDesc {
                 resource_manager: resource_manager.clone(),
@@ -80,8 +77,8 @@ impl<A: monarch::Api> winit::application::ApplicationHandler for App<A> {
             self.state = Some(AppState::<A> {
                 swapchain,
                 shader,
-                dispatcher: dispatchers[0].clone(),
-                _window:    window,
+                dispatcher,
+                _window: window,
             });
         }
     }

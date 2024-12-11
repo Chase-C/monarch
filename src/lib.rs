@@ -14,7 +14,6 @@ pub mod traits {
     pub use crate::monarch::{
         Api,
         Renderer,
-        //Device,
         Surface,
         Swapchain,
         ResourceManager,

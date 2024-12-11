@@ -271,7 +271,11 @@ bitflags! {
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub struct DispatchCapabilities: u32 {
+        const None     = 0x00;
         const Graphics = 0x01;
         const Compute  = 0x02;
+        const Transfer = 0x04;
+        const Present  = 0x08;
+        const All      = 0x0F;
     }
 }

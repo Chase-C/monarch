@@ -66,7 +66,7 @@ pub(crate) struct DeviceShared {
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct QueueDesc {
-    flags:        vk::QueueFlags,
+    capabilities: DispatchCapabilities,
     priority:     Priority,
     queue_family: u32,
     queue_index:  u32,
@@ -288,11 +288,11 @@ impl Renderer for VulkanRenderer {
         Ok(details)
     }
 
-    fn create_device<const N: usize>(
+    fn create_device<L: DispatcherList>(
         &self,
-        device_id:   DeviceId,
-        dispatchers: [ DispatcherDesc; N ],
-    ) -> Result<DeviceResources<Self::A, N>, Box<dyn Error>> {
+        device_id:        DeviceId,
+        dispatcher_descs: L,
+    ) -> Result<DeviceResources<Self::A, L>, Box<dyn Error>> {
         let physical_devices = unsafe {
             self.renderer.instance
                 .enumerate_physical_devices()
@@ -318,8 +318,13 @@ impl Renderer for VulkanRenderer {
                 .for_each(|(index, info)| {
                     queue_families = index + 1;
                     (0..info.queue_count).for_each(|idx| {
+                        let mut capabilities: DispatchCapabilities = info.queue_flags.into();
+                        if capabilities.contains(DispatchCapabilities::Graphics) {
+                            capabilities = capabilities.union(DispatchCapabilities::Present)
+                        }
+
                         queue_slots.push(QueueDesc {
-                            flags:        info.queue_flags,
+                            capabilities,
                             priority:     Priority::High,
                             queue_family: index as u32,
                             queue_index:  idx as u32,
@@ -332,31 +337,24 @@ impl Renderer for VulkanRenderer {
         // to ensure they are filled before more general ones.
         queue_slots.sort();
 
-        let mut queue_descs = dispatchers.iter()
-            .map(|desc| {
+        let queue_descs = dispatcher_descs.requested_capabilities()
+            .into_iter()
+            .map(|(capabilities, priority)| {
                 QueueDesc {
-                    flags:        desc.capabilities.into(),
-                    priority:     desc.priority,
+                    capabilities,
+                    priority,
                     queue_family: 0, // Ignored
                     queue_index:  0, // Ignored
                 }
             })
             .collect::<Vec<_>>();
 
-        // Push a transfer queue for the resource manager
-        queue_descs.push(QueueDesc {
-            flags:        vk::QueueFlags::TRANSFER,
-            priority:     Priority::High,
-            queue_family: 0, // Ignored
-            queue_index:  0, // Ignored
-        });
-
         let mut slot_uses = queue_slots.iter().map(|_| 0).collect::<Vec<_>>();
         let dispatch_queues = queue_descs.iter()
             .map(|desc| {
                 let mut candidate_idx = None;
                 for (idx, slot) in queue_slots.iter_mut().enumerate() {
-                    if !slot.flags.contains(desc.flags) {
+                    if !slot.capabilities.contains(desc.capabilities) {
                         continue;
                     }
 
@@ -372,7 +370,7 @@ impl Renderer for VulkanRenderer {
                 if let Some(idx) = candidate_idx {
                     slot_uses[idx] += 1;
                     Ok(QueueDesc {
-                        flags:        desc.flags,
+                        capabilities: desc.capabilities,
                         priority:     desc.priority,
                         queue_family: queue_slots[idx].queue_family,
                         queue_index:  queue_slots[idx].queue_index,
@@ -519,7 +517,7 @@ impl Renderer for VulkanRenderer {
                     shared: Arc::new(DispatcherShared {
                         device:       device_shared.clone(),
                         allocator:    allocator.clone(),
-                        capabilities: slot.flags.into(),
+                        capabilities: slot.capabilities,
                         priority:     slot.priority,
                         queue,
                         family_index: slot.queue_family,
@@ -536,10 +534,12 @@ impl Renderer for VulkanRenderer {
             })
             .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
 
-        let transfer = dispatchers.pop().unwrap();
         Ok(DeviceResources {
-            resource_manager: VulkanResourceManager { dispatcher: transfer.shared },
-            dispatchers:      dispatchers.try_into().map_err(|_| "Too many dispatchers")?,
+            resource_manager: VulkanResourceManager {
+                device:    device_shared.clone(),
+                allocator: allocator.clone(),
+            },
+            dispatchers: L::build_output(dispatchers),
         })
     }
 
@@ -554,7 +554,7 @@ impl Renderer for VulkanRenderer {
 
         let surface_formats = unsafe {
             surface.shared.surface_loader.get_physical_device_surface_formats(
-                resource_manager.dispatcher.device.physical_device,
+                resource_manager.device.physical_device,
                 surface.shared.surface,
             )?
         };
@@ -563,7 +563,7 @@ impl Renderer for VulkanRenderer {
             format.format == create_desc.format.into()
         }).expect("Could not find suitable surface format");
 
-        let swapchain_loader = swapchain::Device::new(&self.renderer.instance, &resource_manager.dispatcher.device.device);
+        let swapchain_loader = swapchain::Device::new(&self.renderer.instance, &resource_manager.device.device);
         let swapchain_builder = vk::SwapchainCreateInfoKHR::default()
             .surface(surface.shared.surface)
             .min_image_count(create_desc.image_count)
@@ -581,7 +581,7 @@ impl Renderer for VulkanRenderer {
         let swapchain_create_info = if let Some(old_swapchain) = old_swapchain {
             unsafe {
                 for image in old_swapchain.shared.images.write().unwrap().iter() {
-                    resource_manager.dispatcher.device.device.destroy_image_view(image.image_view, None);
+                    resource_manager.device.device.destroy_image_view(image.image_view, None);
                 }
             }
 
@@ -595,7 +595,7 @@ impl Renderer for VulkanRenderer {
             swapchain_loader.create_swapchain(&swapchain_create_info, None).unwrap()
         };
 
-        let mut resources = resource_manager.dispatcher.device.resources.write().unwrap();
+        let mut resources = resource_manager.device.resources.write().unwrap();
         let present_images = unsafe { swapchain_loader.get_swapchain_images(swapchain).unwrap() };
         let swapchain_images: Vec<_> = present_images
             .iter()
@@ -620,7 +620,7 @@ impl Renderer for VulkanRenderer {
                     .image(*image);
 
                 let image_view = unsafe {
-                    resource_manager.dispatcher.device.device.create_image_view(&create_view_info, None).unwrap()
+                    resource_manager.device.device.create_image_view(&create_view_info, None).unwrap()
                 };
 
                 let vulkan_texture = VkTexture {
@@ -648,7 +648,7 @@ impl Renderer for VulkanRenderer {
             shared: Arc::new(SwapchainShared {
                 swapchain,
                 swapchain_loader,
-                device:       resource_manager.dispatcher.device.clone(),
+                device:       resource_manager.device.clone(),
                 surface:      surface.shared.clone(),
                 image_format: create_desc.format.into(),
                 image_usage:  create_desc.usage.into(),

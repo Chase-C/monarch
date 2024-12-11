@@ -57,12 +57,6 @@ pub struct SwapchainCreateDesc<A: Api> {
     pub old_swapchain:    Option<A::Swapchain>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DispatcherDesc {
-    pub priority:     Priority,
-    pub capabilities: DispatchCapabilities,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColorTarget {
     pub load_op:     LoadOp,
