@@ -18,21 +18,6 @@ pub trait Api {
     ) -> Result<Self::Renderer, Box<dyn Error>>;
 }
 
-/*
-
-
-
-let monarch::DeviceResources {
-    mut resource_manager,
-    dispatchers: (dispatcher,),
-} = renderer.create_device(device_id.unwrap(), (
-    monarch::DispatcherDesc::<(monarch::DispatchCapabilities::Graphics,)>::new(),
-)).expect("Failed to create device");
-
-
-*/
-
-
 pub trait Renderer {
     type A: Api;
 
@@ -51,14 +36,6 @@ pub trait Renderer {
         device_id:        types::DeviceId,
         dispatcher_descs: L,
     ) -> Result<DeviceResources<Self::A, L>, Box<dyn Error>>;
-
-    /*
-    fn get_surface_capabilities(
-        &self,
-        surface: &Self::Surface,
-        device:  &Self::Device,
-    ) -> Result<types::SurfaceDetails, Box<dyn Error>>;
-    */
 
     fn create_swapchain(
         &self,
@@ -124,6 +101,8 @@ pub trait RawDispatcher {
         &self,
         desc: types::BeginFrameDesc<<Self::A as Api>::Swapchain>,
     ) -> Result<<Self::A as Api>::Frame, Box<dyn Error>>;
+
+    fn tag(&self) -> types::DispatcherTag;
 }
 
 pub trait RawFrame {
@@ -146,6 +125,11 @@ pub trait RawFrame {
     fn swapchain_image(
         &self,
     ) -> types::Handle<types::Texture>;
+
+    fn transfer_ownership(
+        &self,
+        transfer: types::OwnerhshipTransfer,
+    ) -> Result<types::OwnershipTransfer, Box<dyn Error>>;
 }
 
 pub trait PassRenderer {
@@ -168,6 +152,10 @@ impl<A: Api, C> Dispatcher<A, C> {
         desc: types::BeginFrameDesc<A::Swapchain>,
     ) -> Result<Frame<A, C>, Box<dyn Error>> {
         self.internal.begin_frame(desc).map(|internal| Frame { internal, capabilities: std::marker::PhantomData })
+    }
+
+    fn tag(&self) -> types::DispatcherTag {
+        self.internal.tag()
     }
 }
 
@@ -208,6 +196,12 @@ where A: Api {
 
 impl<A, T1, T2, T3> Frame<A, (T1, T2, types::Transfer, T3)>
 where A: Api {
+    fn transfer_ownership(
+        &self,
+        transfer: types::OwnerhshipTransfer,
+    ) -> Result<types::OwnershipTransfer, Box<dyn Error>> {
+        self.internal.transfer_ownership(transfer)
+    }
 }
 
 impl<A, T1, T2, T3> Frame<A, (T1, T2, T3, types::Present)>

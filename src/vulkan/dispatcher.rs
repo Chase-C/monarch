@@ -113,6 +113,10 @@ impl RawDispatcher for VulkanDispatcher {
             }),
         })
     }
+
+    fn tag(&self) -> types::DispatcherTag {
+        self.shared.family_index
+    }
 }
 
 impl Drop for DispatcherShared {

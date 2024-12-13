@@ -3,6 +3,8 @@ use bitflags::bitflags;
 pub type DeviceId = u32;
 pub type VendorId = u32;
 
+pub type DispatcherTag = u32;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceType {
     Unknown,
@@ -73,10 +75,10 @@ bitflags! {
         const DepthStencil = 0x2;
         const Sampled      = 0x4;
         const Storage      = 0x8;
-        const TransferSrc  = 0xF;
-        const TransferDst  = 0x10;
-        const Transient    = 0x20;
-        const Input        = 0x40;
+        const TransferSrc  = 0x10;
+        const TransferDst  = 0x20;
+        const Transient    = 0x40;
+        const Input        = 0x80;
     }
 }
 
@@ -88,8 +90,8 @@ bitflags! {
         const Index       = 0x2;
         const Uniform     = 0x4;
         const Storage     = 0x8;
-        const TransferSrc = 0xF;
-        const TransferDst = 0x10;
+        const TransferSrc = 0x10;
+        const TransferDst = 0x20;
     }
 }
 

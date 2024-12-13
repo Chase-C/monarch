@@ -7,6 +7,12 @@ use crate::{
     Api,
 };
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum MemoryResource {
+    Buffer(Handle<Buffer>),
+    Texture(Handle<Texture>),
+}
+
 pub struct BeginFrameDesc<T: Swapchain> {
     pub swapchain: Option<T>,
 }
@@ -280,4 +286,46 @@ pub struct PassRendererDesc {
     pub draw_area:                DrawArea,
     pub color_attachments:        Vec<Handle<Texture>>,
     pub depth_stencil_attachment: Option<Handle<Texture>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TransferResource {
+    Texture {
+        texture: Handle<Texture>,
+    },
+    Buffer {
+        buffer: Handle<Buffer>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TransferType {
+    From(DispatcherTag),
+    To(DispatcherTag),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct OwnerhshipTransfer {
+    pub resource:      MemoryResource,
+    pub transfer_type: TransferType,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum OwnerhshipTransferE {
+    Texture {
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum BarrierDesc {
+    Global {
+    },
+    Buffer {
+        buffer: Handle<Buffer>,
+        range:  Range<usize>,
+    },
+    Texture {
+        texture: Handle<Texture>,
+        range:   Range<usize>,
+    },
 }

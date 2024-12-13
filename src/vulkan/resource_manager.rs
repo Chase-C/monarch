@@ -85,7 +85,7 @@ impl ResourceManager for VulkanResourceManager {
                 vk::DescriptorBindingFlags::UPDATE_AFTER_BIND |
                 // Can update a bound descriptor while its command buffer is executing
                 vk::DescriptorBindingFlags::UPDATE_UNUSED_WHILE_PENDING |
-                // A descriptor only needs to be bounds if its used by a shader
+                // A descriptor only needs to be in bounds if it is in use by a shader
                 vk::DescriptorBindingFlags::PARTIALLY_BOUND,
             );
 
@@ -492,7 +492,7 @@ impl ResourceManager for VulkanResourceManager {
 
         let mut allocator = self.allocator.write().unwrap();
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
-            name:     &texture_desc.debug_name.clone().unwrap_or("Unnamed Buffer".into()),
+            name:     &texture_desc.debug_name.clone().unwrap_or("Unnamed Texture".into()),
             location: allocate::MemoryLocation::GpuOnly,
             layout:   allocate::MemoryLayout::Tiled,
             scheme:   allocate::AllocationScheme::ManagedImage(image),
@@ -555,12 +555,7 @@ impl ResourceManager for VulkanResourceManager {
             swapchain_image: false,
         };
 
-        let key = self.device.resources
-            .write()
-            .unwrap()
-            .textures
-            .insert(texture);
-
+        let key = self.device.resources.write().unwrap().textures.insert(texture);
         Ok(types::Handle::new(key))
     }
 

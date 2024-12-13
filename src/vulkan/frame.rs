@@ -8,7 +8,7 @@ use std::{
 use crate::{
     Api,
     RawFrame,
-    types::PassRendererDesc,
+    types,
 };
 
 use super::{
@@ -39,7 +39,7 @@ impl RawFrame for VulkanFrame {
 
     fn begin_rendering(
         &self,
-        desc: PassRendererDesc,
+        desc: types::PassRendererDesc,
     ) -> Result<<Self::A as Api>::PassRenderer, Box<dyn Error>> {
         let device = &self.shared.dispatcher.device.device;
         let bounds = desc.draw_area.bounds
@@ -219,9 +219,62 @@ impl RawFrame for VulkanFrame {
 
     fn swapchain_image(
         &self,
-    ) -> crate::types::Handle<crate::types::Texture> {
+    ) -> types::Handle<types::Texture> {
         self.shared.swapchain_opt.as_ref()
             .map(|swap| swap.swapchain_image.image_handle)
             .unwrap()
+    }
+
+    fn transfer_ownership(
+        &self,
+        transfer: types::OwnerhshipTransfer,
+    ) -> Result<types::OwnershipTransfer, Box<dyn Error>> {
+        self.internal.transfer_ownership(transfer)
+    }
+}
+
+impl VulkanFrame {
+    fn upload_texture(
+        &mut self,
+        upload_desc: &types::TextureUploadDesc,
+    ) -> Result<(), Box<dyn Error>> {
+        let resources = self.shared.dispatcher.device.resources.read().unwrap();
+        let texture   = resources.textures.get(upload_desc.texture.key).unwrap();
+
+        let mut barrier = vk::ImageMemoryBarrier::default()
+            .image(texture.image)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .subresource_range(vk::ImageSubresourceRange {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                base_mip_level: 0,
+                level_count: 1,
+                base_array_layer: 0,
+                layer_count: 1,
+            });
+
+        barrier = barrier
+            .src_access_mask(vk::AccessFlags::empty())
+            .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+            .old_layout(vk::ImageLayout::UNDEFINED)
+            .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL);
+
+        unsafe {
+            self.shared.dispatcher.device.device.cmd_pipeline_barrier(
+                self.shared.dispatch_frame.command_buffer,
+                vk::PipelineStageFlags::TOP_OF_PIPE,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[ barrier ],
+            );
+        }
+
+        let mut region = vk::BufferImageCopy::default()
+            .buffer_offset(0)
+            .buffer_row_length(0)
+            .buffer_image_height(0)
+            .image_subresource(vk::ImageSub);
     }
 }
