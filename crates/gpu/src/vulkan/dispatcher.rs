@@ -106,9 +106,11 @@ impl RawDispatcher for VulkanDispatcher {
 
         Ok(VulkanFrame {
             shared: Arc::new(FrameShared {
-                dispatcher:     self.shared.clone(),
-                dispatch_frame: frame,
-                queue:          self.shared.queue,
+                dispatcher:        self.shared.clone(),
+                dispatch_frame:    frame,
+                queue:             self.shared.queue,
+                signal_semaphores: RwLock::new(Vec::new()),
+                wait_semaphores:   RwLock::new(Vec::new()),
                 swapchain_opt,
             }),
         })

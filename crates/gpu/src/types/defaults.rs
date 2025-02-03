@@ -160,3 +160,14 @@ impl Default for BufferDesc {
         }
     }
 }
+
+impl Default for BarrierDesc {
+    fn default() -> Self {
+        Self {
+            barrier_type:   BarrierType::Global,
+            src_dependency: None,
+            dst_dependency: None,
+            semaphore:      None,
+        }
+    }
+}

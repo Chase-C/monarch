@@ -122,10 +122,33 @@ pub struct BufferDesc {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct SemaphoreDesc {
+    pub debug_name:    Option<String>,
+    pub initial_value: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ImageSubresourceLayers {
+    pub aspect_mask: ImageAspect,
+    pub mip_level:   u32,
+    pub layer_range: Range<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextureCopyRegion {
+    pub buffer_offset:       u64,
+    pub buffer_row_length:   u32,
+    pub buffer_image_height: u32,
+    pub image_subresource:   ImageSubresourceLayers,
+    pub image_extent:        Extent3D<u32>,
+    pub image_offset:        Extent3D<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct TextureUploadDesc {
-    pub texture:     Handle<Texture>,
-    pub buffer:      Handle<Buffer>,
-    pub byte_offset: usize,
+    pub texture: Handle<Texture>,
+    pub buffer:  Handle<Buffer>,
+    pub regions: Vec<TextureCopyRegion>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -288,44 +311,34 @@ pub struct PassRendererDesc {
     pub depth_stencil_attachment: Option<Handle<Texture>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TransferResource {
-    Texture {
-        texture: Handle<Texture>,
-    },
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ImageSubresourceRange {
+    pub aspect_mask: ImageAspect,
+    pub mip_range:   Option<Range<usize>>,
+    pub layer_range: Option<Range<usize>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum BarrierType {
+    Global,
     Buffer {
-        buffer: Handle<Buffer>,
+        buffer:         Handle<Buffer>,
+        range:          Option<Range<usize>>,
+        src_dispatcher: Option<DispatcherTag>,
+        dst_dispatcher: Option<DispatcherTag>,
     },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TransferType {
-    From(DispatcherTag),
-    To(DispatcherTag),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct OwnerhshipTransfer {
-    pub resource:      MemoryResource,
-    pub transfer_type: TransferType,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum OwnerhshipTransferE {
-    Texture {
+    Image {
+        texture:           Handle<Texture>,
+        subresource_range: ImageSubresourceRange,
+        src_dispatcher:    Option<DispatcherTag>,
+        dst_dispatcher:    Option<DispatcherTag>,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum BarrierDesc {
-    Global {
-    },
-    Buffer {
-        buffer: Handle<Buffer>,
-        range:  Range<usize>,
-    },
-    Texture {
-        texture: Handle<Texture>,
-        range:   Range<usize>,
-    },
+pub struct BarrierDesc {
+    pub barrier_type:   BarrierType,
+    pub src_dependency: Option<BarrierDependency>,
+    pub dst_dependency: Option<BarrierDependency>,
+    pub semaphore:      Option<Handle<Semaphore>>,
 }

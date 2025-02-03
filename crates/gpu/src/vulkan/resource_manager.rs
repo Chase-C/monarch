@@ -559,6 +559,23 @@ impl ResourceManager for VulkanResourceManager {
         Ok(types::Handle::new(key))
     }
 
+    fn create_semaphore(
+        &mut self,
+        semaphore_desc: &types::SemaphoreDesc,
+    ) -> Result<types::Handle<types::Semaphore>, Box<dyn Error>> {
+         let mut timeline_info = vk::SemaphoreTypeCreateInfo::default()
+            .semaphore_type(vk::SemaphoreType::TIMELINE)
+            .initial_value(semaphore_desc.initial_value);
+            
+        let semaphore_info = vk::SemaphoreCreateInfo::default().push_next(&mut timeline_info);
+        let semaphore = unsafe {
+            self.device.device.create_semaphore(&semaphore_info, None)?
+        };
+
+        let key = self.device.resources.write().unwrap().semaphores.insert(semaphore);
+        Ok(types::Handle::new(key))
+    }
+
     fn copy_slice_to_buffer<T: Copy>(
         &self,
         buffer: types::Handle<types::Buffer>,

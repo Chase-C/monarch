@@ -87,6 +87,11 @@ pub trait ResourceManager {
         texture_desc: &types::TextureDesc,
     ) -> Result<types::Handle<types::Texture>, Box<dyn Error>>;
 
+    fn create_semaphore(
+        &mut self,
+        semaphore_desc: &types::SemaphoreDesc,
+    ) -> Result<types::Handle<types::Semaphore>, Box<dyn Error>>;
+
     fn copy_slice_to_buffer<T: Copy>(
         &self,
         buffer: types::Handle<types::Buffer>,
@@ -126,10 +131,10 @@ pub trait RawFrame {
         &self,
     ) -> types::Handle<types::Texture>;
 
-    fn transfer_ownership(
+    fn insert_barriers(
         &self,
-        transfer: types::OwnerhshipTransfer,
-    ) -> Result<types::OwnershipTransfer, Box<dyn Error>>;
+        barrier_descs: &[ types::BarrierDesc ],
+    ) -> Result<(), Box<dyn Error>>;
 }
 
 pub trait PassRenderer {
@@ -171,6 +176,13 @@ where A: Api {
     ) -> Result<(), Box<dyn Error>> {
         self.internal.submit()
     }
+
+    fn insert_barriers(
+        &self,
+        barrier_descs: &[ types::BarrierDesc ],
+    ) -> Result<(), Box<dyn Error>> {
+        self.internal.insert_barriers(barrier_descs)
+    }
 }
 
 impl<A, T1, T2, T3> Frame<A, (types::Graphics, T1, T2, T3)>
@@ -196,12 +208,6 @@ where A: Api {
 
 impl<A, T1, T2, T3> Frame<A, (T1, T2, types::Transfer, T3)>
 where A: Api {
-    fn transfer_ownership(
-        &self,
-        transfer: types::OwnerhshipTransfer,
-    ) -> Result<types::OwnershipTransfer, Box<dyn Error>> {
-        self.internal.transfer_ownership(transfer)
-    }
 }
 
 impl<A, T1, T2, T3> Frame<A, (T1, T2, T3, types::Present)>

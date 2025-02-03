@@ -41,3 +41,9 @@ pub(crate) struct VkShader {
 }
 
 pub(crate) type VkSemaphore = vk::Semaphore;
+
+pub(crate) struct VkBarrierDependency {
+    pub(crate) stage_mask:   vk::PipelineStageFlags2,
+    pub(crate) access_mask:  vk::AccessFlags2,
+    pub(crate) image_layout: vk::ImageLayout,
+}

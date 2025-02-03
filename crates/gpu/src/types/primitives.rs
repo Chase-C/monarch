@@ -14,6 +14,12 @@ pub enum DeviceType {
     CPU,
 }
 
+#[derive(Debug, Clone, Copy, PartialOrd, Ord, PartialEq, Eq, Hash)]
+pub struct Range<T> {
+    pub first:  T,
+    pub length: T,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Extent2D<T> {
     pub width:  T,
@@ -117,6 +123,16 @@ pub enum ImageFormat {
     D32Float,
     D24UnormS8Uint,
     D32FloatS8Uint,
+}
+
+bitflags! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct ImageAspect: u32 {
+        const Color    = 0x1;
+        const Depth    = 0x2;
+        const Stencil  = 0x4;
+        const Metadata = 0x8;
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -280,4 +296,56 @@ bitflags! {
         const Present  = 0x08;
         const All      = 0x0F;
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BarrierDependency {
+    None,
+    ReadCommandBuffer,
+    ReadIndirectBuffer,
+    ReadIndexBuffer,
+    ReadVertexBuffer,
+    ReadVertexShaderUniformBuffer,
+    ReadVertexShaderSampledImageOrTexelUniform,
+    ReadVertexShader,
+    ReadFragmentShaderUniformBuffer,
+    ReadFragmentShaderSampledImageOrTexelUniform,
+    ReadFragmentShaderColorInputAttachment,
+    ReadFragmentShaderDepthStencilInputAttachment,
+    ReadFragmentShader,
+    ReadComputeShaderUniformBuffer,
+    ReadComputeShaderSampledImageOrTexelUniform,
+    ReadComputeShader,
+    ReadTaskShaderUniformBuffer,
+    ReadTaskShaderSampledImageOrTexelUniform,
+    ReadTaskShader,
+    ReadMeshShaderUniformBuffer,
+    ReadMeshShaderSampledImageOrTexelUniform,
+    ReadMeshShader,
+    ReadShaderUniformBuffer,
+    ReadShaderUniformBufferOrVertexBuffer,
+    ReadShaderSampledImageOrTexelUniform,
+    ReadShader,
+    ReadColorAttachment,
+    ReadColorAttachmentAdvancedBlending,
+    ReadDepthStencilAttachment,
+    ReadTransfer,
+    ReadHost,
+    WriteCommandBuffer,
+    WriteVertexShader,
+    WriteTaskShader,
+    WriteMeshShader,
+    WriteFragmentShader,
+    WriteComputeShader,
+    WriteAnyShader,
+    WriteColorAttachment,
+    WriteDepthStencilAttachment,
+    WriteDepthAttachment,
+    WriteStencilAttachment,
+    WriteTransfer,
+    WriteHost,
+    WriteHostPreinitialized,
+    ReadWriteColorAttachment,
+    Present,
+    General,
 }
