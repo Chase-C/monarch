@@ -135,6 +135,11 @@ pub trait RawFrame {
         &self,
         barrier_descs: &[ types::BarrierDesc ],
     ) -> Result<(), Box<dyn Error>>;
+
+    fn upload_texture(
+        &mut self,
+        upload_desc: &types::TextureUploadDesc,
+    ) -> Result<(), Box<dyn Error>>;
 }
 
 pub trait PassRenderer {
@@ -159,7 +164,7 @@ impl<A: Api, C> Dispatcher<A, C> {
         self.internal.begin_frame(desc).map(|internal| Frame { internal, capabilities: std::marker::PhantomData })
     }
 
-    fn tag(&self) -> types::DispatcherTag {
+    pub fn tag(&self) -> types::DispatcherTag {
         self.internal.tag()
     }
 }
@@ -177,7 +182,7 @@ where A: Api {
         self.internal.submit()
     }
 
-    fn insert_barriers(
+    pub fn insert_barriers(
         &self,
         barrier_descs: &[ types::BarrierDesc ],
     ) -> Result<(), Box<dyn Error>> {
@@ -208,6 +213,12 @@ where A: Api {
 
 impl<A, T1, T2, T3> Frame<A, (T1, T2, types::Transfer, T3)>
 where A: Api {
+    pub fn upload_texture(
+        &mut self,
+        upload_desc: &types::TextureUploadDesc,
+    ) -> Result<(), Box<dyn Error>> {
+        self.internal.upload_texture(upload_desc)
+    }
 }
 
 impl<A, T1, T2, T3> Frame<A, (T1, T2, T3, types::Present)>

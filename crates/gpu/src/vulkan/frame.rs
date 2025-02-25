@@ -367,9 +367,7 @@ impl RawFrame for VulkanFrame {
 
         Ok(())
     }
-}
 
-impl VulkanFrame {
     fn upload_texture(
         &mut self,
         upload_desc: &types::TextureUploadDesc,
