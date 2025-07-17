@@ -7,7 +7,7 @@ use std::{
 
 use crate::{
     Api,
-    RawFrame,
+    Frame,
     types,
 };
 
@@ -37,7 +37,7 @@ pub(crate) struct SwapchainFrame {
     pub(crate) swapchain_image: SwapchainImage,
 }
 
-impl RawFrame for VulkanFrame {
+impl Frame for VulkanFrame {
     type A = VulkanApi;
 
     fn begin_rendering(

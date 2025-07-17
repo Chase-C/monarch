@@ -11,7 +11,7 @@ use crate::{
     temp_allocator,
     types,
     Api,
-    RawDispatcher,
+    Dispatcher,
 };
 
 use super::{
@@ -53,7 +53,7 @@ pub(crate) struct SyncObjects {
     pub(crate) in_flight_fence: vk::Fence,
 }
 
-impl RawDispatcher for VulkanDispatcher {
+impl Dispatcher for VulkanDispatcher {
     type A = VulkanApi;
 
     fn begin_frame(

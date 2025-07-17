@@ -288,11 +288,11 @@ impl Renderer for VulkanRenderer {
         Ok(details)
     }
 
-    fn create_device<L: DispatcherList>(
+    fn create_device(
         &self,
         device_id:        DeviceId,
-        dispatcher_descs: L,
-    ) -> Result<DeviceResources<Self::A, L>, Box<dyn Error>> {
+        dispatcher_descs: Vec<DispatcherDesc>,
+    ) -> Result<DeviceResources<Self::A>, Box<dyn Error>> {
         let physical_devices = unsafe {
             self.renderer.instance
                 .enumerate_physical_devices()

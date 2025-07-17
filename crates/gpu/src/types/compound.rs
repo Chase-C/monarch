@@ -32,6 +32,13 @@ pub struct DeviceDetails {
     pub surface_details: Option<SurfaceDetails>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DispatcherDesc {
+    pub capabilities: DispatchCapabilities,
+    pub priority:     Priority,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RendererCreateDesc<'a> {
     pub application_name:    &'a str,
     pub application_version: u32,
