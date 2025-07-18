@@ -1208,16 +1208,17 @@ mod tests {
     }
     
     #[test]
-    fn out_of_nodes_error_handling() {
-        let max_allocs = 5;
+    fn test_out_of_nodes_pure_error() {
+        // Use small max_allocations and very small allocation sizes to hit node limit before memory limit
+        let max_allocs = 4;
         let mut allocator = OffsetAllocator::new(1024, max_allocs)
             .expect("Failed to create limited allocator");
         
-        // Allocate large blocks to avoid creating remainders
-        let block_size = 200; // Large enough to minimize remainder creation
+        // Use very small allocations to maximize node usage before running out of space
+        let block_size = 1; // Minimal allocation size
         let mut allocations = Vec::new();
         
-        // Keep allocating until we run out of nodes
+        // Keep allocating until we run out of nodes (not memory)
         loop {
             match allocator.allocate(block_size) {
                 Ok(allocation) => {
@@ -1227,24 +1228,143 @@ mod tests {
                     assert_eq!(max_allocations, max_allocs);
                     break;
                 }
+                Err(AllocError::OutOfMemory { .. }) => {
+                    panic!("Should have hit node limit before memory limit with 1-byte allocations");
+                }
                 Err(other) => {
-                    // We might run out of memory instead of nodes for large blocks
-                    if allocations.is_empty() {
-                        panic!("Unexpected error: {:?}", other);
+                    panic!("Unexpected error: {:?}", other);
+                }
+            }
+        }
+        
+        // Should have made some allocations before hitting node limit
+        // The exact number depends on internal node usage and coalescing behavior
+        assert!(!allocations.is_empty(), "Should have made at least one allocation before hitting node limit");
+        
+        // Free one allocation and verify we can allocate again
+        allocator.free(allocations.pop().unwrap());
+        let allocation = allocator.allocate(block_size)
+            .expect("Allocation should succeed after freeing a node");
+        assert_eq!(allocation.size(), block_size);
+    }
+
+    #[test]
+    fn test_max_allocations_boundary() {
+        let max_allocs = 3; // Small limit for precise boundary testing
+        let mut allocator = OffsetAllocator::new(1024, max_allocs)
+            .expect("Failed to create limited allocator");
+        
+        let mut allocations = Vec::new();
+        
+        // Allocate until we're close to the boundary
+        // The exact count depends on internal node management
+        let mut allocation_count = 0;
+        loop {
+            match allocator.allocate(50) {
+                Ok(allocation) => {
+                    allocations.push(allocation);
+                    allocation_count += 1;
+                    // Try to avoid infinite loops by limiting attempts
+                    if allocation_count >= max_allocs * 2 {
+                        panic!("Too many successful allocations - node limit not reached");
                     }
-                    break;
+                }
+                Err(AllocError::OutOfNodes { .. }) => {
+                    break; // Hit the limit as expected
+                }
+                Err(other) => {
+                    panic!("Unexpected error before hitting node limit: {:?}", other);
                 }
             }
         }
         
         // Should have made at least one allocation
         assert!(!allocations.is_empty(), "Should have made at least one allocation");
+        assert!(allocations.len() < max_allocs as usize, "Should not exceed max_allocs");
         
-        // Free one allocation and verify we can allocate again
-        allocator.free(allocations.pop().unwrap());
-        let allocation = allocator.allocate(50)
-            .expect("Allocation should succeed after freeing a slot");
-        assert_eq!(allocation.size(), 50);
+        // Next allocation should fail with OutOfNodes
+        match allocator.allocate(50) {
+            Err(AllocError::OutOfNodes { max_allocations }) => {
+                assert_eq!(max_allocations, max_allocs);
+            }
+            Ok(_) => panic!("Allocation should fail at max_allocations boundary"),
+            Err(other) => panic!("Expected OutOfNodes error, got: {:?}", other),
+        }
+        
+        // Free one allocation
+        let freed_allocation = allocations.pop().unwrap();
+        allocator.free(freed_allocation);
+        
+        // Should be able to allocate again
+        let new_allocation = allocator.allocate(25)
+            .expect("Should be able to allocate after freeing");
+        assert_eq!(new_allocation.size(), 25);
+        
+        // But trying to allocate two more should fail again
+        allocations.push(new_allocation);
+        match allocator.allocate(25) {
+            Err(AllocError::OutOfNodes { .. }) => {
+                // Expected
+            }
+            Ok(_) => panic!("Second allocation should fail again"),
+            Err(other) => panic!("Expected OutOfNodes error, got: {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_node_depletion_from_fragmentation() {
+        // Use moderate max_allocations but create lots of fragmentation
+        let max_allocs = 10;
+        let mut allocator = OffsetAllocator::new(2048, max_allocs)
+            .expect("Failed to create allocator");
+        
+        let mut allocations = Vec::new();
+        
+        // Create fragmentation by allocating different sized blocks
+        // This should create many remainder blocks, consuming nodes faster than memory
+        let allocation_sizes = [13, 29, 37, 17, 41, 23, 31]; // Odd sizes to maximize fragmentation
+        
+        let mut size_index = 0;
+        loop {
+            let size = allocation_sizes[size_index % allocation_sizes.len()];
+            size_index += 1;
+            
+            match allocator.allocate(size) {
+                Ok(allocation) => {
+                    allocations.push(allocation);
+                }
+                Err(AllocError::OutOfNodes { max_allocations }) => {
+                    assert_eq!(max_allocations, max_allocs);
+                    break;
+                }
+                Err(AllocError::OutOfMemory { .. }) => {
+                    // This might happen if we actually fill up memory before hitting node limit
+                    // But with our sizes and total memory, nodes should be exhausted first
+                    if allocations.len() < (max_allocs as usize - 2) {
+                        panic!("Hit memory limit too early - may need to adjust test parameters");
+                    }
+                    break;
+                }
+                Err(other) => {
+                    panic!("Unexpected error: {:?}", other);
+                }
+            }
+        }
+        
+        // Should have created significant fragmentation
+        assert!(allocations.len() >= 3, "Should have made multiple allocations before hitting node limit");
+        
+        // Free a few allocations to create more fragmentation opportunities
+        for _ in 0..2 {
+            if let Some(allocation) = allocations.pop() {
+                allocator.free(allocation);
+            }
+        }
+        
+        // Should be able to allocate small blocks in the freed gaps
+        let small_allocation = allocator.allocate(5)
+            .expect("Should be able to allocate small block after freeing");
+        assert_eq!(small_allocation.size(), 5);
     }
     
     #[test]
