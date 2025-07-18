@@ -337,9 +337,9 @@ impl Renderer for VulkanRenderer {
         // to ensure they are filled before more general ones.
         queue_slots.sort();
 
-        let queue_descs = dispatcher_descs.requested_capabilities()
+        let queue_descs = dispatcher_descs
             .into_iter()
-            .map(|(capabilities, priority)| {
+            .map(|DispatcherDesc { capabilities, priority }| {
                 QueueDesc {
                     capabilities,
                     priority,
@@ -539,7 +539,7 @@ impl Renderer for VulkanRenderer {
                 device:    device_shared.clone(),
                 allocator: allocator.clone(),
             },
-            dispatchers: L::build_output(dispatchers),
+            dispatchers,
         })
     }
 

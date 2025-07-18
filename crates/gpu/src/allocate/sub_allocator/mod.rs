@@ -29,14 +29,14 @@ impl SubAllocation {
 
     pub fn offset(&self) -> u32 {
         match self {
-            Self::Offset(allocation) => allocation.offset,
+            Self::Offset(allocation) => allocation.offset(),
             _                        => 0,
         }
     }
 
     pub fn chunk_id(&self) -> u32 {
         match self {
-            Self::Offset(allocation) => allocation.metadata,
+            Self::Offset(allocation) => allocation.node_index().get(),
             _                        => 0,
         }
     }
@@ -47,6 +47,15 @@ impl From<Option<OffsetAllocation>> for SubAllocation {
         match allocation {
             Some(allocation) => SubAllocation::Offset(allocation),
             None             => SubAllocation::Invalid,
+        }
+    }
+}
+
+impl From<Result<OffsetAllocation, AllocError>> for SubAllocation {
+    fn from(result: Result<OffsetAllocation, AllocError>) -> Self {
+        match result {
+            Ok(allocation) => SubAllocation::Offset(allocation),
+            Err(_)         => SubAllocation::Invalid,
         }
     }
 }
@@ -62,7 +71,7 @@ impl From<Option<DedicatedAllocation>> for SubAllocation {
 
 impl Default for SubAllocation {
     fn default() -> Self {
-        Self::Offset(OffsetAllocation::default())
+        Self::Invalid
     }
 }
 
@@ -75,7 +84,7 @@ impl SubAllocator {
         if dedicated {
             Self::Dedicated(DedicatedAllocator::new(size))
         } else {
-            Self::Offset(OffsetAllocator::new(size, 1024 * 1024), alignment)
+            Self::Offset(OffsetAllocator::new(size, 1024 * 1024).expect("Failed to create offset allocator"), alignment)
         }
     }
 
