@@ -11,7 +11,7 @@ use winit::{
 
 struct AppState<A: monarch_gpu::Api> {
     pub swapchain:  A::Swapchain,
-    pub dispatcher: monarch_gpu::Dispatcher<A, (monarch_gpu::Graphics, (), (), monarch_gpu::Present)>,
+    pub dispatcher: A::Dispatcher,
     pub shader:     monarch_gpu::Handle<monarch_gpu::Shader>,
     pub _window:    winit::window::Window,
 }
@@ -47,10 +47,15 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             let monarch_gpu::DeviceResources {
                 mut resource_manager,
-                dispatchers: (dispatcher,),
-            } = renderer.create_device(device_id.unwrap(), (
-                monarch_gpu::DispatcherDesc::<(monarch_gpu::Graphics, monarch_gpu::Present)>::new(),
-            )).expect("Failed to create device");
+                dispatchers,
+            } = renderer.create_device(device_id.unwrap(), vec![
+                monarch_gpu::DispatcherDesc {
+                    capabilities: monarch_gpu::DispatchCapabilities::Graphics | monarch_gpu::DispatchCapabilities::Present,
+                    priority: monarch_gpu::Priority::Medium,
+                },
+            ]).expect("Failed to create device");
+
+            let dispatcher = dispatchers.into_iter().next().unwrap();
 
             let swapchain = renderer.create_swapchain(monarch_gpu::SwapchainCreateDesc {
                 resource_manager: resource_manager.clone(),
@@ -107,8 +112,14 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
                 let frame_image   = frame.swapchain_image();
                 let pass_renderer = frame.begin_rendering(monarch_gpu::PassRendererDesc {
+                    draw_area: monarch_gpu::DrawArea {
+                        draw_count: 1,
+                        bounds: None,
+                        viewport: None,
+                        scissor: None,
+                    },
                     color_attachments: vec![ frame_image ],
-                    ..Default::default()
+                    depth_stencil_attachment: None,
                 }).expect("Failed to begin rendering");
 
                 pass_renderer.draw(&monarch_gpu::DrawDesc { shader: state.shader, triangles: 1, ..Default::default() }).expect("Failed to draw");
