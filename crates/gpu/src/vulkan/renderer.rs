@@ -182,8 +182,8 @@ impl Renderer for VulkanRenderer {
             ash_window::create_surface(
                 &self.renderer.entry,
                 &self.renderer.instance,
-                window_handle.display_handle()?.as_raw(),
-                window_handle.window_handle()?.as_raw(),
+                window_handle.display_handle().map_err(|e| format!("Failed to get display handle: {:?}", e))?.as_raw(),
+                window_handle.window_handle().map_err(|e| format!("Failed to get window handle: {:?}", e))?.as_raw(),
                 None,
             ).unwrap()
         };
@@ -465,7 +465,7 @@ impl Renderer for VulkanRenderer {
 
         let device = &device_shared.device;
 
-        let mut dispatchers = dispatch_queues.iter()
+        let dispatchers = dispatch_queues.iter()
             .map(|slot| {
                 let queue = unsafe {
                     device.get_device_queue(slot.queue_family as _, slot.queue_index as _)
