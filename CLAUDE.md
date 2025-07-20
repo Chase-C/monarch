@@ -1,12 +1,24 @@
-# CLAUDE.md
+# `CLAUDE.md` - Monarch Game Development Platform
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+## Project Context
 
-## Project Overview
-
-Monarch is a Rust graphics engine and task execution framework with two main components:
+Monarch is a Rust game development platform with (currently) two main components:
 - **monarch-core**: Task system with sequential/parallel composition macros and event loop
 - **monarch-gpu**: Vulkan-based graphics API with resource management and rendering
+
+### File Structure
+
+```
+monarch/
+├── Cargo.toml          # Workspace configuration
+├── CLAUDE.md           # Project documentation and AI instructions
+└── crates/             # Main workspace members
+    ├── core/           # Task system and event loop
+    └── gpu/            # Graphics abstraction layer
+└── tasks/              # Task management system
+    ├── task_<id>_*.md  # Task description files
+    └── completed/      # Completed tasks
+```
 
 ## Build System & Commands
 
@@ -16,96 +28,109 @@ This is a Rust workspace project using Cargo:
 # Build the entire workspace
 cargo build
 
-# Build with optimizations
-cargo build --release
+# Build a specific crate
+cargo test -p monarch-core
+cargo test -p monarch-gpu
 
 # Run tests
 cargo test
 
-# Run examples (from crates/gpu directory)
-cd crates/gpu
-cargo run --example triangle
-cargo run --example texture
-
-# Compile shaders (from crates/gpu directory)
-./compile_shaders.sh
+# Run tests for specific crate
+cargo test -p <crate_name>
 ```
 
-## Architecture
+## Critical Architecture Decisions
 
-### Core Components
+### 1. Zero-Cost Abstractions
+**Pattern**: Consistent preference for compile-time polymorphism and trait-based designs that eliminate runtime overhead while maintaining ergonomic APIs.
+**Rationale**: Enables backend independence, clear contracts, and optimization opportunities without sacrificing performance. Particularly critical for graphics programming where every microsecond matters.
 
-**Task System** (`crates/core/`):
-- `Task` trait: Core abstraction for executable units with `Input`/`Output` types
-- `Sequential<A, B>`: Chains tasks where B takes A's output
-- `Parallel<A, B>`: Runs tasks concurrently using rayon
-- Macros: `seq!(...)` and `par!(...)` for composing task graphs
-- `run_loop()`: Main event loop with frame rate limiting
+### 2. Safety Without Garbage Collection
+**Pattern**: Use generational handles and type-safe resource management to achieve memory safety while maintaining deterministic performance characteristics.
+**Rationale**: Provides Rust's memory safety guarantees in GPU programming contexts where garbage collection is impractical, while preventing common graphics programming errors like use-after-free.
 
-**GPU Layer** (`crates/gpu/`):
-- Trait-based API abstraction with Vulkan implementation
-- `Api` trait: Top-level interface defining associated types
-- `Renderer`: Device enumeration, surface/swapchain creation
-- `ResourceManager`: GPU resource creation (buffers, textures, shaders)
-- `Dispatcher`: Command recording and frame management
-- `Frame`: Render pass management and command submission
+### 3. Declarative Composition Over Imperative Control
+**Pattern**: Favor macro-based DSLs and declarative APIs that express intent rather than implementation details, particularly for task orchestration and resource management.
+**Rationale**: Reduces boilerplate dramatically (90%+ reduction vs raw APIs), makes parallelism and dependencies explicit, and enables better optimization opportunities through static analysis.
 
-### Key Architecture Patterns
+### 4. Explicit Lifecycle Management
+**Pattern**: Structure APIs around clear object lifecycles (frames, passes, allocations) with automatic cleanup and validation at boundaries.
+**Rationale**: Simplifies resource management, reduces state-related bugs, and provides natural points for optimization and validation while maintaining predictable performance.
 
-1. **Trait-Based Abstraction**: All GPU functionality goes through traits to enable multiple backends
-2. **Handle-Based Resources**: Resources identified by `Handle<T>` types managed by slotmaps
-3. **Composition Over Inheritance**: Task system uses composition with macros for ergonomic API
-4. **Parallel Execution**: Core uses rayon for task parallelism, GPU manages command buffer concurrency
+## Code Style & Pattern
 
-### File Structure
+### Anchor comments
 
-```
-crates/
-├── core/           # Task execution framework
-│   └── src/
-│       ├── lib.rs  # Event loop and composition macros
-│       └── task.rs # Task trait and combinators
-└── gpu/            # Graphics engine
-    ├── examples/   # Example applications
-    ├── src/
-    │   ├── allocate/     # Memory allocation
-    │   ├── types/        # Type definitions
-    │   ├── vulkan/       # Vulkan implementation
-    │   └── monarch.rs    # Core trait definitions
-    └── compile_shaders.sh
-```
+Add specially formatted comments throughout the codebase, where appropriate, for yourself as inline knowledge that can be easily `rg`ped for.
 
-## Code Style & Conventions
+### Dev Guidelines
 
-### Rust Style
-- Follow standard Rust conventions and `rustfmt` formatting
-- Use `snake_case` for functions, variables, and modules
-- Use `PascalCase` for types, traits, and enums
-- Prefer explicit type annotations for public APIs
-- Use `Result<T, E>` for fallible operations, avoid panicking in library code
+- Use `AIDEV-NOTE:`, `AIDEV-TODO:`, or `AIDEV-QUESTION:` (all-caps prefix) for comments aimed at AI and developers.
+- **Important:** Before scanning files, always first try to **rg for existing anchors** `AIDEV-*` in relevant subdirectories.
+- **Update relevant anchors** when modifying associated code.
+- **Do not remove `AIDEV-NOTE`s** without explicit human instruction.
+- Make sure to add relevant anchor comments, whenever a file or piece of code is:
+  * too complex, or
+  * very important, or
+  * confusing, or
+  * could have a bug
 
-### Project-Specific Conventions
-- **Handle Types**: Use `Handle<T>` for resource references managed by slotmaps
+### Conventions
 - **Trait Design**: Keep traits focused and composable, following the single responsibility principle
-- **Error Handling**: Create specific error types for each module using `thiserror`
+- **Error Handling**: Create specific error types for each module using `thiserror` and use `Result<T, E>` for fallible operations
 - **Documentation**: Use `///` doc comments for public APIs with examples where helpful
 - **Testing**: Place unit tests in same file with `#[cfg(test)]`, integration tests in `tests/` directory
 
-### GPU Code Patterns
-- Prefix Vulkan-specific types with `Vk` when wrapping raw ash types
-- Use builder patterns for complex resource creation
-- Group related GPU operations into logical render passes
-- Always validate GPU resource handles before use
+## Tasks
 
-### Task System Patterns
-- Implement `Task` trait with clear `Input` and `Output` associated types
-- Use composition macros (`seq!`, `par!`) rather than manual nesting
-- Keep task implementations pure and side-effect free when possible
-- Document task dependencies and data flow in complex graphs
+The task management system, implemented in the `tasks/` subdirectory, is used to track completed, ongoing and future work in the Monarch project. This system is designed to work seamlessly with Claude Code sessions, providing clear context and scope for development work.
 
-## Development Notes
+### Workflow Overview
 
-- Shader compilation uses `glslc` via the shell script in `crates/gpu/`
-- Examples demonstrate basic triangle rendering and texture loading
-- Vulkan backend uses ash crate with extensions for modern features
-- Memory allocation uses custom allocators with gpu-descriptor
+1. **Planning**: Create detailed `task_<id>_*.md` files when ready to implement specific work items
+2. **Implementation**: Claude Code sessions use task files as context and implementation guides
+3. **Completion**: Finished tasks are moved to `completed/` with implementation notes and outcomes
+
+### Task Files
+
+Each task file (`task_<id>_*.md`) corresponds to a single, well-defined task that is intended to be implemented by an invocation of Claude Code. These files contain:
+
+#### Required Sections
+
+- **Objective**: Clear, concise goal statement
+- **Context**: Background information and architectural considerations
+- **Acceptance Criteria**: Specific, testable requirements for completion
+- **Implementation Notes**: Suggested approaches, potential pitfalls, related code locations
+
+#### Optional Sections
+
+- **Dependencies**: Prerequisites or related tasks
+- **Testing Requirements**: Specific tests that should be added or updated
+- **Documentation Updates**: Changes needed in docs or examples
+- **Performance Considerations**: Expected impact on performance characteristics
+
+### Task Lifecycle
+
+```mermaid
+graph LR
+    A[Create task_<id>_*.md] --> B[Claude Implementation]
+    B --> C[Testing & Validation]
+    C --> D[completed/task_<id>_*.md]
+```
+
+### Naming Convention
+
+Task files follow the pattern: `task_<id>_<short_description>.md`
+
+- **id**: Sequential numeric identifier (001, 002, etc.)
+- **short_description**: Brief, hyphenated description of the work (e.g., `vulkan_compute_shaders`, `memory_allocator_optimization`)
+
+### Integration with Development
+
+Task files should be consulted at the start of Claude Code sessions to:
+- Provide immediate context about the work to be done
+- Ensure alignment with project goals and architecture
+- Guide implementation decisions and testing approaches
+- Maintain consistency with established patterns
+
+If a task file does not exist for a user query, ask if one should be created.
