@@ -1,5 +1,6 @@
 use ash::vk;
 use ash::ext::debug_utils;
+use ash::ext::mesh_shader;
 use ash::khr::{
     buffer_device_address,
     dynamic_rendering,
@@ -62,6 +63,7 @@ pub(crate) struct DeviceShared {
     pub(crate) physical_device:   vk::PhysicalDevice,
     pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
     pub(crate) resources:         RwLock<VulkanResources>,
+    pub(crate) mesh_shader_ext:   Option<mesh_shader::Device>,
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -416,6 +418,7 @@ impl Renderer for VulkanRenderer {
             dynamic_rendering::NAME.as_ptr(),
             swapchain::NAME.as_ptr(),
             synchronization2::NAME.as_ptr(),
+            mesh_shader::NAME.as_ptr(),
         ];
 
         let features = vk::PhysicalDeviceFeatures::default()
@@ -429,6 +432,10 @@ impl Renderer for VulkanRenderer {
 
         let mut synchronization2_feature = vk::PhysicalDeviceSynchronization2Features::default()
             .synchronization2(true);
+        
+        let mut mesh_shader_features = vk::PhysicalDeviceMeshShaderFeaturesEXT::default()
+            .mesh_shader(true)
+            .task_shader(true);
 
         let device_create_info = vk::DeviceCreateInfo::default()
             .queue_create_infos(&queue_create_infos)
@@ -436,7 +443,8 @@ impl Renderer for VulkanRenderer {
             .enabled_features(&features)
             .push_next(&mut dynamic_rendering_feature)
             .push_next(&mut synchronization2_feature)
-            .push_next(&mut buffer_device_address_feature);
+            .push_next(&mut buffer_device_address_feature)
+            .push_next(&mut mesh_shader_features);
 
         let device = unsafe {
             self.renderer.instance.create_device(*physical_device, &device_create_info, None)?
@@ -446,12 +454,16 @@ impl Renderer for VulkanRenderer {
             self.renderer.instance.get_physical_device_memory_properties(*physical_device)
         };
 
+        // Load mesh shader extension if available
+        let mesh_shader_ext = Some(mesh_shader::Device::new(&self.renderer.instance, &device));
+
         let device_shared = Arc::new(DeviceShared {
             device,
             memory_properties,
             renderer:        self.renderer.clone(),
             physical_device: *physical_device,
             resources:       RwLock::<VulkanResources>::default(),
+            mesh_shader_ext,
         });
 
         let allocator = Arc::new(RwLock::new(Allocator::new(AllocatorCreateDesc {

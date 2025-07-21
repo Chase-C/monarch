@@ -101,10 +101,17 @@ impl PassRenderer for VulkanPassRenderer {
                         shader_res.pipeline,
                     );
 
-                    // Use mesh shading draw command
-                    // This requires the VK_EXT_mesh_shader extension
-                    // For now, we'll return an error since the extension is not loaded
-                    return Err("Mesh shader drawing requires VK_EXT_mesh_shader extension which is not currently loaded".into());
+                    // Use mesh shader extension to draw mesh tasks
+                    if let Some(mesh_ext) = &self.frame.dispatcher.device.mesh_shader_ext {
+                        mesh_ext.cmd_draw_mesh_tasks(
+                            self.frame.dispatch_frame.command_buffer,
+                            workgroups[0],
+                            0,
+                            0,
+                        );
+                    } else {
+                        return Err("Mesh shader drawing requires VK_EXT_mesh_shader extension which is not loaded".into());
+                    }
                 }
             }
         }
