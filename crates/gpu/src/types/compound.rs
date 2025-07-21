@@ -190,14 +190,31 @@ pub struct BindGroupDesc {
     pub bindings: Vec<Binding>,
 }
 
-pub struct ShaderDesc {
-    pub debug_name:      Option<String>,
-    pub vertex_shader:   ShaderEntry,
-    pub fragment_shader: ShaderEntry,
-    pub bind_groups:     Vec<Handle<BindGroupLayout>>,
-    pub graphics_state:  GraphicsStateDesc,
+#[derive(Debug, Clone, PartialEq)]
+pub enum ShaderDesc {
+    Graphics {
+        debug_name:      Option<String>,
+        vertex_shader:   ShaderEntry,
+        fragment_shader: ShaderEntry,
+        bind_groups:     Vec<Handle<BindGroupLayout>>,
+        graphics_state:  GraphicsStateDesc,
+    },
+    Compute {
+        debug_name:     Option<String>,
+        compute_shader: ShaderEntry,
+        bind_groups:    Vec<Handle<BindGroupLayout>>,
+    },
+    Mesh {
+        debug_name:      Option<String>,
+        task_shader:     Option<ShaderEntry>, // Task shaders are optional
+        mesh_shader:     ShaderEntry,
+        fragment_shader: ShaderEntry,
+        bind_groups:     Vec<Handle<BindGroupLayout>>,
+        graphics_state:  GraphicsStateDesc,
+    },
 }
 
+#[derive(Debug, Clone, PartialEq)]
 pub struct GraphicsStateDesc {
     pub depth_test:           Option<DepthTest>,
     pub stencil_test:         Option<StencilTest>,
@@ -212,6 +229,7 @@ pub struct GraphicsStateDesc {
     pub depth_stencil_format: Option<ImageFormat>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
 pub struct ShaderEntry {
     pub byte_code:   Vec<u8>,
     pub entry_point: String,
@@ -287,13 +305,25 @@ pub struct BlendState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct DrawDesc {
-    pub shader:        Handle<Shader>,
-    pub triangles:     u32,
-    pub vertex_offset: u32,
-    pub index_offset:  u32,
-    pub vertex_buffer: Option<Handle<Buffer>>,
-    pub index_buffer:  Option<Handle<Buffer>>,
+pub enum DrawDesc {
+    Graphics {
+        shader:        Handle<Shader>,
+        triangles:     u32,
+        vertex_offset: u32,
+        index_offset:  u32,
+        vertex_buffer: Option<Handle<Buffer>>,
+        index_buffer:  Option<Handle<Buffer>>,
+    },
+    Mesh {
+        shader:     Handle<Shader>,
+        workgroups: [u32; 3],
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ComputeDispatchDesc {
+    pub shader:     Handle<Shader>,
+    pub workgroups: [u32; 3],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

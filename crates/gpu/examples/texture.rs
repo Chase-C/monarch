@@ -52,10 +52,11 @@ fn make_cube(size: f32) -> Vec<Vertex> {
 
 struct AppState<A: monarch_gpu::Api> {
     pub swapchain:     A::Swapchain,
-    pub dispatcher:    monarch_gpu::Dispatcher<A, (monarch_gpu::Graphics, (), monarch_gpu::Transfer, monarch_gpu::Present)>,
+    pub dispatcher:    A::Dispatcher,
     pub shader:        monarch_gpu::Handle<monarch_gpu::Shader>,
     pub vertex_buffer: monarch_gpu::Handle<monarch_gpu::Buffer>,
     pub texture:       monarch_gpu::Handle<monarch_gpu::Texture>,
+    pub bind_group:    monarch_gpu::Handle<monarch_gpu::BindGroup>,
     pub _window:       winit::window::Window,
 }
 
@@ -88,16 +89,17 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let device_details = renderer.enumerate_devices(Some(&surface)).expect("Failed to enumerate devices");
             let device_id      = device_details.iter().next().map(|details| { details.device_id });
 
-            let mut device = renderer.create_device(device_id.unwrap(), (
-                monarch_gpu::DispatcherDesc::<(monarch_gpu::Graphics, monarch_gpu::Present)>::new(),
-            )).expect("Failed to create device");
-
             let monarch_gpu::DeviceResources {
                 mut resource_manager,
-                dispatchers: (dispatcher,),
-            } = renderer.create_device(device_id.unwrap(), (
-                monarch_gpu::DispatcherDesc::<(monarch_gpu::Graphics, monarch_gpu::Present, monarch_gpu::Transfer)>::new(),
-            )).expect("Failed to create device");
+                dispatchers,
+            } = renderer.create_device(device_id.unwrap(), vec![
+                monarch_gpu::DispatcherDesc {
+                    capabilities: monarch_gpu::DispatchCapabilities::Graphics | monarch_gpu::DispatchCapabilities::Present,
+                    priority: monarch_gpu::Priority::Medium,
+                },
+            ]).expect("Failed to create device");
+
+            let dispatcher = dispatchers.into_iter().next().unwrap();
 
             let swapchain = renderer.create_swapchain(monarch_gpu::SwapchainCreateDesc {
                 resource_manager: resource_manager.clone(),
@@ -113,7 +115,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let bind_group_layout = resource_manager.create_bind_group_layout(&monarch_gpu::BindGroupLayoutDesc {
                 bindings: vec![
                     monarch_gpu::BindingLayout {
-                        binding_type: monarch_gpu::BindingType::Sampler,
+                        binding_type: monarch_gpu::BindingType::CombinedImageSampler,
                         count:        1,
                         shader_stage: monarch_gpu::ShaderStage::Fragment,
                     },
@@ -121,7 +123,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 variable_binding: None,
             }).expect("Failed to create bind group layout");
 
-            let shader = resource_manager.create_shader(&monarch_gpu::ShaderDesc {
+            let shader = resource_manager.create_shader(&monarch_gpu::ShaderDesc::Graphics {
                 debug_name:      Some("triangle".to_string()),
                 vertex_shader:   monarch_gpu::ShaderEntry { byte_code: include_bytes!("shaders/bin/texture.vert.spv").to_vec(), entry_point: "main".to_string() },
                 fragment_shader: monarch_gpu::ShaderEntry { byte_code: include_bytes!("shaders/bin/texture.frag.spv").to_vec(),          entry_point: "main".to_string() },
@@ -134,7 +136,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                             input_rate: monarch_gpu::InputRate::Vertex,
                             attributes: vec![
                                 monarch_gpu::BufferAttributes { offset: offset_of!(Vertex, pos) as u32, format: monarch_gpu::ImageFormat::R32G32B32A32Float },
-                                monarch_gpu::BufferAttributes { offset: offset_of!(Vertex, uv)  as u32, format: monarch_gpu::ImageFormat::R32G32B32A32Float },
+                                monarch_gpu::BufferAttributes { offset: offset_of!(Vertex, uv)  as u32, format: monarch_gpu::ImageFormat::R32G32Float },
                             ],
                         },
                     ],
@@ -154,10 +156,11 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .copy_slice_to_buffer(vertex_buffer, &cube_verts)
                 .expect("Failed to copy slice to buffer");
 
-            let image_obj = image::open("examples/textures/crate.png").expect("Failed to open image");
-            let (image_width, image_height) = (image_obj.width(), image_obj.height());
+            let image_obj = image::open("examples/assets/crate.jpg").expect("Failed to open image");
+            let image_rgba = image_obj.to_rgba8();
+            let (image_width, image_height) = image_rgba.dimensions();
             let image_size = (std::mem::size_of::<u8>() as u32 * image_width * image_height * 4) as usize;
-            let image_data = image_obj.as_rgba8().unwrap().as_raw();
+            let image_data = image_rgba.as_raw();
 
             if image_size <= 0 {
                 panic!("Failed to load texture image!")
@@ -228,12 +231,20 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             frame.submit().expect("Failed to submit frame");
 
+            let bind_group = resource_manager.create_bind_group(&monarch_gpu::BindGroupDesc {
+                layout: bind_group_layout,
+                bindings: vec![
+                    monarch_gpu::Binding::CombinedImageSampler(texture),
+                ],
+            }).expect("Failed to create bind group");
+
             self.state = Some(AppState::<A> {
                 swapchain,
                 shader,
                 vertex_buffer,
                 dispatcher,
                 texture,
+                bind_group,
                 _window: window,
             });
         }
@@ -263,15 +274,23 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
                 let frame_image   = frame.swapchain_image();
                 let pass_renderer = frame.begin_rendering(monarch_gpu::PassRendererDesc {
+                    draw_area: monarch_gpu::DrawArea {
+                        draw_count: 1,
+                        bounds: None,
+                        viewport: None,
+                        scissor: None,
+                    },
                     color_attachments: vec![ frame_image ],
-                    ..Default::default()
+                    depth_stencil_attachment: None,
                 }).expect("Failed to begin rendering");
 
-                pass_renderer.draw(&monarch_gpu::DrawDesc {
+                pass_renderer.draw(&monarch_gpu::DrawDesc::Graphics {
                     shader: state.shader,
-                    triangles: 1,
+                    triangles: 12,
+                    vertex_offset: 0,
+                    index_offset: 0,
                     vertex_buffer: Some(state.vertex_buffer),
-                    ..Default::default()
+                    index_buffer: None,
                 }).expect("Failed to draw");
 
                 frame.end_rendering(pass_renderer).expect("Failed to end rendering");

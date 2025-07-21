@@ -1,8 +1,6 @@
-use ash::{ vk, util::read_spv };
+use ash::vk;
 use std::{
     error::Error,
-    ffi::CString,
-    io::Cursor,
     sync::{Arc, RwLock},
 };
 
@@ -16,7 +14,7 @@ use crate::{
 use super::{
     allocate::VulkanAllocator,
     renderer::DeviceShared,
-    types::{ VkBindGroup, VkBindGroupLayout, VkBuffer, VkShader, VkTexture },
+    types::{ VkBindGroup, VkBindGroupLayout, VkBuffer, VkTexture },
     VulkanApi,
 };
 
@@ -175,252 +173,36 @@ impl ResourceManager for VulkanResourceManager {
         &mut self,
         shader_desc: &types::ShaderDesc,
     ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
-        let resources = self.device.resources.read().unwrap();
-        let bind_group_layouts = shader_desc.bind_groups
-            .iter()
-            .map(|layout| {
-                resources.bind_group_layouts.get(layout.key)
-            })
-            .collect::<Vec<_>>();
-
-        if bind_group_layouts.iter().any(|layout| layout.is_none()) {
-            return Err("Unable to find bind group layout".into());
-        }
-
-        let descriptor_set_layouts = bind_group_layouts
-            .iter()
-            .map(|layout| layout.unwrap().descriptor_set_layout)
-            .collect::<Vec<_>>();
-
-        let mut vertex_spv       = Cursor::new(&shader_desc.vertex_shader.byte_code);
-        let mut fragment_spv     = Cursor::new(&shader_desc.fragment_shader.byte_code);
-        let vertex_code          = read_spv(&mut vertex_spv)?;
-        let fragment_code        = read_spv(&mut fragment_spv)?;
-        let vertex_shader_info   = vk::ShaderModuleCreateInfo::default().code(&vertex_code);
-        let fragment_shader_info = vk::ShaderModuleCreateInfo::default().code(&fragment_code);
-
-        let vertex_shader_module = unsafe {
-            self.device.device.create_shader_module(&vertex_shader_info, None)?
-        };
-
-        let fragment_shader_module = unsafe {
-            self.device.device.create_shader_module(&fragment_shader_info, None)?
-        };
-
-        let vertex_entry_name   = CString::new(shader_desc.vertex_shader.entry_point.clone())?;
-        let fragment_entry_name = CString::new(shader_desc.fragment_shader.entry_point.clone())?;
-
-        let shader_stage_create_infos = [
-            vk::PipelineShaderStageCreateInfo {
-                module: vertex_shader_module,
-                p_name: vertex_entry_name.as_ptr(),
-                stage:  vk::ShaderStageFlags::VERTEX,
-                ..Default::default()
+        match shader_desc {
+            types::ShaderDesc::Graphics { 
+                debug_name: _, 
+                vertex_shader, 
+                fragment_shader, 
+                bind_groups, 
+                graphics_state 
+            } => {
+                self.create_graphics_pipeline(vertex_shader, fragment_shader, bind_groups, graphics_state)
             },
-            vk::PipelineShaderStageCreateInfo {
-                module: fragment_shader_module,
-                p_name: fragment_entry_name.as_ptr(),
-                stage:  vk::ShaderStageFlags::FRAGMENT,
-                ..Default::default()
+            types::ShaderDesc::Compute { 
+                debug_name: _, 
+                compute_shader: _, 
+                bind_groups: _ 
+            } => {
+                Err("Compute shaders not yet implemented".into())
             },
-        ];
-
-        let layout_create_info = vk::PipelineLayoutCreateInfo::default()
-            .set_layouts(&descriptor_set_layouts);
-
-        let pipeline_layout = unsafe {
-            self.device.device.create_pipeline_layout(&layout_create_info, None)?
-        };
-
-        let mut vertex_input_binding_descriptions   = Vec::new();
-        let mut vertex_input_attribute_descriptions = Vec::new();
-
-        for (i, buffer_binding) in shader_desc.graphics_state.buffer_bindings.iter().enumerate() {
-            vertex_input_binding_descriptions.push(vk::VertexInputBindingDescription {
-                binding:    i as u32,
-                stride:     buffer_binding.stride,
-                input_rate: buffer_binding.input_rate.into(),
-            });
-
-            for (j, attribute) in buffer_binding.attributes.iter().enumerate() {
-                vertex_input_attribute_descriptions.push(vk::VertexInputAttributeDescription {
-                    location: j as u32,
-                    binding:  i as u32,
-                    format:   attribute.format.into(),
-                    offset:   attribute.offset,
-                });
-            }
-        }
-
-        let vertex_input_state_info = vk::PipelineVertexInputStateCreateInfo::default()
-            .vertex_attribute_descriptions(&vertex_input_attribute_descriptions)
-            .vertex_binding_descriptions(&vertex_input_binding_descriptions);
-
-        let vertex_input_assembly_state_info = vk::PipelineInputAssemblyStateCreateInfo::default()
-            .topology(shader_desc.graphics_state.primitive_topology.into());
-
-        let mut rasterization_info = vk::PipelineRasterizationStateCreateInfo::default()
-            .front_face(shader_desc.graphics_state.front_face.into())
-            .line_width(shader_desc.graphics_state.line_width)
-            .polygon_mode(shader_desc.graphics_state.polygon_mode.into());
-
-        if shader_desc.graphics_state.enable_cull {
-            rasterization_info = rasterization_info.cull_mode(vk::CullModeFlags::BACK);
-        }
-
-        let multisample_state_info = vk::PipelineMultisampleStateCreateInfo::default()
-            .rasterization_samples(vk::SampleCountFlags::TYPE_1);
-
-        let mut depth_state_info = vk::PipelineDepthStencilStateCreateInfo::default();
-
-        if let Some(depth_test) = shader_desc.graphics_state.depth_test.as_ref() {
-            rasterization_info = rasterization_info.depth_clamp_enable(depth_test.clamp);
-            if let Some(depth_bias) = depth_test.bias {
-                rasterization_info = rasterization_info
-                    .depth_bias_enable(true)
-                    .depth_bias_constant_factor(depth_bias.constant_factor)
-                    .depth_bias_clamp(depth_bias.clamp)
-                    .depth_bias_slope_factor(depth_bias.slope_factor);
-            }
-
-            depth_state_info = depth_state_info
-                .depth_test_enable(true)
-                .depth_write_enable(depth_test.write)
-                .depth_compare_op(depth_test.compare.into());
-
-            if let Some(bounds) = depth_test.bounds {
-                depth_state_info = depth_state_info
-                    .depth_bounds_test_enable(true)
-                    .min_depth_bounds(bounds.min)
-                    .max_depth_bounds(bounds.max);
-            }
-        } else {
-            depth_state_info = depth_state_info.depth_test_enable(false).depth_write_enable(false);
-        }
-
-        if let Some(stencil_test) = shader_desc.graphics_state.stencil_test.as_ref() {
-            depth_state_info = depth_state_info
-                .stencil_test_enable(true)
-                .front(stencil_test.front.clone().into())
-                .back(stencil_test.back.clone().into());
-        } else {
-            let noop_stencil_state = vk::StencilOpState::default()
-                .fail_op(vk::StencilOp::KEEP)
-                .pass_op(vk::StencilOp::KEEP)
-                .depth_fail_op(vk::StencilOp::KEEP)
-                .compare_op(vk::CompareOp::ALWAYS);
-
-            depth_state_info = depth_state_info
-                .stencil_test_enable(false)
-                .front(noop_stencil_state)
-                .back(noop_stencil_state);
-        }
-
-        let (mut color_blend_state, attachments) = match &shader_desc.graphics_state.blend_state {
-            None => {
-                let blend_attachments = shader_desc.graphics_state.color_formats.iter()
-                    .map(|_| vk::PipelineColorBlendAttachmentState {
-                        blend_enable: 0,
-                        src_color_blend_factor: vk::BlendFactor::ONE,
-                        dst_color_blend_factor: vk::BlendFactor::ZERO,
-                        color_blend_op:         vk::BlendOp::ADD,
-                        src_alpha_blend_factor: vk::BlendFactor::ONE,
-                        dst_alpha_blend_factor: vk::BlendFactor::ZERO,
-                        alpha_blend_op:         vk::BlendOp::ADD,
-                        color_write_mask:       vk::ColorComponentFlags::RGBA,
-                    })
-                    .collect::<Vec<_>>();
-                (vk::PipelineColorBlendStateCreateInfo::default(), blend_attachments)
+            types::ShaderDesc::Mesh { 
+                debug_name: _, 
+                task_shader: _, 
+                mesh_shader: _, 
+                fragment_shader: _, 
+                bind_groups: _, 
+                graphics_state: _ 
+            } => {
+                Err("Mesh shaders not yet implemented".into())
             },
-            Some(types::BlendState { attachments, constant_color }) => {
-                let blend_attachments = attachments
-                    .iter()
-                    .map(|attachment| match attachment {
-                        None => vk::PipelineColorBlendAttachmentState { blend_enable: 0, ..Default::default() },
-                        Some(attachment) => vk::PipelineColorBlendAttachmentState {
-                                blend_enable: 1,
-                                src_color_blend_factor: attachment.src_color_factor.into(),
-                                dst_color_blend_factor: attachment.dst_color_factor.into(),
-                                color_blend_op:         attachment.color_op.into(),
-                                src_alpha_blend_factor: attachment.src_alpha_factor.into(),
-                                dst_alpha_blend_factor: attachment.dst_alpha_factor.into(),
-                                alpha_blend_op:         attachment.alpha_op.into(),
-                                color_write_mask:       vk::ColorComponentFlags::RGBA,
-                        }
-                    })
-                    .collect::<Vec<_>>();
-
-                let mut color_blend_state = vk::PipelineColorBlendStateCreateInfo::default();
-                if let Some(constant_color) = constant_color {
-                    color_blend_state = color_blend_state.blend_constants([
-                        constant_color.r,
-                        constant_color.g,
-                        constant_color.b,
-                        constant_color.a,
-                    ]);
-                }
-
-                (color_blend_state, blend_attachments)
-            },
-        };
-
-        if attachments.len() > 0 {
-            color_blend_state = color_blend_state.attachments(&attachments);
         }
-
-        // Viewport and Scissor are set dynamically
-        let dynamic_state       = [ vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR ];
-        let viewport_state_info = vk::PipelineViewportStateCreateInfo::default().scissor_count(1).viewport_count(1);
-        let dynamic_state_info  = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic_state);
-
-        let color_attachment_formats = shader_desc.graphics_state.color_formats
-            .iter()
-            .map(|&format| format.into())
-            .collect::<Vec<_>>();
-
-        let mut rendering_create_info = vk::PipelineRenderingCreateInfo::default()
-            .color_attachment_formats(&color_attachment_formats);
-
-        if let Some(depth_stencil_format) = shader_desc.graphics_state.depth_stencil_format {
-            rendering_create_info = rendering_create_info
-                .depth_attachment_format(depth_stencil_format.into())
-                .stencil_attachment_format(depth_stencil_format.into());
-        }
-
-        let graphic_pipeline_info = vk::GraphicsPipelineCreateInfo::default()
-            .stages(&shader_stage_create_infos)
-            .vertex_input_state(&vertex_input_state_info)
-            .input_assembly_state(&vertex_input_assembly_state_info)
-            .viewport_state(&viewport_state_info)
-            .rasterization_state(&rasterization_info)
-            .multisample_state(&multisample_state_info)
-            .depth_stencil_state(&depth_state_info)
-            .color_blend_state(&color_blend_state)
-            .dynamic_state(&dynamic_state_info)
-            .layout(pipeline_layout)
-            .push_next(&mut rendering_create_info);
-
-        let graphics_pipelines = unsafe {
-            self.device.device
-                .create_graphics_pipelines(vk::PipelineCache::null(), &[ graphic_pipeline_info ], None)
-                .expect("Unable to create graphics pipeline")
-        };
-
-        drop(resources);
-
-        let graphic_pipeline = graphics_pipelines[0];
-        let mut resources = self.device.resources.write().unwrap();
-        let key = resources.shaders.insert(VkShader {
-            pipeline: graphic_pipeline,
-            pipeline_layout,
-            shader_modules: vec![
-                vertex_shader_module,
-                fragment_shader_module,
-            ],
-        });
-
-        Ok(types::Handle::new(key))
     }
+
 
     fn create_buffer(
         &mut self,
@@ -591,6 +373,40 @@ impl ResourceManager for VulkanResourceManager {
         }
 
         Ok(())
+    }
+}
+
+impl VulkanResourceManager {
+    #[allow(dead_code)]
+    fn create_graphics_pipeline(
+        &mut self,
+        vertex_shader: &types::ShaderEntry,
+        fragment_shader: &types::ShaderEntry,
+        bind_groups: &Vec<types::Handle<types::BindGroupLayout>>,
+        graphics_state: &types::GraphicsStateDesc,
+    ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
+        Err("Graphics pipeline creation not implemented in separate impl block yet".into())
+    }
+
+    #[allow(dead_code)]
+    fn create_compute_pipeline(
+        &mut self,
+        compute_shader: &types::ShaderEntry,
+        bind_groups: &Vec<types::Handle<types::BindGroupLayout>>,
+    ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
+        Err("Compute pipeline creation not implemented in separate impl block yet".into())
+    }
+
+    #[allow(dead_code)]
+    fn create_mesh_pipeline(
+        &mut self,
+        task_shader: Option<&types::ShaderEntry>,
+        mesh_shader: &types::ShaderEntry,
+        fragment_shader: &types::ShaderEntry,
+        bind_groups: &Vec<types::Handle<types::BindGroupLayout>>,
+        graphics_state: &types::GraphicsStateDesc,
+    ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
+        Err("Mesh pipeline creation not implemented in separate impl block yet".into())
     }
 }
 

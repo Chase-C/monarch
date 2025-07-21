@@ -451,4 +451,29 @@ impl Frame for VulkanFrame {
 
         Ok(())
     }
+
+    fn dispatch_compute(
+        &self,
+        desc: types::ComputeDispatchDesc,
+    ) -> Result<(), Box<dyn Error>> {
+        let resources = self.shared.dispatcher.device.resources.read().unwrap();
+        let shader = resources.shaders.get(desc.shader.key).ok_or("Unable to find shader")?;
+
+        unsafe {
+            self.shared.dispatcher.device.device.cmd_bind_pipeline(
+                self.shared.dispatch_frame.command_buffer,
+                vk::PipelineBindPoint::COMPUTE,
+                shader.pipeline,
+            );
+
+            self.shared.dispatcher.device.device.cmd_dispatch(
+                self.shared.dispatch_frame.command_buffer,
+                desc.workgroups[0],
+                desc.workgroups[1],
+                desc.workgroups[2],
+            );
+        }
+
+        Ok(())
+    }
 }

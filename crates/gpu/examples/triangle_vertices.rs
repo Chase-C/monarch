@@ -90,7 +90,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 old_swapchain:    None,
             }).expect("Failed to create swapchain");
 
-            let shader = resource_manager.create_shader(&monarch_gpu::ShaderDesc {
+            let shader = resource_manager.create_shader(&monarch_gpu::ShaderDesc::Graphics {
                 debug_name:      Some("triangle".to_string()),
                 vertex_shader:   monarch_gpu::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle_vertices.vert.spv").to_vec(), entry_point: "main".to_string() },
                 fragment_shader: monarch_gpu::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle.frag.spv").to_vec(),          entry_point: "main".to_string() },
@@ -166,11 +166,13 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     depth_stencil_attachment: None,
                 }).expect("Failed to begin rendering");
 
-                pass_renderer.draw(&monarch_gpu::DrawDesc {
+                pass_renderer.draw(&monarch_gpu::DrawDesc::Graphics {
                     shader: state.shader,
                     triangles: 1,
+                    vertex_offset: 0,
+                    index_offset: 0,
                     vertex_buffer: Some(state.vertex_buffer),
-                    ..Default::default()
+                    index_buffer: None,
                 }).expect("Failed to draw");
 
                 frame.end_rendering(pass_renderer).expect("Failed to end rendering");

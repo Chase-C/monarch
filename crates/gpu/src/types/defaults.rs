@@ -6,7 +6,7 @@ use crate::{
 
 impl Default for ShaderDesc {
     fn default() -> Self {
-        Self {
+        Self::Graphics {
             debug_name:      None,
             vertex_shader:   ShaderEntry::default(),
             fragment_shader: ShaderEntry::default(),
@@ -64,7 +64,7 @@ where T: Swapchain {
 
 impl Default for DrawDesc {
     fn default() -> Self {
-        Self {
+        Self::Graphics {
             shader:        Handle::default(),
             triangles:     0,
             vertex_offset: 0,

@@ -281,8 +281,10 @@ bitflags! {
         const Vertex   = 0x1;
         const Fragment = 0x2;
         const Compute  = 0x4;
+        const Task     = 0x8;
+        const Mesh     = 0x10;
         const Graphics = 0x3;
-        const All      = 0x7;
+        const All      = 0x1F;
     }
 }
 
