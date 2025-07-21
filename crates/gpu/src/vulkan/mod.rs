@@ -31,8 +31,6 @@ impl Api for VulkanApi {
     type Frame           = frame::VulkanFrame;
     type PassRenderer    = pass_renderer::VulkanPassRenderer;
 
-    //type Device<L: DispatcherList> = device::VulkanDevice<L>;
-
     fn initialize(
         create_desc: RendererCreateDesc,
     ) -> Result<Self::Renderer, Box<dyn Error>> {

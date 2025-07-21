@@ -30,8 +30,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .with_inner_size(winit::dpi::LogicalSize::new(720.0, 480.0))
                 .with_resizable(false);
 
-            let window = event_loop.create_window(window_attrs).unwrap();
-
+            let window   = event_loop.create_window(window_attrs).unwrap();
             let renderer = A::initialize(
                 monarch_gpu::RendererCreateDesc {
                     application_name:    title,
@@ -68,7 +67,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 old_swapchain:    None,
             }).expect("Failed to create swapchain");
 
-            let shader = resource_manager.create_shader(&monarch_gpu::ShaderDesc {
+            let shader = resource_manager.create_shader(&monarch_gpu::ShaderDesc::Graphics {
                 debug_name:      Some("triangle".to_string()),
                 vertex_shader:   monarch_gpu::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle.vert.spv").to_vec(), entry_point: "main".to_string() },
                 fragment_shader: monarch_gpu::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle.frag.spv").to_vec(), entry_point: "main".to_string() },
@@ -122,7 +121,14 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     depth_stencil_attachment: None,
                 }).expect("Failed to begin rendering");
 
-                pass_renderer.draw(&monarch_gpu::DrawDesc { shader: state.shader, triangles: 1, ..Default::default() }).expect("Failed to draw");
+                pass_renderer.draw(&monarch_gpu::DrawDesc::Graphics { 
+                    shader: state.shader, 
+                    triangles: 1, 
+                    vertex_offset: 0,
+                    index_offset: 0,
+                    vertex_buffer: None,
+                    index_buffer: None,
+                }).expect("Failed to draw");
 
                 frame.end_rendering(pass_renderer).expect("Failed to end rendering");
                 frame.submit().expect("Failed to submit frame");
