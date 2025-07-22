@@ -37,6 +37,7 @@ impl PassRenderer for VulkanPassRenderer {
                 index_offset,
                 vertex_buffer,
                 index_buffer,
+                bind_groups,
             } => {
                 let shader_res = resources.shaders.get(shader.key).ok_or("Unable to find shader")?;
 
@@ -46,6 +47,22 @@ impl PassRenderer for VulkanPassRenderer {
                         vk::PipelineBindPoint::GRAPHICS,
                         shader_res.pipeline,
                     );
+
+                    // Bind descriptor sets if any
+                    for (set_index, bind_group_handle) in bind_groups.iter().enumerate() {
+                        let bind_group = resources.bind_groups
+                            .get(bind_group_handle.key)
+                            .ok_or("Unable to find bind group")?;
+
+                        device.cmd_bind_descriptor_sets(
+                            self.frame.dispatch_frame.command_buffer,
+                            vk::PipelineBindPoint::GRAPHICS,
+                            shader_res.pipeline_layout,
+                            set_index as u32,
+                            &[bind_group.descriptor_set],
+                            &[],
+                        );
+                    }
 
                     if let Some(vertex_buffer) = vertex_buffer {
                         let vertex_buffer = resources.buffers
@@ -91,7 +108,7 @@ impl PassRenderer for VulkanPassRenderer {
                     }
                 }
             }
-            DrawDesc::Mesh { shader, workgroups } => {
+            DrawDesc::Mesh { shader, workgroups, bind_groups } => {
                 let shader_res = resources.shaders.get(shader.key).ok_or("Unable to find shader")?;
 
                 unsafe {
@@ -100,6 +117,22 @@ impl PassRenderer for VulkanPassRenderer {
                         vk::PipelineBindPoint::GRAPHICS,
                         shader_res.pipeline,
                     );
+
+                    // Bind descriptor sets if any
+                    for (set_index, bind_group_handle) in bind_groups.iter().enumerate() {
+                        let bind_group = resources.bind_groups
+                            .get(bind_group_handle.key)
+                            .ok_or("Unable to find bind group")?;
+
+                        device.cmd_bind_descriptor_sets(
+                            self.frame.dispatch_frame.command_buffer,
+                            vk::PipelineBindPoint::GRAPHICS,
+                            shader_res.pipeline_layout,
+                            set_index as u32,
+                            &[bind_group.descriptor_set],
+                            &[],
+                        );
+                    }
 
                     // Use mesh shader extension to draw mesh tasks
                     if let Some(mesh_ext) = &self.frame.dispatcher.device.mesh_shader_ext {

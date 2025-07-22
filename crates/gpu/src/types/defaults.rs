@@ -71,6 +71,17 @@ impl Default for DrawDesc {
             index_offset:  0,
             vertex_buffer: None,
             index_buffer:  None,
+            bind_groups:   Vec::new(),
+        }
+    }
+}
+
+impl Default for ComputeDispatchDesc {
+    fn default() -> Self {
+        Self {
+            shader:      Handle::default(),
+            workgroups:  [1, 1, 1],
+            bind_groups: Vec::new(),
         }
     }
 }

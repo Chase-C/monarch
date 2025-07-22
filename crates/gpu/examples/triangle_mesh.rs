@@ -132,6 +132,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 pass_renderer.draw(&monarch_gpu::DrawDesc::Mesh { 
                     shader: state.shader, 
                     workgroups: [1, 1, 1], // One workgroup generates our triangle
+                    bind_groups: Vec::new(),
                 }).expect("Failed to draw with mesh shader");
 
                 frame.end_rendering(pass_renderer).expect("Failed to end rendering");
