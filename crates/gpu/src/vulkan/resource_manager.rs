@@ -118,18 +118,27 @@ impl ResourceManager for VulkanResourceManager {
         &self,
         bind_group_desc: &types::BindGroupDesc,
     ) -> Result<types::Handle<types::BindGroup>, Box<dyn Error>> {
-        let resources = self.device.resources.read().unwrap();
-        let bind_group_layout = resources.bind_group_layouts
-            .get(bind_group_desc.layout.key)
-            .ok_or("Unable to find bind group layout")?;
+        // Get bind group layout info and copy what we need, then drop the read lock
+        let (descriptor_counts, descriptor_set_layout, update_after_bind) = {
+            let resources = self.device.resources.read().unwrap();
+            let bind_group_layout = resources.bind_group_layouts
+                .get(bind_group_desc.layout.key)
+                .ok_or("Unable to find bind group layout")?;
+            
+            (
+                bind_group_layout.descriptor_counts.clone(),
+                bind_group_layout.descriptor_set_layout,
+                bind_group_layout.update_after_bind,
+            )
+        };
 
-        if bind_group_desc.bindings.len() != bind_group_layout.descriptor_counts.len() {
+        if bind_group_desc.bindings.len() != descriptor_counts.len() {
             return Err("Bind group layout and bind group descriptor have different number of bindings".into());
         }
 
         let descriptor_pool_sizes = std::iter::zip(
             bind_group_desc.bindings.iter(),
-            bind_group_layout.descriptor_counts.iter(),
+            descriptor_counts.iter(),
         ).map(|(binding, descriptor_count)| vk::DescriptorPoolSize {
             ty: binding.get_type().into(),
             descriptor_count: *descriptor_count,
@@ -140,7 +149,7 @@ impl ResourceManager for VulkanResourceManager {
             .pool_sizes(&descriptor_pool_sizes)
             .max_sets(1);
 
-        if bind_group_layout.update_after_bind {
+        if update_after_bind {
             descriptor_pool_create_info = descriptor_pool_create_info
                 .flags(vk::DescriptorPoolCreateFlags::UPDATE_AFTER_BIND);
         }
@@ -149,18 +158,67 @@ impl ResourceManager for VulkanResourceManager {
             self.device.device.create_descriptor_pool(&descriptor_pool_create_info, None)?
         };
 
-        let mut variable_allocate_info = vk::DescriptorSetVariableDescriptorCountAllocateInfo::default()
-            .descriptor_counts(&bind_group_layout.descriptor_counts);
-
-        let set_layouts = [ bind_group_layout.descriptor_set_layout ];
-        let descriptor_set_allocate_info = vk::DescriptorSetAllocateInfo::default()
+        let set_layouts = [ descriptor_set_layout ];
+        let mut descriptor_set_allocate_info = vk::DescriptorSetAllocateInfo::default()
             .descriptor_pool(descriptor_pool)
-            .set_layouts(&set_layouts)
-            .push_next(&mut variable_allocate_info);
+            .set_layouts(&set_layouts);
+
+        let mut variable_allocate_info;
+        if update_after_bind {
+            variable_allocate_info = vk::DescriptorSetVariableDescriptorCountAllocateInfo::default()
+                .descriptor_counts(&descriptor_counts);
+            descriptor_set_allocate_info = descriptor_set_allocate_info.push_next(&mut variable_allocate_info);
+        }
 
         let descriptor_set = unsafe {
             self.device.device.allocate_descriptor_sets(&descriptor_set_allocate_info)?[0]
         };
+
+        // Write descriptor sets to bind the actual resources
+        let mut buffer_infos = Vec::new();
+
+        // First collect all buffer infos - get the read lock once for all bindings
+        {
+            let resources = self.device.resources.read().unwrap();
+            for binding in bind_group_desc.bindings.iter() {
+                match binding {
+                    types::Binding::StorageBuffer(buffer_handle) => {
+                        let buffer = resources.buffers
+                            .get(buffer_handle.key)
+                            .ok_or("Unable to find buffer for bind group")?;
+
+                        buffer_infos.push(vk::DescriptorBufferInfo {
+                            buffer: buffer.buffer,
+                            offset: 0,
+                            range: vk::WHOLE_SIZE,
+                        });
+                    },
+                    _ => return Err("Binding type not yet implemented".into()),
+                }
+            }
+        }
+
+        // Then create write descriptor sets
+        let write_descriptor_sets: Vec<_> = bind_group_desc.bindings
+            .iter()
+            .enumerate()
+            .map(|(binding_index, binding)| {
+                match binding {
+                    types::Binding::StorageBuffer(_) => {
+                        vk::WriteDescriptorSet::default()
+                            .dst_set(descriptor_set)
+                            .dst_binding(binding_index as u32)
+                            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                            .buffer_info(&buffer_infos[binding_index..=binding_index])
+                    },
+                    _ => unreachable!(),
+                }
+            })
+            .collect();
+
+        unsafe {
+            self.device.device.update_descriptor_sets(&write_descriptor_sets, &[]);
+        }
 
         let mut resources = self.device.resources.write().unwrap();
         let key = resources.bind_groups.insert(VkBindGroup {
@@ -187,10 +245,10 @@ impl ResourceManager for VulkanResourceManager {
             },
             types::ShaderDesc::Compute { 
                 debug_name: _, 
-                compute_shader: _, 
-                bind_groups: _ 
+                compute_shader, 
+                bind_groups 
             } => {
-                Err("Compute shaders not yet implemented".into())
+                self.create_compute_pipeline(compute_shader, bind_groups)
             },
             types::ShaderDesc::Mesh { 
                 debug_name: _, 
@@ -634,13 +692,75 @@ impl VulkanResourceManager {
         Ok(types::Handle::new(key))
     }
 
-    #[allow(dead_code)]
     fn create_compute_pipeline(
         &mut self,
         compute_shader: &types::ShaderEntry,
         bind_groups: &Vec<types::Handle<types::BindGroupLayout>>,
     ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
-        Err("Compute pipeline creation not implemented in separate impl block yet".into())
+        let resources = self.device.resources.read().unwrap();
+        let bind_group_layouts = bind_groups
+            .iter()
+            .map(|layout| {
+                resources.bind_group_layouts.get(layout.key)
+            })
+            .collect::<Vec<_>>();
+
+        if bind_group_layouts.iter().any(|layout| layout.is_none()) {
+            return Err("Unable to find bind group layout".into());
+        }
+
+        let descriptor_set_layouts = bind_group_layouts
+            .iter()
+            .map(|layout| layout.unwrap().descriptor_set_layout)
+            .collect::<Vec<_>>();
+
+        // AIDEV-NOTE: Compute pipeline creation follows similar pattern to graphics pipeline
+        // but only requires compute shader stage and simpler pipeline creation
+        let mut compute_spv = Cursor::new(&compute_shader.byte_code);
+        let compute_code = read_spv(&mut compute_spv)?;
+        let compute_shader_info = vk::ShaderModuleCreateInfo::default().code(&compute_code);
+
+        let compute_shader_module = unsafe {
+            self.device.device.create_shader_module(&compute_shader_info, None)?
+        };
+
+        let compute_entry_name = CString::new(compute_shader.entry_point.clone())?;
+
+        let shader_stage_create_info = vk::PipelineShaderStageCreateInfo {
+            module: compute_shader_module,
+            p_name: compute_entry_name.as_ptr(),
+            stage: vk::ShaderStageFlags::COMPUTE,
+            ..Default::default()
+        };
+
+        let layout_create_info = vk::PipelineLayoutCreateInfo::default()
+            .set_layouts(&descriptor_set_layouts);
+
+        let pipeline_layout = unsafe {
+            self.device.device.create_pipeline_layout(&layout_create_info, None)?
+        };
+
+        let compute_pipeline_create_info = vk::ComputePipelineCreateInfo::default()
+            .stage(shader_stage_create_info)
+            .layout(pipeline_layout);
+
+        let compute_pipelines = unsafe {
+            self.device.device
+                .create_compute_pipelines(vk::PipelineCache::null(), &[compute_pipeline_create_info], None)
+                .map_err(|e| format!("Unable to create compute pipeline: {:?}", e))?
+        };
+
+        drop(resources);
+
+        let compute_pipeline = compute_pipelines[0];
+        let mut resources = self.device.resources.write().unwrap();
+        let key = resources.shaders.insert(VkShader {
+            pipeline: compute_pipeline,
+            pipeline_layout,
+            shader_modules: vec![compute_shader_module],
+        });
+
+        Ok(types::Handle::new(key))
     }
 
     #[allow(dead_code)]

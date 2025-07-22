@@ -466,11 +466,43 @@ impl Frame for VulkanFrame {
                 shader.pipeline,
             );
 
+            // Bind descriptor sets if any
+            for (set_index, bind_group_handle) in desc.bind_groups.iter().enumerate() {
+                let bind_group = resources.bind_groups
+                    .get(bind_group_handle.key)
+                    .ok_or("Unable to find bind group")?;
+
+                self.shared.dispatcher.device.device.cmd_bind_descriptor_sets(
+                    self.shared.dispatch_frame.command_buffer,
+                    vk::PipelineBindPoint::COMPUTE,
+                    shader.pipeline_layout,
+                    set_index as u32,
+                    &[bind_group.descriptor_set],
+                    &[],
+                );
+            }
+
             self.shared.dispatcher.device.device.cmd_dispatch(
                 self.shared.dispatch_frame.command_buffer,
                 desc.workgroups[0],
                 desc.workgroups[1],
                 desc.workgroups[2],
+            );
+
+            // AIDEV-NOTE: Add memory barrier after compute dispatch to ensure proper synchronization
+            // This ensures compute writes are visible to subsequent operations
+            let memory_barrier = vk::MemoryBarrier2::default()
+                .src_stage_mask(vk::PipelineStageFlags2::COMPUTE_SHADER)
+                .src_access_mask(vk::AccessFlags2::SHADER_WRITE)
+                .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE);
+
+            let dependency_info = vk::DependencyInfo::default()
+                .memory_barriers(std::slice::from_ref(&memory_barrier));
+
+            self.shared.dispatcher.device.device.cmd_pipeline_barrier2(
+                self.shared.dispatch_frame.command_buffer,
+                &dependency_info,
             );
         }
 
