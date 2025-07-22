@@ -1,0 +1,24 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, std430) restrict readonly buffer InputA {
+    float input_a[];
+};
+
+layout(set = 0, binding = 1, std430) restrict readonly buffer InputB {
+    float input_b[];
+};
+
+layout(set = 0, binding = 2, std430) restrict writeonly buffer Output {
+    float output_data[];
+};
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= input_a.length()) {
+        return;
+    }
+    
+    output_data[index] = input_a[index] + input_b[index];
+}

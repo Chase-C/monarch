@@ -313,10 +313,12 @@ pub enum DrawDesc {
         index_offset:  u32,
         vertex_buffer: Option<Handle<Buffer>>,
         index_buffer:  Option<Handle<Buffer>>,
+        bind_groups:   Vec<Handle<BindGroup>>,
     },
     Mesh {
         shader:     Handle<Shader>,
         workgroups: [u32; 3],
+        bind_groups: Vec<Handle<BindGroup>>,
     },
 }
 
@@ -324,6 +326,7 @@ pub enum DrawDesc {
 pub struct ComputeDispatchDesc {
     pub shader:     Handle<Shader>,
     pub workgroups: [u32; 3],
+    pub bind_groups: Vec<Handle<BindGroup>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -128,6 +128,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     index_offset: 0,
                     vertex_buffer: None,
                     index_buffer: None,
+                    bind_groups: Vec::new(),
                 }).expect("Failed to draw");
 
                 frame.end_rendering(pass_renderer).expect("Failed to end rendering");

@@ -4,6 +4,9 @@ pub mod temp_allocator;
 pub mod types;
 pub mod vulkan;
 
+#[cfg(test)]
+mod compute_test;
+
 pub use monarch::*;
 pub use types::*;
 
