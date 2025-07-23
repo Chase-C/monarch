@@ -15,7 +15,7 @@ use crate::{
 
 use super::{
     allocate::VulkanAllocator,
-    renderer::DeviceShared,
+    renderer::{ DeviceShared, VulkanResources },
     types::{ VkBindGroup, VkBindGroupLayout, VkBuffer, VkShader, VkTexture },
     VulkanApi,
 };
@@ -236,10 +236,10 @@ impl ResourceManager for VulkanResourceManager {
         match shader_desc {
             types::ShaderDesc::Graphics { 
                 debug_name: _, 
-                vertex_shader, 
-                fragment_shader, 
-                bind_groups, 
-                graphics_state 
+                vertex_shader,
+                fragment_shader,
+                bind_groups,
+                graphics_state
             } => {
                 self.create_graphics_pipeline(vertex_shader, fragment_shader, bind_groups, graphics_state)
             },
@@ -252,13 +252,13 @@ impl ResourceManager for VulkanResourceManager {
             },
             types::ShaderDesc::Mesh { 
                 debug_name: _, 
-                task_shader: _, 
-                mesh_shader: _, 
-                fragment_shader: _, 
-                bind_groups: _, 
-                graphics_state: _ 
+                task_shader,
+                mesh_shader,
+                fragment_shader,
+                bind_groups,
+                graphics_state
             } => {
-                Err("Mesh shaders not yet implemented".into())
+                self.create_mesh_pipeline(task_shader.as_ref(), mesh_shader, fragment_shader, bind_groups, graphics_state)
             },
         }
     }
@@ -437,14 +437,14 @@ impl ResourceManager for VulkanResourceManager {
 }
 
 impl VulkanResourceManager {
-    #[allow(dead_code)]
-    fn create_graphics_pipeline(
-        &mut self,
-        vertex_shader: &types::ShaderEntry,
-        fragment_shader: &types::ShaderEntry,
-        bind_groups: &Vec<types::Handle<types::BindGroupLayout>>,
-        graphics_state: &types::GraphicsStateDesc,
-    ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
+    /// AIDEV-NOTE: Helper method to prepare bind group layouts for pipeline creation.
+    /// Returns (descriptor_set_layouts, bind_group_layouts_guard) to avoid code duplication
+    /// across graphics, compute, and mesh pipeline creation functions.
+    #[inline]
+    fn prepare_bind_group_layouts(
+        &self,
+        bind_groups: &[types::Handle<types::BindGroupLayout>],
+    ) -> Result<(Vec<vk::DescriptorSetLayout>, std::sync::RwLockReadGuard<VulkanResources>), Box<dyn Error>> {
         let resources = self.device.resources.read().unwrap();
         let bind_group_layouts = bind_groups
             .iter()
@@ -462,24 +462,62 @@ impl VulkanResourceManager {
             .map(|layout| layout.unwrap().descriptor_set_layout)
             .collect::<Vec<_>>();
 
-        let mut vertex_spv       = Cursor::new(&vertex_shader.byte_code);
-        let mut fragment_spv     = Cursor::new(&fragment_shader.byte_code);
-        let vertex_code          = read_spv(&mut vertex_spv)?;
-        let fragment_code        = read_spv(&mut fragment_spv)?;
-        let vertex_shader_info   = vk::ShaderModuleCreateInfo::default().code(&vertex_code);
-        let fragment_shader_info = vk::ShaderModuleCreateInfo::default().code(&fragment_code);
+        Ok((descriptor_set_layouts, resources))
+    }
 
-        let vertex_shader_module = unsafe {
-            self.device.device.create_shader_module(&vertex_shader_info, None)?
+    /// AIDEV-NOTE: Helper method to create shader module from ShaderEntry.
+    /// Handles SPIR-V reading and module creation pattern used across all pipeline types.
+    #[inline]
+    fn create_shader_module_from_entry(
+        &self,
+        shader_entry: &types::ShaderEntry,
+    ) -> Result<(vk::ShaderModule, CString), Box<dyn Error>> {
+        let mut spv = Cursor::new(&shader_entry.byte_code);
+        let code = read_spv(&mut spv)?;
+        let shader_info = vk::ShaderModuleCreateInfo::default().code(&code);
+
+        let shader_module = unsafe {
+            self.device.device.create_shader_module(&shader_info, None)?
         };
 
-        let fragment_shader_module = unsafe {
-            self.device.device.create_shader_module(&fragment_shader_info, None)?
+        let entry_name = CString::new(shader_entry.entry_point.clone())?;
+
+        Ok((shader_module, entry_name))
+    }
+
+    /// AIDEV-NOTE: Helper method to create pipeline layout from descriptor set layouts.
+    /// Eliminates 6-line duplication across all three pipeline creation functions.
+    #[inline]
+    fn create_pipeline_layout(
+        &self,
+        descriptor_set_layouts: &[vk::DescriptorSetLayout],
+    ) -> Result<vk::PipelineLayout, Box<dyn Error>> {
+        let layout_create_info = vk::PipelineLayoutCreateInfo::default()
+            .set_layouts(descriptor_set_layouts);
+
+        let pipeline_layout = unsafe {
+            self.device.device.create_pipeline_layout(&layout_create_info, None)?
         };
 
-        let vertex_entry_name   = CString::new(vertex_shader.entry_point.clone())?;
-        let fragment_entry_name = CString::new(fragment_shader.entry_point.clone())?;
+        Ok(pipeline_layout)
+    }
 
+
+    #[allow(dead_code)]
+    fn create_graphics_pipeline(
+        &mut self,
+        vertex_shader: &types::ShaderEntry,
+        fragment_shader: &types::ShaderEntry,
+        bind_groups: &Vec<types::Handle<types::BindGroupLayout>>,
+        graphics_state: &types::GraphicsStateDesc,
+    ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
+        // Use helper methods to reduce duplication
+        let (descriptor_set_layouts, resources) = self.prepare_bind_group_layouts(bind_groups)?;
+        let (vertex_shader_module, vertex_entry_name) = self.create_shader_module_from_entry(vertex_shader)?;
+        let (fragment_shader_module, fragment_entry_name) = self.create_shader_module_from_entry(fragment_shader)?;
+        let pipeline_layout = self.create_pipeline_layout(&descriptor_set_layouts)?;
+
+        // Build shader stage create infos (graphics-specific)
         let shader_stage_create_infos = [
             vk::PipelineShaderStageCreateInfo {
                 module: vertex_shader_module,
@@ -495,13 +533,7 @@ impl VulkanResourceManager {
             },
         ];
 
-        let layout_create_info = vk::PipelineLayoutCreateInfo::default()
-            .set_layouts(&descriptor_set_layouts);
-
-        let pipeline_layout = unsafe {
-            self.device.device.create_pipeline_layout(&layout_create_info, None)?
-        };
-
+        // Configure vertex input (graphics-specific)
         let mut vertex_input_binding_descriptions   = Vec::new();
         let mut vertex_input_attribute_descriptions = Vec::new();
 
@@ -529,6 +561,7 @@ impl VulkanResourceManager {
         let vertex_input_assembly_state_info = vk::PipelineInputAssemblyStateCreateInfo::default()
             .topology(graphics_state.primitive_topology.into());
 
+        // Configure rasterization state (graphics-specific configuration)
         let mut rasterization_info = vk::PipelineRasterizationStateCreateInfo::default()
             .front_face(graphics_state.front_face.into())
             .line_width(graphics_state.line_width)
@@ -697,47 +730,18 @@ impl VulkanResourceManager {
         compute_shader: &types::ShaderEntry,
         bind_groups: &Vec<types::Handle<types::BindGroupLayout>>,
     ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
-        let resources = self.device.resources.read().unwrap();
-        let bind_group_layouts = bind_groups
-            .iter()
-            .map(|layout| {
-                resources.bind_group_layouts.get(layout.key)
-            })
-            .collect::<Vec<_>>();
+        // Use helper methods to reduce duplication
+        let (descriptor_set_layouts, resources) = self.prepare_bind_group_layouts(bind_groups)?;
+        let (compute_shader_module, compute_entry_name) = self.create_shader_module_from_entry(compute_shader)?;
+        let pipeline_layout = self.create_pipeline_layout(&descriptor_set_layouts)?;
 
-        if bind_group_layouts.iter().any(|layout| layout.is_none()) {
-            return Err("Unable to find bind group layout".into());
-        }
-
-        let descriptor_set_layouts = bind_group_layouts
-            .iter()
-            .map(|layout| layout.unwrap().descriptor_set_layout)
-            .collect::<Vec<_>>();
-
-        // AIDEV-NOTE: Compute pipeline creation follows similar pattern to graphics pipeline
-        // but only requires compute shader stage and simpler pipeline creation
-        let mut compute_spv = Cursor::new(&compute_shader.byte_code);
-        let compute_code = read_spv(&mut compute_spv)?;
-        let compute_shader_info = vk::ShaderModuleCreateInfo::default().code(&compute_code);
-
-        let compute_shader_module = unsafe {
-            self.device.device.create_shader_module(&compute_shader_info, None)?
-        };
-
-        let compute_entry_name = CString::new(compute_shader.entry_point.clone())?;
-
+        // AIDEV-NOTE: Compute pipeline creation is simpler than graphics pipeline
+        // but follows the same helper pattern for consistency
         let shader_stage_create_info = vk::PipelineShaderStageCreateInfo {
             module: compute_shader_module,
             p_name: compute_entry_name.as_ptr(),
             stage: vk::ShaderStageFlags::COMPUTE,
             ..Default::default()
-        };
-
-        let layout_create_info = vk::PipelineLayoutCreateInfo::default()
-            .set_layouts(&descriptor_set_layouts);
-
-        let pipeline_layout = unsafe {
-            self.device.device.create_pipeline_layout(&layout_create_info, None)?
         };
 
         let compute_pipeline_create_info = vk::ComputePipelineCreateInfo::default()
@@ -763,7 +767,6 @@ impl VulkanResourceManager {
         Ok(types::Handle::new(key))
     }
 
-    #[allow(dead_code)]
     fn create_mesh_pipeline(
         &mut self,
         task_shader: Option<&types::ShaderEntry>,
@@ -772,68 +775,28 @@ impl VulkanResourceManager {
         bind_groups: &Vec<types::Handle<types::BindGroupLayout>>,
         graphics_state: &types::GraphicsStateDesc,
     ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
-        let resources = self.device.resources.read().unwrap();
-        let bind_group_layouts = bind_groups
-            .iter()
-            .map(|layout| {
-                resources.bind_group_layouts.get(layout.key)
-            })
-            .collect::<Vec<_>>();
+        // Use helper methods to reduce duplication
+        let (descriptor_set_layouts, resources) = self.prepare_bind_group_layouts(bind_groups)?;
+        let (mesh_shader_module, mesh_entry_name) = self.create_shader_module_from_entry(mesh_shader)?;
+        let (fragment_shader_module, fragment_entry_name) = self.create_shader_module_from_entry(fragment_shader)?;
+        let pipeline_layout = self.create_pipeline_layout(&descriptor_set_layouts)?;
 
-        if bind_group_layouts.iter().any(|layout| layout.is_none()) {
-            return Err("Unable to find bind group layout".into());
-        }
-
-        let descriptor_set_layouts = bind_group_layouts
-            .iter()
-            .map(|layout| layout.unwrap().descriptor_set_layout)
-            .collect::<Vec<_>>();
-
-        // Create shader modules
-        let mut mesh_spv = Cursor::new(&mesh_shader.byte_code);
-        let mut fragment_spv = Cursor::new(&fragment_shader.byte_code);
-        let mesh_code = read_spv(&mut mesh_spv)?;
-        let fragment_code = read_spv(&mut fragment_spv)?;
-        
-        let mesh_shader_info = vk::ShaderModuleCreateInfo::default().code(&mesh_code);
-        let fragment_shader_info = vk::ShaderModuleCreateInfo::default().code(&fragment_code);
-
-        let mesh_shader_module = unsafe {
-            self.device.device.create_shader_module(&mesh_shader_info, None)?
-        };
-
-        let fragment_shader_module = unsafe {
-            self.device.device.create_shader_module(&fragment_shader_info, None)?
-        };
-
+        // Build shader stage create infos (mesh-specific: task/mesh/fragment)
+        let mut shader_stage_create_infos = Vec::new();
         let mut shader_modules = vec![mesh_shader_module, fragment_shader_module];
 
-        let mesh_entry_name = CString::new(mesh_shader.entry_point.clone())?;
-        let fragment_entry_name = CString::new(fragment_shader.entry_point.clone())?;
-
-        // Build shader stage create infos
-        let mut shader_stage_create_infos = Vec::new();
-
-        // Add task shader if provided
+        // Add task shader if provided (mesh-specific)
         if let Some(task_shader) = task_shader {
-            let mut task_spv = Cursor::new(&task_shader.byte_code);
-            let task_code = read_spv(&mut task_spv)?;
-            let task_shader_info = vk::ShaderModuleCreateInfo::default().code(&task_code);
-            
-            let task_module = unsafe {
-                self.device.device.create_shader_module(&task_shader_info, None)?
-            };
-            
-            let task_entry_name = CString::new(task_shader.entry_point.clone())?;
+            let (task_shader_module, task_entry_name) = self.create_shader_module_from_entry(task_shader)?;
             
             shader_stage_create_infos.push(vk::PipelineShaderStageCreateInfo {
-                module: task_module,
+                module: task_shader_module,
                 p_name: task_entry_name.as_ptr(),
                 stage: vk::ShaderStageFlags::TASK_EXT,
                 ..Default::default()
             });
             
-            shader_modules.push(task_module);
+            shader_modules.push(task_shader_module);
         }
 
         // Add mesh shader stage
@@ -852,13 +815,6 @@ impl VulkanResourceManager {
             ..Default::default()
         });
 
-        let layout_create_info = vk::PipelineLayoutCreateInfo::default()
-            .set_layouts(&descriptor_set_layouts);
-
-        let pipeline_layout = unsafe {
-            self.device.device.create_pipeline_layout(&layout_create_info, None)?
-        };
-
         // Mesh shaders don't use vertex input - they generate vertices themselves
         let vertex_input_state_info = vk::PipelineVertexInputStateCreateInfo::default();
 
@@ -866,7 +822,7 @@ impl VulkanResourceManager {
         let vertex_input_assembly_state_info = vk::PipelineInputAssemblyStateCreateInfo::default()
             .topology(vk::PrimitiveTopology::TRIANGLE_LIST);
 
-        // Configure rasterization state
+        // Configure rasterization state (same as graphics pipeline)
         let mut rasterization_info = vk::PipelineRasterizationStateCreateInfo::default()
             .front_face(graphics_state.front_face.into())
             .line_width(graphics_state.line_width)
