@@ -139,8 +139,8 @@ impl PassRenderer for VulkanPassRenderer {
                         mesh_ext.cmd_draw_mesh_tasks(
                             self.frame.dispatch_frame.command_buffer,
                             workgroups[0],
-                            0,
-                            0,
+                            workgroups[1],
+                            workgroups[2],
                         );
                     } else {
                         return Err("Mesh shader drawing requires VK_EXT_mesh_shader extension which is not loaded".into());
