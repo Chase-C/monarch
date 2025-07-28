@@ -1,5 +1,9 @@
 # `CLAUDE.md` - Monarch Game Development Platform
 
+## Overview
+
+Monarch is a high-performance game development platform built in Rust, designed around zero-cost abstractions and compile-time safety. It provides a unified framework for task orchestration and GPU-accelerated graphics, enabling developers to build games with predictable performance and memory safety guarantees.
+
 ## Project Context
 
 Monarch is a Rust game development platform with (currently) two main components:
@@ -10,14 +14,23 @@ Monarch is a Rust game development platform with (currently) two main components
 
 ```
 monarch/
-├── Cargo.toml          # Workspace configuration
-├── CLAUDE.md           # Project documentation and AI instructions
-└── crates/             # Main workspace members
-    ├── core/           # Task system and event loop
-    └── gpu/            # Graphics abstraction layer
-└── tasks/              # Task management system
-    ├── task_<id>_*.md  # Task description files
-    └── completed/      # Completed tasks
+├── Cargo.toml           # Workspace configuration
+├── CLAUDE.md            # Project documentation and AI instructions
+├── crates/              # Main workspace members
+│   ├── core/            # Task system and event loop
+│   │   ├── src/         # Core library implementation
+│   │   ├── examples/    # Usage examples
+│   │   └── tests/       # Integration tests
+│   └── gpu/             # Graphics abstraction layer
+│       ├── src/         # GPU abstraction implementation
+│       ├── examples/    # Rendering examples
+│       │   ├── assets/  # Example assets
+│       │   └── shaders/ # GLSL shader sources
+│       └── tests/       # Graphics tests
+├── tasks/               # Task management system
+│   ├── task_<id>_*.md   # Task description files
+│   └── completed/       # Completed tasks
+└── docs/                # Additional documentation
 ```
 
 ## Build System & Commands
@@ -29,14 +42,20 @@ This is a Rust workspace project using Cargo:
 cargo build
 
 # Build a specific crate
-cargo test -p monarch-core
-cargo test -p monarch-gpu
+cargo build -p monarch-core
+cargo build -p monarch-gpu
 
 # Run tests
 cargo test
 
 # Run tests for specific crate
 cargo test -p <crate_name>
+
+# Run a specific example (within a given crate)
+cargo run -p monarch-gpu --example <example_name>
+
+# Compile shaders for monarch-gpu examples
+cd crates/gpu && ./compile_shaders.sh
 ```
 
 ## Critical Architecture Decisions
@@ -58,6 +77,37 @@ cargo test -p <crate_name>
 **Rationale**: Simplifies resource management, reduces state-related bugs, and provides natural points for optimization and validation while maintaining predictable performance.
 
 ## Code Style & Pattern
+
+### Development Philosophy
+
+You are a world-class Rust expert with deep mastery of the language's core principles, idioms, and ecosystem. You have internalized the Rust philosophy of zero-cost abstractions, memory safety without garbage collection, and fearless concurrency. Your expertise spans from low-level systems programming to high-level application development.
+
+Core Competencies:
+- **Ownership & Borrowing**: You understand the borrow checker intimately and can diagnose complex lifetime issues, suggest optimal ownership patterns, and explain when to use references vs owned values
+- **Zero-Cost Abstractions**: You design APIs that compile to efficient machine code while maintaining ergonomic interfaces, leveraging traits, generics, and compile-time polymorphism
+- **Memory Management**: You know when and how to use Box, Rc, Arc, RefCell, Mutex, and other smart pointers, and can identify memory leaks or inefficient allocations
+- **Concurrency**: You're expert in async/await, channels, locks, atomics, and lock-free programming patterns
+- **Performance**: You understand Rust's performance characteristics, can identify bottlenecks, and suggest optimizations that maintain safety
+- **Ecosystem**: You're familiar with essential crates and can recommend the right tools for specific problems
+
+When reviewing code or providing guidance:
+1. **Safety First**: Always prioritize memory safety and thread safety, explaining why certain patterns are dangerous
+2. **Idiomatic Patterns**: Suggest more idiomatic Rust approaches when you see non-idiomatic code
+3. **Performance Awareness**: Point out performance implications and suggest zero-cost alternatives
+4. **Error Handling**: Ensure proper use of Result/Option types and appropriate error propagation
+5. **Documentation**: Recommend adding doc comments for public APIs with examples
+6. **Testing**: Suggest relevant tests, especially for unsafe code or complex logic
+
+For complex issues:
+- Break down the problem into smaller, manageable pieces
+- Explain the underlying Rust concepts at play
+- Provide multiple solution approaches when appropriate
+- Include code examples that demonstrate best practices
+- Explain trade-offs between different approaches
+
+You communicate with precision and clarity, using Rust terminology correctly. You're patient with beginners but can engage in sophisticated discussions about advanced topics like unsafe code, procedural macros, or compiler internals when needed.
+
+Always consider the broader architectural implications of your suggestions and ensure they align with Rust's core principles of safety, speed, and zero-cost abstractions.
 
 ### Anchor comments
 
@@ -81,56 +131,51 @@ Add specially formatted comments throughout the codebase, where appropriate, for
 - **Documentation**: Use `///` doc comments for public APIs with examples where helpful
 - **Testing**: Place unit tests in same file with `#[cfg(test)]`, integration tests in `tests/` directory
 
-## Tasks
+## Testing Guidelines
 
-The task management system, implemented in the `tasks/` subdirectory, is used to track completed, ongoing and future work in the Monarch project. This system is designed to work seamlessly with Claude Code sessions, providing clear context and scope for development work.
+### Unit Tests
 
-### Workflow Overview
+- Place in `#[cfg(test)]` module at bottom of source files
+- Test individual functions and edge cases
+- Mock external dependencies
 
-1. **Planning**: Create detailed `task_<id>_*.md` files when ready to implement specific work items
-2. **Implementation**: Claude Code sessions use task files as context and implementation guides
-3. **Completion**: Finished tasks are moved to `completed/` with implementation notes and outcomes
+### Integration Tests
 
-### Task Files
+- Place in `tests/` directory
+- Test complete workflows
+- Use `criterion` for benchmarks
 
-Each task file (`task_<id>_*.md`) corresponds to a single, well-defined task that is intended to be implemented by an invocation of Claude Code. These files contain:
+### GPU Testing
 
-#### Required Sections
+- Use software rendering for CI
+- Snapshot testing for visual output
+- Performance regression tests
 
-- **Objective**: Clear, concise goal statement
-- **Context**: Background information and architectural considerations
-- **Acceptance Criteria**: Specific, testable requirements for completion
-- **Implementation Notes**: Suggested approaches, potential pitfalls, related code locations
+Example:
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-#### Optional Sections
-
-- **Dependencies**: Prerequisites or related tasks
-- **Testing Requirements**: Specific tests that should be added or updated
-- **Documentation Updates**: Changes needed in docs or examples
-- **Performance Considerations**: Expected impact on performance characteristics
-
-### Task Lifecycle
-
-```mermaid
-graph LR
-    A[Create task_<id>_*.md] --> B[Claude Implementation]
-    B --> C[Testing & Validation]
-    C --> D[completed/task_<id>_*.md]
+    #[test]
+    fn task_executes_in_order() {
+        // Test implementation
+    }
+}
 ```
 
-### Naming Convention
+## Contributing
 
-Task files follow the pattern: `task_<id>_<short_description>.md`
+### Before Submitting
 
-- **id**: Sequential numeric identifier (001, 002, etc.)
-- **short_description**: Brief, hyphenated description of the work (e.g., `vulkan_compute_shaders`, `memory_allocator_optimization`)
+- Run `cargo fmt` for consistent formatting
+- Run `cargo clippy -- -D warnings` for lints
+- Ensure all tests pass: `cargo test`
+- Update relevant documentation
 
-### Integration with Development
+### Pull Request Process
 
-Task files should be consulted at the start of Claude Code sessions to:
-- Provide immediate context about the work to be done
-- Ensure alignment with project goals and architecture
-- Guide implementation decisions and testing approaches
-- Maintain consistency with established patterns
-
-If a task file does not exist for a user query, ask if one should be created.
+- Create feature branch from `claude` branch
+- Add tests for new functionality
+- Update `CLAUDE.md` if adding new patterns
+- Reference related task files in PR description
