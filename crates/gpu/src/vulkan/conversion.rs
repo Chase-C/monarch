@@ -824,9 +824,11 @@ impl From<types::ImageSubresourceRange> for vk::ImageSubresourceRange {
                 .base_array_layer(layer_range.first as u32)
                 .layer_count(layer_range.length as u32);
         } else {
+            // AIDEV-NOTE: Fixed layer count - use 1 for 2D textures instead of REMAINING_ARRAY_LAYERS
+            // VK_REMAINING_ARRAY_LAYERS can cause validation errors when image has only 1 layer
             range = range
                 .base_array_layer(0)
-                .layer_count(vk::REMAINING_ARRAY_LAYERS);
+                .layer_count(1);
         }
 
         range
