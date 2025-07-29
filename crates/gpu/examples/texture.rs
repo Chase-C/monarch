@@ -219,8 +219,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                         texture,
                         subresource_range: monarch_gpu::ImageSubresourceRange {
                             aspect_mask: monarch_gpu::ImageAspect::Color,
-                            mip_range:   Some(monarch_gpu::Range { first: 0, length: 1 }),
-                            layer_range: Some(monarch_gpu::Range { first: 0, length: 1 }),
+                            mip_range:   None,
+                            layer_range: None,
                         },
                         src_dispatcher: None,
                         dst_dispatcher: None,
