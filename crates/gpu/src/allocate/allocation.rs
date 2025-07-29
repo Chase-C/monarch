@@ -50,7 +50,17 @@ impl<Memory: DeviceMemory> Allocation<Memory> {
     }
 
     pub fn offset(&self) -> u32 {
-        self.sub_allocation.offset()
+        match &self.sub_allocation {
+            SubAllocation::Offset(_) => {
+                // AIDEV-NOTE: Scale offset from alignment units back to bytes for offset allocator
+                let (_, alignment) = self.heap_type;
+                self.sub_allocation.offset() * alignment
+            },
+            _ => {
+                // AIDEV-NOTE: Dedicated allocator already works in bytes, no scaling needed
+                self.sub_allocation.offset()
+            }
+        }
     }
 
     pub fn is_null(&self) -> bool {
