@@ -84,7 +84,9 @@ impl SubAllocator {
         if dedicated {
             Self::Dedicated(DedicatedAllocator::new(size))
         } else {
-            Self::Offset(OffsetAllocator::new(size, 1024 * 1024).expect("Failed to create offset allocator"), alignment)
+            // AIDEV-NOTE: Scale total size to alignment units for OffsetAllocator
+            let size_in_units = (size + alignment - 1) / alignment;
+            Self::Offset(OffsetAllocator::new(size_in_units, 1024 * 1024).expect("Failed to create offset allocator"), alignment)
         }
     }
 
@@ -94,9 +96,9 @@ impl SubAllocator {
     ) -> SubAllocation {
         match self {
             Self::Offset(offset, alignment) => {
-                // This probably won't overflow
-                let aligned_size = (size + *alignment - 1) / *alignment;
-                offset.allocate(aligned_size).into()
+                // AIDEV-NOTE: Scale size to alignment units - each unit in OffsetAllocator represents alignment bytes
+                let aligned_units = (size + *alignment - 1) / *alignment;
+                offset.allocate(aligned_units).into()
             },
             Self::Dedicated(dedicated) => dedicated.allocate(size).into(),
         }
