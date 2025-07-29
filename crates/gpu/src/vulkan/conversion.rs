@@ -809,17 +809,25 @@ impl From<types::ImageSubresourceRange> for vk::ImageSubresourceRange {
         let mut range = Self::default()
             .aspect_mask(subresource_range.aspect_mask.into());
 
-        subresource_range.mip_range.map(|mip_range| {
+        if let Some(mip_range) = subresource_range.mip_range {
             range = range
                 .base_mip_level(mip_range.first as u32)
                 .level_count(mip_range.length as u32);
-        });
+        } else {
+            range = range
+                .base_mip_level(0)
+                .level_count(vk::REMAINING_MIP_LEVELS);
+        }
 
-        subresource_range.layer_range.map(|layer_range| {
+        if let Some(layer_range) = subresource_range.layer_range {
             range = range
                 .base_array_layer(layer_range.first as u32)
                 .layer_count(layer_range.length as u32);
-        });
+        } else {
+            range = range
+                .base_array_layer(0)
+                .layer_count(vk::REMAINING_ARRAY_LAYERS);
+        }
 
         range
     }

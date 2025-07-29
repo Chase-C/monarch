@@ -422,7 +422,8 @@ impl Renderer for VulkanRenderer {
         ];
 
         let features = vk::PhysicalDeviceFeatures::default()
-            .shader_clip_distance(true);
+            .shader_clip_distance(true)
+            .sampler_anisotropy(true);
 
         let mut buffer_device_address_feature = vk::PhysicalDeviceBufferDeviceAddressFeatures::default()
             .buffer_device_address(true);
