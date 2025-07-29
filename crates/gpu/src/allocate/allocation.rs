@@ -1,28 +1,26 @@
 use super::{
     sub_allocator::SubAllocation,
-    types::{ DeviceMemory, HeapType, SendSyncPtr },
+    types::{DeviceMemory, HeapType, SendSyncPtr},
 };
 
 #[derive(Debug)]
 pub struct Allocation<Memory: DeviceMemory> {
-    pub(crate) sub_allocation:     SubAllocation,
-    pub(crate) size:               u32,
+    pub(crate) sub_allocation: SubAllocation,
+    pub(crate) size: u32,
     pub(crate) memory_block_index: u32,
-    pub(crate) device_memory:      Memory,
-    pub(crate) heap_type:          HeapType,
-    pub(crate) is_dedicated:       bool,
-    pub(crate) name:               Option<Box<str>>,
+    pub(crate) device_memory: Memory,
+    pub(crate) heap_type: HeapType,
+    pub(crate) is_dedicated: bool,
+    pub(crate) name: Option<Box<str>>,
 }
 
 pub struct MappedAllocation {
-    pub ptr:  *mut u8,
+    pub ptr: *mut u8,
     pub size: usize,
 }
 
 impl<Memory: DeviceMemory> Allocation<Memory> {
-    pub fn mapped_slab(
-        &self,
-    ) -> Option<MappedAllocation> {
+    pub fn mapped_slab(&self) -> Option<MappedAllocation> {
         if self.size > isize::MAX as _ {
             return None;
         }
@@ -50,7 +48,17 @@ impl<Memory: DeviceMemory> Allocation<Memory> {
     }
 
     pub fn offset(&self) -> u32 {
-        self.sub_allocation.offset()
+        match &self.sub_allocation {
+            SubAllocation::Offset(_) => {
+                // AIDEV-NOTE: Scale offset from alignment units back to bytes for offset allocator
+                let (_, alignment) = self.heap_type;
+                self.sub_allocation.offset() * alignment
+            },
+            _ => {
+                // AIDEV-NOTE: Dedicated allocator already works in bytes, no scaling needed
+                self.sub_allocation.offset()
+            },
+        }
     }
 
     pub fn is_null(&self) -> bool {

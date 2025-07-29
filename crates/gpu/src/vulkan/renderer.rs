@@ -1,49 +1,38 @@
-use ash::vk;
 use ash::ext::debug_utils;
 use ash::ext::mesh_shader;
-use ash::khr::{
-    buffer_device_address,
-    dynamic_rendering,
-    surface,
-    swapchain,
-    synchronization2,
-};
+use ash::khr::{buffer_device_address, dynamic_rendering, surface, swapchain, synchronization2};
+use ash::vk;
 
 use log::debug;
 
-use raw_window_handle::{
-    HasDisplayHandle,
-    HasWindowHandle,
-};
+use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
-use slotmap::{ SlotMap, DefaultKey };
+use slotmap::{DefaultKey, SlotMap};
 
 use std::{
     borrow::Cow,
     collections::VecDeque,
     error::Error,
-    ffi::{ CStr, CString },
+    ffi::{CStr, CString},
     os::raw::c_char,
-    sync::{ atomic, Arc, RwLock },
+    sync::{Arc, RwLock, atomic},
 };
 
 use crate::{
-    allocate::{ allocator::AllocatorCreateDesc, Allocator },
+    Api, DeviceResources, Renderer,
+    allocate::{Allocator, allocator::AllocatorCreateDesc},
     temp_allocator::TempAllocator,
     types::*,
-    Api,
-    DeviceResources,
-    Renderer,
 };
 
 use super::{
-    allocate::VulkanAllocator,
-    dispatcher::{ DispatcherShared, SyncObjects, VulkanDispatchFrame, VulkanDispatcher },
-    resource_manager::VulkanResourceManager,
-    swapchain::{ SwapchainImage, SwapchainShared, VulkanSwapchain },
-    surface::{ SurfaceShared, VulkanSurface },
-    types::{ VkBindGroup, VkBindGroupLayout, VkBuffer, VkSemaphore, VkShader, VkTexture },
     VulkanApi,
+    allocate::VulkanAllocator,
+    dispatcher::{DispatcherShared, SyncObjects, VulkanDispatchFrame, VulkanDispatcher},
+    resource_manager::VulkanResourceManager,
+    surface::{SurfaceShared, VulkanSurface},
+    swapchain::{SwapchainImage, SwapchainShared, VulkanSwapchain},
+    types::{VkBindGroup, VkBindGroupLayout, VkBuffer, VkSemaphore, VkShader, VkTexture},
 };
 
 pub struct VulkanRenderer {
@@ -51,27 +40,27 @@ pub struct VulkanRenderer {
 }
 
 pub(crate) struct RendererShared {
-    pub(crate) entry:              ash::Entry,
-    pub(crate) instance:           ash::Instance,
+    pub(crate) entry: ash::Entry,
+    pub(crate) instance: ash::Instance,
     pub(crate) debug_utils_loader: debug_utils::Instance,
-    pub(crate) debug_callback:     vk::DebugUtilsMessengerEXT,
+    pub(crate) debug_callback: vk::DebugUtilsMessengerEXT,
 }
 
 pub(crate) struct DeviceShared {
-    pub(crate) renderer:          Arc<RendererShared>,
-    pub(crate) device:            ash::Device,
-    pub(crate) physical_device:   vk::PhysicalDevice,
+    pub(crate) renderer: Arc<RendererShared>,
+    pub(crate) device: ash::Device,
+    pub(crate) physical_device: vk::PhysicalDevice,
     pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
-    pub(crate) resources:         RwLock<VulkanResources>,
-    pub(crate) mesh_shader_ext:   Option<mesh_shader::Device>,
+    pub(crate) resources: RwLock<VulkanResources>,
+    pub(crate) mesh_shader_ext: Option<mesh_shader::Device>,
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct QueueDesc {
     capabilities: DispatchCapabilities,
-    priority:     Priority,
+    priority: Priority,
     queue_family: u32,
-    queue_index:  u32,
+    queue_index: u32,
 }
 
 #[derive(Default)]
@@ -79,19 +68,17 @@ pub(crate) struct VulkanResources {
     // TODO: Split resource types into hot/cold structs
     //  - Hot resources are those required for rendering
     //  - Cold resources are metadata and everything else
-    pub(crate) shaders:            SlotMap<DefaultKey, VkShader>,
-    pub(crate) buffers:            SlotMap<DefaultKey, VkBuffer>,
-    pub(crate) textures:           SlotMap<DefaultKey, VkTexture>,                 
+    pub(crate) shaders: SlotMap<DefaultKey, VkShader>,
+    pub(crate) buffers: SlotMap<DefaultKey, VkBuffer>,
+    pub(crate) textures: SlotMap<DefaultKey, VkTexture>,
     pub(crate) bind_group_layouts: SlotMap<DefaultKey, VkBindGroupLayout>,
-    pub(crate) bind_groups:        SlotMap<DefaultKey, VkBindGroup>,
-    pub(crate) semaphores:         SlotMap<DefaultKey, VkSemaphore>,
+    pub(crate) bind_groups: SlotMap<DefaultKey, VkBindGroup>,
+    pub(crate) semaphores: SlotMap<DefaultKey, VkSemaphore>,
 }
 
 impl VulkanRenderer {
-    pub fn initialize(
-        create_desc: RendererCreateDesc,
-    ) -> Result<Self, Box<dyn Error>> {
-        let app_name    = CString::new(create_desc.application_name)?;
+    pub fn initialize(create_desc: RendererCreateDesc) -> Result<Self, Box<dyn Error>> {
+        let app_name = CString::new(create_desc.application_name)?;
         let engine_name = CString::new("Monarch")?;
 
         let app_info = vk::ApplicationInfo::default()
@@ -102,22 +89,16 @@ impl VulkanRenderer {
             .api_version(vk::make_api_version(0, 1, 3, 0));
 
         let layer_names = if create_desc.enable_validation {
-            vec![ CString::new("VK_LAYER_KHRONOS_validation")? ]
+            vec![CString::new("VK_LAYER_KHRONOS_validation")?]
         } else {
             Vec::new()
         };
 
-        let layers_names_raw: Vec<*const c_char> = layer_names
-            .iter()
-            .map(|raw_name| raw_name.as_ptr())
-            .collect();
+        let layers_names_raw: Vec<*const c_char> = layer_names.iter().map(|raw_name| raw_name.as_ptr()).collect();
 
-        let mut extension_names = create_desc.raw_display_handle
-            .map_or(Vec::new(), |handle| {
-                ash_window::enumerate_required_extensions(handle)
-                    .unwrap()
-                    .to_vec()
-            });
+        let mut extension_names = create_desc.raw_display_handle.map_or(Vec::new(), |handle| {
+            ash_window::enumerate_required_extensions(handle).unwrap().to_vec()
+        });
 
         extension_names.push(debug_utils::NAME.as_ptr());
         //#[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -139,19 +120,19 @@ impl VulkanRenderer {
             .enabled_extension_names(&extension_names)
             .flags(create_flags);
 
-        let entry    = ash::Entry::linked();
+        let entry = ash::Entry::linked();
         let instance = unsafe { entry.create_instance(&create_info, None)? };
 
         let debug_info = vk::DebugUtilsMessengerCreateInfoEXT::default()
             .message_severity(
                 vk::DebugUtilsMessageSeverityFlagsEXT::ERROR
-                | vk::DebugUtilsMessageSeverityFlagsEXT::WARNING
-                | vk::DebugUtilsMessageSeverityFlagsEXT::INFO,
+                    | vk::DebugUtilsMessageSeverityFlagsEXT::WARNING
+                    | vk::DebugUtilsMessageSeverityFlagsEXT::INFO,
             )
             .message_type(
                 vk::DebugUtilsMessageTypeFlagsEXT::GENERAL
-                | vk::DebugUtilsMessageTypeFlagsEXT::VALIDATION
-                | vk::DebugUtilsMessageTypeFlagsEXT::PERFORMANCE,
+                    | vk::DebugUtilsMessageTypeFlagsEXT::VALIDATION
+                    | vk::DebugUtilsMessageTypeFlagsEXT::PERFORMANCE,
             )
             .pfn_user_callback(Some(vulkan_debug_callback));
 
@@ -184,19 +165,23 @@ impl Renderer for VulkanRenderer {
             ash_window::create_surface(
                 &self.renderer.entry,
                 &self.renderer.instance,
-                window_handle.display_handle().map_err(|e| format!("Failed to get display handle: {:?}", e))?.as_raw(),
-                window_handle.window_handle().map_err(|e| format!("Failed to get window handle: {:?}", e))?.as_raw(),
+                window_handle
+                    .display_handle()
+                    .map_err(|e| format!("Failed to get display handle: {:?}", e))?
+                    .as_raw(),
+                window_handle
+                    .window_handle()
+                    .map_err(|e| format!("Failed to get window handle: {:?}", e))?
+                    .as_raw(),
                 None,
-            ).unwrap()
+            )
+            .unwrap()
         };
 
         Ok(VulkanSurface {
             shared: Arc::new(SurfaceShared {
-                renderer:       Arc::clone(&self.renderer),
-                surface_loader: surface::Instance::new(
-                    &self.renderer.entry,
-                    &self.renderer.instance,
-                ),
+                renderer: Arc::clone(&self.renderer),
+                surface_loader: surface::Instance::new(&self.renderer.entry, &self.renderer.instance),
                 surface,
             }),
         })
@@ -207,7 +192,8 @@ impl Renderer for VulkanRenderer {
         surface: Option<&VulkanSurface>,
     ) -> Result<Vec<DeviceDetails>, Box<dyn Error>> {
         let physical_devices = unsafe {
-            self.renderer.instance
+            self.renderer
+                .instance
                 .enumerate_physical_devices()
                 .expect("Physical device error")
         };
@@ -216,39 +202,54 @@ impl Renderer for VulkanRenderer {
             .iter()
             .map(|device| unsafe {
                 let device_properties = self.renderer.instance.get_physical_device_properties(*device);
-                let queue_families    = self.renderer.instance.get_physical_device_queue_family_properties(*device);
-                let surface_details   = surface.map(|surface| {
-                    let formats       = surface.shared.surface_loader.get_physical_device_surface_formats(*device, surface.shared.surface).unwrap();
-                    let capabilities  = surface.shared.surface_loader.get_physical_device_surface_capabilities(*device, surface.shared.surface).unwrap();
-                    let present_modes = surface.shared.surface_loader.get_physical_device_surface_present_modes(*device, surface.shared.surface).unwrap();
+                let queue_families = self
+                    .renderer
+                    .instance
+                    .get_physical_device_queue_family_properties(*device);
+                let surface_details = surface.map(|surface| {
+                    let formats = surface
+                        .shared
+                        .surface_loader
+                        .get_physical_device_surface_formats(*device, surface.shared.surface)
+                        .unwrap();
+                    let capabilities = surface
+                        .shared
+                        .surface_loader
+                        .get_physical_device_surface_capabilities(*device, surface.shared.surface)
+                        .unwrap();
+                    let present_modes = surface
+                        .shared
+                        .surface_loader
+                        .get_physical_device_surface_present_modes(*device, surface.shared.surface)
+                        .unwrap();
 
                     let mut present_indices = Vec::new();
-                    let mut usages          = Vec::new();
+                    let mut usages = Vec::new();
 
-                    queue_families.iter()
-                        .enumerate()
-                        .for_each(|(idx, _queue)| {
-                            let supports_surface = surface.shared.surface_loader.get_physical_device_surface_support(
-                                *device,
-                                idx as u32,
-                                surface.shared.surface,
-                            ).unwrap();
+                    queue_families.iter().enumerate().for_each(|(idx, _queue)| {
+                        let supports_surface = surface
+                            .shared
+                            .surface_loader
+                            .get_physical_device_surface_support(*device, idx as u32, surface.shared.surface)
+                            .unwrap();
 
-                            if supports_surface {
-                                present_indices.push(idx as u32);
-                            }
-                        });
+                        if supports_surface {
+                            present_indices.push(idx as u32);
+                        }
+                    });
 
                     [
-                        (vk::ImageUsageFlags::COLOR_ATTACHMENT,         ImageUsage::Color),
+                        (vk::ImageUsageFlags::COLOR_ATTACHMENT, ImageUsage::Color),
                         (vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT, ImageUsage::DepthStencil),
-                        (vk::ImageUsageFlags::SAMPLED,                  ImageUsage::Sampled),
-                        (vk::ImageUsageFlags::STORAGE,                  ImageUsage::Storage),
-                        (vk::ImageUsageFlags::TRANSFER_SRC,             ImageUsage::TransferSrc),
-                        (vk::ImageUsageFlags::TRANSFER_DST,             ImageUsage::TransferDst),
-                        (vk::ImageUsageFlags::TRANSIENT_ATTACHMENT,     ImageUsage::Transient),
-                        (vk::ImageUsageFlags::INPUT_ATTACHMENT,         ImageUsage::Input),
-                    ].iter().for_each(|(flag, usage)| {
+                        (vk::ImageUsageFlags::SAMPLED, ImageUsage::Sampled),
+                        (vk::ImageUsageFlags::STORAGE, ImageUsage::Storage),
+                        (vk::ImageUsageFlags::TRANSFER_SRC, ImageUsage::TransferSrc),
+                        (vk::ImageUsageFlags::TRANSFER_DST, ImageUsage::TransferDst),
+                        (vk::ImageUsageFlags::TRANSIENT_ATTACHMENT, ImageUsage::Transient),
+                        (vk::ImageUsageFlags::INPUT_ATTACHMENT, ImageUsage::Input),
+                    ]
+                    .iter()
+                    .for_each(|(flag, usage)| {
                         if capabilities.supported_usage_flags.contains(*flag) {
                             usages.push(*usage);
                         }
@@ -257,17 +258,19 @@ impl Renderer for VulkanRenderer {
                     SurfaceDetails {
                         present_indices,
                         supported_formats: formats.iter().map(|format| format.format.into()).collect(),
-                        supported_usages:  usages,
-                        present_modes:     present_modes.iter().map(|mode| (*mode).into()).collect(),
-                        min_image_count:   capabilities.min_image_count,
-                        max_image_count:   capabilities.max_image_count,
-                        min_extent:        capabilities.min_image_extent.into(),
-                        max_extent:        capabilities.max_image_extent.into(),
-                        current_extent:    capabilities.current_extent.into(),
+                        supported_usages: usages,
+                        present_modes: present_modes.iter().map(|mode| (*mode).into()).collect(),
+                        min_image_count: capabilities.min_image_count,
+                        max_image_count: capabilities.max_image_count,
+                        min_extent: capabilities.min_image_extent.into(),
+                        max_extent: capabilities.max_image_extent.into(),
+                        current_extent: capabilities.current_extent.into(),
                     }
                 });
 
-                let device_name: String = device_properties.device_name.iter()
+                let device_name: String = device_properties
+                    .device_name
+                    .iter()
                     .map(|&c| c as u8 as char)
                     .take_while(|&c| c != '\0')
                     .collect();
@@ -275,28 +278,38 @@ impl Renderer for VulkanRenderer {
                 DeviceDetails {
                     device_name,
                     device_type: device_properties.device_type.into(),
-                    device_id:   device_properties.device_id,
-                    vendor_id:   device_properties.vendor_id,
+                    device_id: device_properties.device_id,
+                    vendor_id: device_properties.vendor_id,
 
-                    supports_graphics:       queue_families.iter().any(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS)),
-                    supports_compute:        queue_families.iter().any(|q| q.queue_flags.contains(vk::QueueFlags::COMPUTE)),
-                    supports_transfer:       queue_families.iter().any(|q| q.queue_flags.contains(vk::QueueFlags::TRANSFER)),
-                    supports_sparse_binding: queue_families.iter().any(|q| q.queue_flags.contains(vk::QueueFlags::SPARSE_BINDING)),
+                    supports_graphics: queue_families
+                        .iter()
+                        .any(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS)),
+                    supports_compute: queue_families
+                        .iter()
+                        .any(|q| q.queue_flags.contains(vk::QueueFlags::COMPUTE)),
+                    supports_transfer: queue_families
+                        .iter()
+                        .any(|q| q.queue_flags.contains(vk::QueueFlags::TRANSFER)),
+                    supports_sparse_binding: queue_families
+                        .iter()
+                        .any(|q| q.queue_flags.contains(vk::QueueFlags::SPARSE_BINDING)),
 
                     surface_details,
                 }
-            }).collect();
+            })
+            .collect();
 
         Ok(details)
     }
 
     fn create_device(
         &self,
-        device_id:        DeviceId,
+        device_id: DeviceId,
         dispatcher_descs: Vec<DispatcherDesc>,
     ) -> Result<DeviceResources<Self::A>, Box<dyn Error>> {
         let physical_devices = unsafe {
-            self.renderer.instance
+            self.renderer
+                .instance
                 .enumerate_physical_devices()
                 .expect("Physical device error")
         };
@@ -309,11 +322,12 @@ impl Renderer for VulkanRenderer {
             })
             .expect(&("Could not find device with id ".to_string() + &device_id.to_string()));
 
-        let mut queue_slots    = Vec::<QueueDesc>::new();
+        let mut queue_slots = Vec::<QueueDesc>::new();
         let mut queue_families = 0;
 
         unsafe {
-            self.renderer.instance
+            self.renderer
+                .instance
                 .get_physical_device_queue_family_properties(*physical_device)
                 .iter()
                 .enumerate()
@@ -327,10 +341,10 @@ impl Renderer for VulkanRenderer {
 
                         queue_slots.push(QueueDesc {
                             capabilities,
-                            priority:     Priority::High,
+                            priority: Priority::High,
                             queue_family: index as u32,
-                            queue_index:  idx as u32,
-                        });                                                     
+                            queue_index: idx as u32,
+                        });
                     });
                 });
         }
@@ -346,13 +360,14 @@ impl Renderer for VulkanRenderer {
                     capabilities,
                     priority,
                     queue_family: 0, // Ignored
-                    queue_index:  0, // Ignored
+                    queue_index: 0,  // Ignored
                 }
             })
             .collect::<Vec<_>>();
 
         let mut slot_uses = queue_slots.iter().map(|_| 0).collect::<Vec<_>>();
-        let dispatch_queues = queue_descs.iter()
+        let dispatch_queues = queue_descs
+            .iter()
             .map(|desc| {
                 let mut candidate_idx = None;
                 for (idx, slot) in queue_slots.iter_mut().enumerate() {
@@ -362,8 +377,7 @@ impl Renderer for VulkanRenderer {
 
                     if candidate_idx.is_none() {
                         candidate_idx = Some(idx);
-                    }
-                    else if slot_uses[idx] < slot_uses[candidate_idx.unwrap()] {
+                    } else if slot_uses[idx] < slot_uses[candidate_idx.unwrap()] {
                         candidate_idx = Some(idx);
                         break;
                     }
@@ -373,9 +387,9 @@ impl Renderer for VulkanRenderer {
                     slot_uses[idx] += 1;
                     Ok(QueueDesc {
                         capabilities: desc.capabilities,
-                        priority:     desc.priority,
+                        priority: desc.priority,
                         queue_family: queue_slots[idx].queue_family,
-                        queue_index:  queue_slots[idx].queue_index,
+                        queue_index: queue_slots[idx].queue_index,
                     })
                 } else {
                     Err("Unable to find suitable queue for dispatcher".into())
@@ -390,8 +404,8 @@ impl Renderer for VulkanRenderer {
 
         dispatch_queues.iter().for_each(|queue| {
             let priorities = &mut queue_priorities[queue.queue_family as usize];
-            let priority   = queue.priority.value();
-            let existing   = priorities.iter_mut().find(|(idx, _)| *idx == queue.queue_index);
+            let priority = queue.priority.value();
+            let existing = priorities.iter_mut().find(|(idx, _)| *idx == queue.queue_index);
 
             if let Some(idx_pri) = existing {
                 idx_pri.1 = idx_pri.1.max(priority);
@@ -400,18 +414,21 @@ impl Renderer for VulkanRenderer {
             }
         });
 
-        let just_priorities = queue_priorities.iter()
+        let just_priorities = queue_priorities
+            .iter()
             .map(|idx_priorities| idx_priorities.iter().map(|(_, priority)| *priority).collect::<Vec<_>>())
             .collect::<Vec<_>>();
 
-        let queue_create_infos = just_priorities.iter()
+        let queue_create_infos = just_priorities
+            .iter()
             .enumerate()
             .filter(|(_, priorities)| priorities.len() > 0)
             .map(|(idx, priorities)| {
                 vk::DeviceQueueCreateInfo::default()
                     .queue_family_index(idx as _)
                     .queue_priorities(priorities)
-            }).collect::<Vec<_>>();
+            })
+            .collect::<Vec<_>>();
 
         let device_extension_names_raw = [
             buffer_device_address::NAME.as_ptr(),
@@ -422,17 +439,17 @@ impl Renderer for VulkanRenderer {
         ];
 
         let features = vk::PhysicalDeviceFeatures::default()
-            .shader_clip_distance(true);
+            .shader_clip_distance(true)
+            .sampler_anisotropy(true);
 
-        let mut buffer_device_address_feature = vk::PhysicalDeviceBufferDeviceAddressFeatures::default()
-            .buffer_device_address(true);
+        let mut buffer_device_address_feature =
+            vk::PhysicalDeviceBufferDeviceAddressFeatures::default().buffer_device_address(true);
 
-        let mut dynamic_rendering_feature = vk::PhysicalDeviceDynamicRenderingFeatures::default()
-            .dynamic_rendering(true);
+        let mut dynamic_rendering_feature =
+            vk::PhysicalDeviceDynamicRenderingFeatures::default().dynamic_rendering(true);
 
-        let mut synchronization2_feature = vk::PhysicalDeviceSynchronization2Features::default()
-            .synchronization2(true);
-        
+        let mut synchronization2_feature = vk::PhysicalDeviceSynchronization2Features::default().synchronization2(true);
+
         let mut mesh_shader_features = vk::PhysicalDeviceMeshShaderFeaturesEXT::default()
             .mesh_shader(true)
             .task_shader(true);
@@ -447,11 +464,15 @@ impl Renderer for VulkanRenderer {
             .push_next(&mut mesh_shader_features);
 
         let device = unsafe {
-            self.renderer.instance.create_device(*physical_device, &device_create_info, None)?
+            self.renderer
+                .instance
+                .create_device(*physical_device, &device_create_info, None)?
         };
 
         let memory_properties = unsafe {
-            self.renderer.instance.get_physical_device_memory_properties(*physical_device)
+            self.renderer
+                .instance
+                .get_physical_device_memory_properties(*physical_device)
         };
 
         // Load mesh shader extension if available
@@ -460,84 +481,89 @@ impl Renderer for VulkanRenderer {
         let device_shared = Arc::new(DeviceShared {
             device,
             memory_properties,
-            renderer:        self.renderer.clone(),
+            renderer: self.renderer.clone(),
             physical_device: *physical_device,
-            resources:       RwLock::<VulkanResources>::default(),
+            resources: RwLock::<VulkanResources>::default(),
             mesh_shader_ext,
         });
 
         let allocator = Arc::new(RwLock::new(Allocator::new(AllocatorCreateDesc {
-            device: VulkanAllocator::new(
-                device_shared.clone(),
-                device_shared.physical_device,
-            ),
+            device: VulkanAllocator::new(device_shared.clone(), device_shared.physical_device),
             buffer_device_address: false,
             allocation_sizes: Default::default(),
         })));
 
         let device = &device_shared.device;
 
-        let dispatchers = dispatch_queues.iter()
+        let dispatchers = dispatch_queues
+            .iter()
             .map(|slot| {
-                let queue = unsafe {
-                    device.get_device_queue(slot.queue_family as _, slot.queue_index as _)
-                };
+                let queue = unsafe { device.get_device_queue(slot.queue_family as _, slot.queue_index as _) };
 
-                let frames = (0..4).map(|_| {
-                    let command_pool = unsafe {
-                        device.create_command_pool(
-                            &vk::CommandPoolCreateInfo::default()
-                                .queue_family_index(slot.queue_family as _)
-                                .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
-                            None,
-                        ).unwrap()
-                    };
+                let frames = (0..4)
+                    .map(|_| {
+                        let command_pool = unsafe {
+                            device
+                                .create_command_pool(
+                                    &vk::CommandPoolCreateInfo::default()
+                                        .queue_family_index(slot.queue_family as _)
+                                        .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
+                                    None,
+                                )
+                                .unwrap()
+                        };
 
-                    let command_buffer = unsafe {
-                        device.allocate_command_buffers(
-                            &vk::CommandBufferAllocateInfo::default()
-                                .command_pool(command_pool)
-                                .level(vk::CommandBufferLevel::PRIMARY)
-                                .command_buffer_count(1),
-                        ).unwrap()[0]
-                    };
+                        let command_buffer = unsafe {
+                            device
+                                .allocate_command_buffers(
+                                    &vk::CommandBufferAllocateInfo::default()
+                                        .command_pool(command_pool)
+                                        .level(vk::CommandBufferLevel::PRIMARY)
+                                        .command_buffer_count(1),
+                                )
+                                .unwrap()[0]
+                        };
 
-                    let (image_acquired, render_finished, in_flight_fence) = unsafe {
-                        (
-                            device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
-                            device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
-                            device.create_fence(&vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED), None)?,
-                        )
-                    };
+                        let (image_acquired, render_finished, in_flight_fence) = unsafe {
+                            (
+                                device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
+                                device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
+                                device.create_fence(
+                                    &vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED),
+                                    None,
+                                )?,
+                            )
+                        };
 
-                    let mut resource_writer = device_shared.resources.write().unwrap();
-                    let image_acquired  = Handle::new(resource_writer.semaphores.insert(image_acquired));
-                    let render_finished = Handle::new(resource_writer.semaphores.insert(render_finished));
+                        let mut resource_writer = device_shared.resources.write().unwrap();
+                        let image_acquired = Handle::new(resource_writer.semaphores.insert(image_acquired));
+                        let render_finished = Handle::new(resource_writer.semaphores.insert(render_finished));
 
-                    Ok(VulkanDispatchFrame {
-                        command_pool,
-                        command_buffer,
-                        sync_objects: SyncObjects {
-                            image_acquired,
-                            render_finished,
-                            in_flight_fence,
-                        },
+                        Ok(VulkanDispatchFrame {
+                            command_pool,
+                            command_buffer,
+                            sync_objects: SyncObjects {
+                                image_acquired,
+                                render_finished,
+                                in_flight_fence,
+                            },
+                        })
                     })
-                }).collect::<Result<VecDeque<_>, Box<dyn Error>>>()?;
+                    .collect::<Result<VecDeque<_>, Box<dyn Error>>>()?;
 
                 Ok(VulkanDispatcher {
                     shared: Arc::new(DispatcherShared {
-                        device:       device_shared.clone(),
-                        allocator:    allocator.clone(),
+                        device: device_shared.clone(),
+                        allocator: allocator.clone(),
                         capabilities: slot.capabilities,
-                        priority:     slot.priority,
+                        priority: slot.priority,
                         queue,
                         family_index: slot.queue_family,
-                        queue_index:  slot.queue_index,
+                        queue_index: slot.queue_index,
                         temp_allocator: TempAllocator {
-                            blocks:      Vec::new(),
-                            unused:      Vec::new(),
-                            block_size:  64 * 1024 * 1024, // 64MB blocks
+                            blocks: Vec::new(),
+                            unused: Vec::new(),
+                            block_size: 64 * 1024 * 1024, // 64MB blocks
                             byte_offset: 0,
                         },
                         frames: RwLock::new(frames),
@@ -548,7 +574,7 @@ impl Renderer for VulkanRenderer {
 
         Ok(DeviceResources {
             resource_manager: VulkanResourceManager {
-                device:    device_shared.clone(),
+                device: device_shared.clone(),
                 allocator: allocator.clone(),
             },
             dispatchers,
@@ -561,19 +587,20 @@ impl Renderer for VulkanRenderer {
         create_desc: SwapchainCreateDesc<Self::A>,
     ) -> Result<<Self::A as Api>::Swapchain, Box<dyn Error>> {
         let resource_manager = create_desc.resource_manager;
-        let surface          = create_desc.surface;
-        let old_swapchain    = create_desc.old_swapchain;
+        let surface = create_desc.surface;
+        let old_swapchain = create_desc.old_swapchain;
 
         let surface_formats = unsafe {
-            surface.shared.surface_loader.get_physical_device_surface_formats(
-                resource_manager.device.physical_device,
-                surface.shared.surface,
-            )?
+            surface
+                .shared
+                .surface_loader
+                .get_physical_device_surface_formats(resource_manager.device.physical_device, surface.shared.surface)?
         };
 
-        let selected_format = surface_formats.iter().find(|format| {
-            format.format == create_desc.format.into()
-        }).expect("Could not find suitable surface format");
+        let selected_format = surface_formats
+            .iter()
+            .find(|format| format.format == create_desc.format.into())
+            .expect("Could not find suitable surface format");
 
         let swapchain_loader = swapchain::Device::new(&self.renderer.instance, &resource_manager.device.device);
         let swapchain_builder = vk::SwapchainCreateInfoKHR::default()
@@ -593,7 +620,10 @@ impl Renderer for VulkanRenderer {
         let swapchain_create_info = if let Some(old_swapchain) = old_swapchain {
             unsafe {
                 for image in old_swapchain.shared.images.write().unwrap().iter() {
-                    resource_manager.device.device.destroy_image_view(image.image_view, None);
+                    resource_manager
+                        .device
+                        .device
+                        .destroy_image_view(image.image_view, None);
                 }
             }
 
@@ -603,9 +633,7 @@ impl Renderer for VulkanRenderer {
             swapchain_builder
         };
 
-        let swapchain = unsafe {
-            swapchain_loader.create_swapchain(&swapchain_create_info, None).unwrap()
-        };
+        let swapchain = unsafe { swapchain_loader.create_swapchain(&swapchain_create_info, None).unwrap() };
 
         let mut resources = resource_manager.device.resources.write().unwrap();
         let present_images = unsafe { swapchain_loader.get_swapchain_images(swapchain).unwrap() };
@@ -632,19 +660,23 @@ impl Renderer for VulkanRenderer {
                     .image(*image);
 
                 let image_view = unsafe {
-                    resource_manager.device.device.create_image_view(&create_view_info, None).unwrap()
+                    resource_manager
+                        .device
+                        .device
+                        .create_image_view(&create_view_info, None)
+                        .unwrap()
                 };
 
                 let vulkan_texture = VkTexture {
                     image: image.clone(),
                     image_view,
-                    format:          create_desc.format.into(),
-                    sampler:         None,
-                    allocation:      None,
+                    format: create_desc.format.into(),
+                    sampler: None,
+                    allocation: None,
                     swapchain_image: true,
                 };
 
-                let image_key    = resources.textures.insert(vulkan_texture);
+                let image_key = resources.textures.insert(vulkan_texture);
                 let image_handle = Handle::new(image_key);
 
                 SwapchainImage {
@@ -652,21 +684,22 @@ impl Renderer for VulkanRenderer {
                     image_handle,
                     image_view,
                     image_extent: create_desc.extent.into(),
-                    image_index:  idx as _,
+                    image_index: idx as _,
                 }
-            }).collect();
+            })
+            .collect();
 
         Ok(VulkanSwapchain {
             shared: Arc::new(SwapchainShared {
                 swapchain,
                 swapchain_loader,
-                device:       resource_manager.device.clone(),
-                surface:      surface.shared.clone(),
+                device: resource_manager.device.clone(),
+                surface: surface.shared.clone(),
                 image_format: create_desc.format.into(),
-                image_usage:  create_desc.usage.into(),
+                image_usage: create_desc.usage.into(),
                 image_extent: create_desc.extent.into(),
-                images:       RwLock::new(swapchain_images),
-                recreated:    atomic::AtomicBool::new(false),
+                images: RwLock::new(swapchain_images),
+                recreated: atomic::AtomicBool::new(false),
             }),
         })
     }
@@ -676,7 +709,8 @@ impl Drop for RendererShared {
     fn drop(&mut self) {
         debug!("Dropping Vulkan renderer");
         unsafe {
-            self.debug_utils_loader.destroy_debug_utils_messenger(self.debug_callback, None);
+            self.debug_utils_loader
+                .destroy_debug_utils_messenger(self.debug_callback, None);
             self.instance.destroy_instance(None);
         }
     }
@@ -701,7 +735,9 @@ impl Drop for DeviceShared {
                 self.device.destroy_buffer(buffer.buffer, None);
             });
 
-            resources.textures.iter()
+            resources
+                .textures
+                .iter()
                 .filter(|(_, texture)| !texture.swapchain_image)
                 .for_each(|(_, texture)| {
                     self.device.destroy_image_view(texture.image_view, None);
@@ -713,7 +749,8 @@ impl Drop for DeviceShared {
                 });
 
             resources.bind_group_layouts.iter().for_each(|(_, layout)| {
-                self.device.destroy_descriptor_set_layout(layout.descriptor_set_layout, None);
+                self.device
+                    .destroy_descriptor_set_layout(layout.descriptor_set_layout, None);
             });
 
             resources.bind_groups.iter().for_each(|(_, group)| {

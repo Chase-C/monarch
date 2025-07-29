@@ -10,26 +10,17 @@ mod compute_test;
 pub use monarch::*;
 pub use types::*;
 
-pub use vulkan::renderer::VulkanRenderer;
 pub use vulkan::VulkanApi;
+pub use vulkan::renderer::VulkanRenderer;
 
 pub mod traits {
-    pub use crate::monarch::{
-        Api,
-        Renderer,
-        Surface,
-        Swapchain,
-        ResourceManager,
-        Dispatcher,
-        Frame,
-        PassRenderer,
-    };
+    pub use crate::monarch::{Api, Dispatcher, Frame, PassRenderer, Renderer, ResourceManager, Surface, Swapchain};
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_mesh_shader_api_structures() {
         // Test that mesh shader API structures can be created
@@ -47,20 +38,20 @@ mod tests {
             bind_groups: vec![],
             graphics_state: GraphicsStateDesc::default(),
         };
-        
+
         let _draw_desc = DrawDesc::Mesh {
             shader: Handle::new(slotmap::DefaultKey::default()),
             workgroups: [1, 1, 1],
         };
-        
+
         // If we reach here, the API structures are properly defined
         assert!(true);
     }
-    
-    #[test] 
+
+    #[test]
     fn test_default_graphics_state() {
         let state = GraphicsStateDesc::default();
-        
+
         // Verify default state is sensible
         assert_eq!(state.primitive_topology, PrimitiveTopology::TriangleList);
         assert!(!state.enable_cull);

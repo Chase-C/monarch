@@ -1,30 +1,30 @@
 use std::error::Error;
 
-use crate::{ allocate::allocation::MappedAllocation, types };
+use crate::{allocate::allocation::MappedAllocation, types};
 
 pub struct TempBuffer {
     pub buffer: types::Handle<types::Buffer>,
-    pub data:   MappedAllocation,
+    pub data: MappedAllocation,
     pub offset: u32,
 }
 
 pub(crate) struct MemoryBlock {
     pub(crate) buffer: types::Handle<types::Buffer>,
-    pub(crate) data:   MappedAllocation,
+    pub(crate) data: MappedAllocation,
 }
 
 pub(crate) struct TempAllocator {
-    pub(crate) blocks:      Vec<MemoryBlock>,
-    pub(crate) unused:      Vec<MemoryBlock>,
-    pub(crate) block_size:  u32,
+    pub(crate) blocks: Vec<MemoryBlock>,
+    pub(crate) unused: Vec<MemoryBlock>,
+    pub(crate) block_size: u32,
     pub(crate) byte_offset: u32,
 }
 
 impl TempAllocator {
     pub(crate) fn allocate(
         &mut self,
-        size:       u32,
-        alignment:  u32,
+        size: u32,
+        alignment: u32,
         next_block: impl FnOnce() -> Result<MemoryBlock, Box<dyn Error>>,
     ) -> Result<TempBuffer, Box<dyn Error>> {
         assert!(size <= self.block_size);
@@ -40,14 +40,14 @@ impl TempAllocator {
                 self.blocks.push(self.unused.pop().unwrap());
             }
 
-            offset           = 0;
+            offset = 0;
             self.byte_offset = size;
         }
 
         let current_block = self.blocks.last().unwrap();
         Ok(TempBuffer {
             buffer: current_block.buffer,
-            data:   MappedAllocation {
+            data: MappedAllocation {
                 ptr: unsafe { current_block.data.ptr.add(offset as _) },
                 size: size as _,
             },

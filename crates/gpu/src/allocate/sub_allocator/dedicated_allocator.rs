@@ -2,19 +2,19 @@ pub type DedicatedAllocation = u32;
 
 #[derive(Debug)]
 pub struct DedicatedAllocator {
-    size:      u32,
+    size: u32,
     allocated: u32,
 }
 
 impl DedicatedAllocator {
     pub fn new(size: u32) -> Self {
-        Self {
-            size,
-            allocated: 0,
-        }
+        Self { size, allocated: 0 }
     }
 
-    pub fn allocate(&mut self, size: u32) -> Option<DedicatedAllocation> {
+    pub fn allocate(
+        &mut self,
+        size: u32,
+    ) -> Option<DedicatedAllocation> {
         if self.allocated != 0 || self.size != size {
             return None;
         }
