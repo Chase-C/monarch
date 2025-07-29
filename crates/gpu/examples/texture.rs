@@ -192,6 +192,26 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .begin_frame(monarch_gpu::BeginFrameDesc::default())
                 .expect("Failed to begin frame");
 
+            // AIDEV-NOTE: Add initial layout transition before upload (fixes VUID-vkCmdDraw-None-09600)
+            // Image starts in UNDEFINED layout and needs to transition to TRANSFER_DST_OPTIMAL for upload
+            frame.insert_barriers(&[
+                monarch_gpu::BarrierDesc {
+                    barrier_type: monarch_gpu::BarrierType::Image {
+                        texture,
+                        subresource_range: monarch_gpu::ImageSubresourceRange {
+                            aspect_mask: monarch_gpu::ImageAspect::Color,
+                            mip_range: None,
+                            layer_range: None,
+                        },
+                        src_dispatcher: None,
+                        dst_dispatcher: None,
+                    },
+                    src_dependency: None, // Initial transition from UNDEFINED
+                    dst_dependency: Some(monarch_gpu::BarrierDependency::WriteTransfer),
+                    semaphore: None,
+                },
+            ]).expect("Failed to insert initial barriers");
+
             frame.upload_texture(&monarch_gpu::TextureUploadDesc {
                 texture,
                 buffer: staging,
