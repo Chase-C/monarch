@@ -42,6 +42,7 @@ mod tests {
         let _draw_desc = DrawDesc::Mesh {
             shader: Handle::new(slotmap::DefaultKey::default()),
             workgroups: [1, 1, 1],
+            bind_groups: Vec::new(),
         };
 
         // If we reach here, the API structures are properly defined

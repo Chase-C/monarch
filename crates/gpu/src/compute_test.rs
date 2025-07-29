@@ -52,6 +52,7 @@ mod tests {
         let dispatch_desc = ComputeDispatchDesc {
             shader: shader_handle,
             workgroups: [64, 1, 1],
+            bind_groups: Vec::new(),
         };
 
         assert_eq!(dispatch_desc.workgroups, [64, 1, 1]);
