@@ -1,22 +1,15 @@
-use ash::vk;
 use ash::khr::swapchain;
+use ash::vk;
 use log::debug;
 
 use std::{
     error::Error,
-    sync::{ atomic, Arc, RwLock },
+    sync::{Arc, RwLock, atomic},
 };
 
-use crate::{
-    monarch::Swapchain,
-    types,
-};
+use crate::{monarch::Swapchain, types};
 
-use super::{
-    renderer::DeviceShared,
-    surface::SurfaceShared,
-    VulkanApi,
-};
+use super::{VulkanApi, renderer::DeviceShared, surface::SurfaceShared};
 
 #[derive(Clone)]
 pub struct VulkanSwapchain {
@@ -24,24 +17,24 @@ pub struct VulkanSwapchain {
 }
 
 pub(crate) struct SwapchainShared {
-    pub(crate) device:           Arc<DeviceShared>,
-    pub(crate) surface:          Arc<SurfaceShared>,
+    pub(crate) device: Arc<DeviceShared>,
+    pub(crate) surface: Arc<SurfaceShared>,
     pub(crate) swapchain_loader: swapchain::Device,
-    pub(crate) swapchain:        vk::SwapchainKHR,
-    pub(crate) image_format:     vk::Format,
-    pub(crate) image_usage:      vk::ImageUsageFlags,
-    pub(crate) image_extent:     vk::Extent2D,
-    pub(crate) images:           RwLock<Vec<SwapchainImage>>,
-    pub(crate) recreated:        atomic::AtomicBool,
+    pub(crate) swapchain: vk::SwapchainKHR,
+    pub(crate) image_format: vk::Format,
+    pub(crate) image_usage: vk::ImageUsageFlags,
+    pub(crate) image_extent: vk::Extent2D,
+    pub(crate) images: RwLock<Vec<SwapchainImage>>,
+    pub(crate) recreated: atomic::AtomicBool,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SwapchainImage {
-    pub(crate) image:        vk::Image,
+    pub(crate) image: vk::Image,
     pub(crate) image_handle: types::Handle<types::Texture>,
-    pub(crate) image_view:   vk::ImageView,
+    pub(crate) image_view: vk::ImageView,
     pub(crate) image_extent: vk::Extent2D,
-    pub(crate) image_index:  u32,
+    pub(crate) image_index: u32,
 }
 
 impl Swapchain for VulkanSwapchain {
@@ -51,7 +44,7 @@ impl Swapchain for VulkanSwapchain {
         self.shared.image_format.into()
     }
 
-    fn image_usage(&self)  -> types::ImageUsage {
+    fn image_usage(&self) -> types::ImageUsage {
         self.shared.image_usage.into()
     }
 }

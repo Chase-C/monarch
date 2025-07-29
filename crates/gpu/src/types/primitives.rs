@@ -16,13 +16,13 @@ pub enum DeviceType {
 
 #[derive(Debug, Clone, Copy, PartialOrd, Ord, PartialEq, Eq, Hash)]
 pub struct Range<T> {
-    pub first:  T,
+    pub first: T,
     pub length: T,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Extent2D<T> {
-    pub width:  T,
+    pub width: T,
     pub height: T,
 }
 
@@ -34,9 +34,9 @@ pub struct Offset2D<T> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Extent3D<T> {
-    pub width:  T,
+    pub width: T,
     pub height: T,
-    pub depth:  T,
+    pub depth: T,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

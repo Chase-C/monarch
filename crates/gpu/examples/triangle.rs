@@ -1,19 +1,19 @@
-use log::{ debug, info, LevelFilter };
+use log::{LevelFilter, debug, info};
 
 use monarch_gpu::traits::*;
 
 use raw_window_handle::HasDisplayHandle;
 use winit::{
     event::WindowEvent,
-    event_loop::{ EventLoop, ControlFlow },
+    event_loop::{ControlFlow, EventLoop},
     window::Window,
 };
 
 struct AppState<A: monarch_gpu::Api> {
-    pub swapchain:  A::Swapchain,
+    pub swapchain: A::Swapchain,
     pub dispatcher: A::Dispatcher,
-    pub shader:     monarch_gpu::Handle<monarch_gpu::Shader>,
-    pub _window:    winit::window::Window,
+    pub shader: monarch_gpu::Handle<monarch_gpu::Shader>,
+    pub _window: winit::window::Window,
 }
 
 struct App<A: monarch_gpu::Api> {
@@ -22,61 +22,82 @@ struct App<A: monarch_gpu::Api> {
 }
 
 impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
-    fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+    fn resumed(
+        &mut self,
+        event_loop: &winit::event_loop::ActiveEventLoop,
+    ) {
         if self.state.is_none() {
-            let title        = "Monarch GPU Triangle Example";
+            let title = "Monarch GPU Triangle Example";
             let window_attrs = Window::default_attributes()
                 .with_title(title)
                 .with_inner_size(winit::dpi::LogicalSize::new(720.0, 480.0))
                 .with_resizable(false);
 
-            let window   = event_loop.create_window(window_attrs).unwrap();
-            let renderer = A::initialize(
-                monarch_gpu::RendererCreateDesc {
-                    application_name:    title,
-                    application_version: 1,
-                    raw_display_handle:  Some(window.display_handle().unwrap().as_raw()),
-                    enable_validation:   true,
-                },
-            ).expect("Failed to initialize Vulkan renderer");
+            let window = event_loop.create_window(window_attrs).unwrap();
+            let renderer = A::initialize(monarch_gpu::RendererCreateDesc {
+                application_name: title,
+                application_version: 1,
+                raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
+                enable_validation: true,
+            })
+            .expect("Failed to initialize Vulkan renderer");
 
-            let surface        = renderer.create_surface(&window).expect("Failed to create surface");
-            let device_details = renderer.enumerate_devices(Some(&surface)).expect("Failed to enumerate devices");
-            let device_id      = device_details.iter().next().map(|details| { details.device_id });
+            let surface = renderer.create_surface(&window).expect("Failed to create surface");
+            let device_details = renderer
+                .enumerate_devices(Some(&surface))
+                .expect("Failed to enumerate devices");
+            let device_id = device_details.iter().next().map(|details| details.device_id);
 
             let monarch_gpu::DeviceResources {
                 mut resource_manager,
                 dispatchers,
-            } = renderer.create_device(device_id.unwrap(), vec![
-                monarch_gpu::DispatcherDesc {
-                    capabilities: monarch_gpu::DispatchCapabilities::Graphics | monarch_gpu::DispatchCapabilities::Present,
-                    priority: monarch_gpu::Priority::Medium,
-                },
-            ]).expect("Failed to create device");
+            } = renderer
+                .create_device(
+                    device_id.unwrap(),
+                    vec![monarch_gpu::DispatcherDesc {
+                        capabilities: monarch_gpu::DispatchCapabilities::Graphics
+                            | monarch_gpu::DispatchCapabilities::Present,
+                        priority: monarch_gpu::Priority::Medium,
+                    }],
+                )
+                .expect("Failed to create device");
 
             let dispatcher = dispatchers.into_iter().next().unwrap();
 
-            let swapchain = renderer.create_swapchain(monarch_gpu::SwapchainCreateDesc {
-                resource_manager: resource_manager.clone(),
-                surface:          surface.clone(),
-                format:           monarch_gpu::ImageFormat::B8G8R8A8SRGB,
-                usage:            monarch_gpu::ImageUsage::Color,
-                present_mode:     monarch_gpu::PresentMode::Fifo,
-                image_count:      4,
-                extent:           monarch_gpu::Extent2D { width: 720, height: 480 },
-                old_swapchain:    None,
-            }).expect("Failed to create swapchain");
+            let swapchain = renderer
+                .create_swapchain(monarch_gpu::SwapchainCreateDesc {
+                    resource_manager: resource_manager.clone(),
+                    surface: surface.clone(),
+                    format: monarch_gpu::ImageFormat::B8G8R8A8SRGB,
+                    usage: monarch_gpu::ImageUsage::Color,
+                    present_mode: monarch_gpu::PresentMode::Fifo,
+                    image_count: 4,
+                    extent: monarch_gpu::Extent2D {
+                        width: 720,
+                        height: 480,
+                    },
+                    old_swapchain: None,
+                })
+                .expect("Failed to create swapchain");
 
-            let shader = resource_manager.create_shader(&monarch_gpu::ShaderDesc::Graphics {
-                debug_name:      Some("triangle".to_string()),
-                vertex_shader:   monarch_gpu::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle.vert.spv").to_vec(), entry_point: "main".to_string() },
-                fragment_shader: monarch_gpu::ShaderEntry { byte_code: include_bytes!("shaders/bin/triangle.frag.spv").to_vec(), entry_point: "main".to_string() },
-                bind_groups:     Vec::new(),
-                graphics_state:  monarch_gpu::GraphicsStateDesc {
-                    color_formats: vec![ swapchain.image_format() ],
-                    ..Default::default()
-                },
-            }).expect("Failed to create shader");
+            let shader = resource_manager
+                .create_shader(&monarch_gpu::ShaderDesc::Graphics {
+                    debug_name: Some("triangle".to_string()),
+                    vertex_shader: monarch_gpu::ShaderEntry {
+                        byte_code: include_bytes!("shaders/bin/triangle.vert.spv").to_vec(),
+                        entry_point: "main".to_string(),
+                    },
+                    fragment_shader: monarch_gpu::ShaderEntry {
+                        byte_code: include_bytes!("shaders/bin/triangle.frag.spv").to_vec(),
+                        entry_point: "main".to_string(),
+                    },
+                    bind_groups: Vec::new(),
+                    graphics_state: monarch_gpu::GraphicsStateDesc {
+                        color_formats: vec![swapchain.image_format()],
+                        ..Default::default()
+                    },
+                })
+                .expect("Failed to create shader");
 
             self.state = Some(AppState::<A> {
                 swapchain,
@@ -105,44 +126,49 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
                 self.frame += 1;
                 let state = self.state.as_mut().unwrap();
-                let frame = state.dispatcher
-                    .begin_frame(monarch_gpu::BeginFrameDesc { swapchain: Some(state.swapchain.clone()) })
+                let frame = state
+                    .dispatcher
+                    .begin_frame(monarch_gpu::BeginFrameDesc {
+                        swapchain: Some(state.swapchain.clone()),
+                    })
                     .expect("Failed to begin frame");
 
-                let frame_image   = frame.swapchain_image();
-                let pass_renderer = frame.begin_rendering(monarch_gpu::PassRendererDesc {
-                    draw_area: monarch_gpu::DrawArea {
-                        draw_count: 1,
-                        bounds: None,
-                        viewport: None,
-                        scissor: None,
-                    },
-                    color_attachments: vec![ frame_image ],
-                    depth_stencil_attachment: None,
-                }).expect("Failed to begin rendering");
+                let frame_image = frame.swapchain_image();
+                let pass_renderer = frame
+                    .begin_rendering(monarch_gpu::PassRendererDesc {
+                        draw_area: monarch_gpu::DrawArea {
+                            draw_count: 1,
+                            bounds: None,
+                            viewport: None,
+                            scissor: None,
+                        },
+                        color_attachments: vec![frame_image],
+                        depth_stencil_attachment: None,
+                    })
+                    .expect("Failed to begin rendering");
 
-                pass_renderer.draw(&monarch_gpu::DrawDesc::Graphics { 
-                    shader: state.shader, 
-                    triangles: 1, 
-                    vertex_offset: 0,
-                    index_offset: 0,
-                    vertex_buffer: None,
-                    index_buffer: None,
-                    bind_groups: Vec::new(),
-                }).expect("Failed to draw");
+                pass_renderer
+                    .draw(&monarch_gpu::DrawDesc::Graphics {
+                        shader: state.shader,
+                        triangles: 1,
+                        vertex_offset: 0,
+                        index_offset: 0,
+                        vertex_buffer: None,
+                        index_buffer: None,
+                        bind_groups: Vec::new(),
+                    })
+                    .expect("Failed to draw");
 
                 frame.end_rendering(pass_renderer).expect("Failed to end rendering");
                 frame.submit().expect("Failed to submit frame");
-            }
+            },
             _ => (),
         }
     }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    env_logger::builder()
-        .filter_level(LevelFilter::Debug)
-        .try_init()?;
+    env_logger::builder().filter_level(LevelFilter::Debug).try_init()?;
 
     let event_loop = EventLoop::new()?;
     let mut app = App::<monarch_gpu::VulkanApi> { state: None, frame: 0 };
