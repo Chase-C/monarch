@@ -156,7 +156,9 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .copy_slice_to_buffer(vertex_buffer, &cube_verts)
                 .expect("Failed to copy slice to buffer");
 
-            let image_obj = image::open("examples/assets/crate.jpg").expect("Failed to open image");
+            // AIDEV-NOTE: Asset path resolution for texture loading example - uses CARGO_MANIFEST_DIR for workspace compatibility
+            let asset_path = format!("{}/examples/assets/crate.jpg", env!("CARGO_MANIFEST_DIR"));
+            let image_obj = image::open(&asset_path).expect("Failed to open image");
             let image_rgba = image_obj.to_rgba8();
             let (image_width, image_height) = image_rgba.dimensions();
             let image_size = (std::mem::size_of::<u8>() as u32 * image_width * image_height * 4) as usize;
@@ -169,7 +171,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let texture = resource_manager.create_texture(&monarch_gpu::TextureDesc {
                 debug_name: Some("texture".to_string()),
                 format:     monarch_gpu::ImageFormat::R8G8B8A8Unorm,
-                usage:      monarch_gpu::ImageUsage::Sampled,
+                usage:      monarch_gpu::ImageUsage::Sampled | monarch_gpu::ImageUsage::TransferDst,
                 dimensions: [ image_width, image_height, 1 ],
                 mip_levels: 1,
                 sampler:    Some(monarch_gpu::SamplerDesc::default()),
@@ -217,8 +219,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                         texture,
                         subresource_range: monarch_gpu::ImageSubresourceRange {
                             aspect_mask: monarch_gpu::ImageAspect::Color,
-                            mip_range:   None,
-                            layer_range: None,
+                            mip_range:   Some(monarch_gpu::Range { first: 0, length: 1 }),
+                            layer_range: Some(monarch_gpu::Range { first: 0, length: 1 }),
                         },
                         src_dispatcher: None,
                         dst_dispatcher: None,
@@ -291,7 +293,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     index_offset: 0,
                     vertex_buffer: Some(state.vertex_buffer),
                     index_buffer: None,
-                    bind_groups: Vec::new(),
+                    bind_groups: vec![state.bind_group],
                 }).expect("Failed to draw");
 
                 frame.end_rendering(pass_renderer).expect("Failed to end rendering");
