@@ -173,11 +173,17 @@ impl Frame for VulkanFrame {
         });
 
         let resources       = self.shared.dispatcher.device.resources.read().unwrap();
-        let image_acquired  = resources.semaphores.get(self.shared.dispatch_frame.sync_objects.image_acquired.key).ok_or("Unable to find semaphore")?;
         let render_finished = resources.semaphores.get(self.shared.dispatch_frame.sync_objects.render_finished.key).ok_or("Unable to find semaphore")?;
 
-        let wait_semaphores   = [ *image_acquired ];
-        let wait_mask         = [ vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT ];
+        // AIDEV-NOTE: Only wait for image_acquired semaphore when there's a swapchain (fixes VUID-vkQueueSubmit-pWaitSemaphores-03238)
+        // The semaphore is only signaled by acquire_next_image when swapchain is present
+        let (wait_semaphores, wait_mask) = if self.shared.swapchain_opt.is_some() {
+            let image_acquired = resources.semaphores.get(self.shared.dispatch_frame.sync_objects.image_acquired.key).ok_or("Unable to find semaphore")?;
+            (vec![*image_acquired], vec![vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT])
+        } else {
+            (vec![], vec![])
+        };
+        
         let signal_semaphores = [ *render_finished ];
 
         unsafe {
