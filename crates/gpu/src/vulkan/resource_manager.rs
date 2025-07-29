@@ -178,13 +178,17 @@ impl ResourceManager for VulkanResourceManager {
 
         // Write descriptor sets to bind the actual resources
         let mut buffer_infos = Vec::new();
+        let mut image_infos = Vec::new();
 
         // First collect all buffer infos - get the read lock once for all bindings
         {
             let resources = self.device.resources.read().unwrap();
             for binding in bind_group_desc.bindings.iter() {
                 match binding {
-                    types::Binding::StorageBuffer(buffer_handle) => {
+                    types::Binding::StorageBuffer(buffer_handle)
+                    | types::Binding::UniformBuffer(buffer_handle)
+                    | types::Binding::UniformTexelBuffer(buffer_handle)
+                    | types::Binding::StorageTexelBuffer(buffer_handle) => {
                         let buffer = resources
                             .buffers
                             .get(buffer_handle.key)
@@ -196,23 +200,68 @@ impl ResourceManager for VulkanResourceManager {
                             range: vk::WHOLE_SIZE,
                         });
                     },
-                    _ => return Err("Binding type not yet implemented".into()),
+                    types::Binding::Sampler(texture_handle)
+                    | types::Binding::CombinedImageSampler(texture_handle)
+                    | types::Binding::SampledImage(texture_handle)
+                    | types::Binding::StorageImage(texture_handle)
+                    | types::Binding::InputAttachment(texture_handle) => {
+                        let texture = resources
+                            .textures
+                            .get(texture_handle.key)
+                            .ok_or("Unable to find texture for bind group")?;
+
+                        image_infos.push(vk::DescriptorImageInfo {
+                            sampler: match binding {
+                                types::Binding::Sampler(_) | types::Binding::CombinedImageSampler(_) => {
+                                    texture.sampler.unwrap_or(vk::Sampler::null())
+                                },
+                                _ => vk::Sampler::null(),
+                            },
+                            image_view: match binding {
+                                types::Binding::Sampler(_) => vk::ImageView::null(),
+                                _ => texture.image_view,
+                            },
+                            image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, // Default for most cases
+                        });
+                    },
                 }
             }
         }
 
-        // Then create write descriptor sets
+        // Then create write descriptor sets - use iterators to track indices naturally
+        let mut buffer_iter = buffer_infos.iter();
+        let mut image_iter = image_infos.iter();
+
         let write_descriptor_sets: Vec<_> = bind_group_desc
             .bindings
             .iter()
             .enumerate()
-            .map(|(binding_index, binding)| match binding {
-                types::Binding::StorageBuffer(_) => vk::WriteDescriptorSet::default()
+            .map(|(binding_index, binding)| {
+                let descriptor_type = binding.get_type().into();
+                let write_set = vk::WriteDescriptorSet::default()
                     .dst_set(descriptor_set)
                     .dst_binding(binding_index as u32)
-                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
-                    .buffer_info(&buffer_infos[binding_index..=binding_index]),
-                _ => unreachable!(),
+                    .descriptor_type(descriptor_type);
+
+                match binding {
+                    // Buffer-based bindings
+                    types::Binding::StorageBuffer(_)
+                    | types::Binding::UniformBuffer(_)
+                    | types::Binding::UniformTexelBuffer(_)
+                    | types::Binding::StorageTexelBuffer(_) => {
+                        let buffer_info = buffer_iter.next().expect("Buffer info should be available");
+                        write_set.buffer_info(std::slice::from_ref(buffer_info))
+                    },
+                    // Image-based bindings
+                    types::Binding::Sampler(_)
+                    | types::Binding::CombinedImageSampler(_)
+                    | types::Binding::SampledImage(_)
+                    | types::Binding::StorageImage(_)
+                    | types::Binding::InputAttachment(_) => {
+                        let image_info = image_iter.next().expect("Image info should be available");
+                        write_set.image_info(std::slice::from_ref(image_info))
+                    },
+                }
             })
             .collect();
 
@@ -1002,7 +1051,7 @@ impl VulkanResourceManager {
 impl ResourceManagerShared {
     fn create_temp_buffer(
         &mut self,
-        bytes: u32,
+        _bytes: u32,
     ) -> Result<temp_allocator::TempBuffer, Box<dyn Error>> {
         todo!()
         /*
