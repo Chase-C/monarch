@@ -321,7 +321,7 @@ impl ResourceManager for VulkanResourceManager {
                 depth:  texture_desc.dimensions[2],
             })
             .mip_levels(texture_desc.mip_levels)
-            //.array_layers(image_desc.array_layers)
+            .array_layers(1)  // Standard for 2D textures
             .samples(vk::SampleCountFlags::TYPE_1)
             .tiling(vk::ImageTiling::OPTIMAL)
             .usage(texture_desc.usage.into())
