@@ -396,18 +396,23 @@ impl Frame for VulkanFrame {
                         })
                         .transpose()?;
 
+                    // AIDEV-NOTE: Image layout transitions require setting both old_layout and new_layout
+                    // for Vulkan barriers to actually transition image layouts between usages.
+                    // This fixes VUID-vkCmdDraw-None-09600 where images remain in wrong layout.
                     barrier_desc.src_dependency.map(|dependency| {
                         let dependency: VkBarrierDependency = dependency.into();
                         barrier = barrier
                             .src_stage_mask(dependency.stage_mask)
-                            .src_access_mask(dependency.access_mask);
+                            .src_access_mask(dependency.access_mask)
+                            .old_layout(dependency.image_layout);
                     });
 
                     barrier_desc.dst_dependency.map(|dependency| {
                         let dependency: VkBarrierDependency = dependency.into();
                         barrier = barrier
                             .dst_stage_mask(dependency.stage_mask)
-                            .dst_access_mask(dependency.access_mask);
+                            .dst_access_mask(dependency.access_mask)
+                            .new_layout(dependency.image_layout);
                     });
 
                     image_barriers.push(barrier);
