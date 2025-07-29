@@ -1,4 +1,4 @@
-use std::time::{ Duration, Instant };
+use std::time::{Duration, Instant};
 
 // Macro for sequential composition
 #[macro_export]
@@ -7,7 +7,7 @@ macro_rules! seq {
     ($task:expr) => {
         $task
     };
-    
+
     // Two or more tasks - compose them sequentially
     ($first:expr, $($rest:expr),+ $(,)?) => {{
         let first = $first;
@@ -23,12 +23,12 @@ macro_rules! par {
     ($task:expr) => {
         $task
     };
-    
+
     // Two tasks - basic parallel composition
     ($left:expr, $right:expr $(,)?) => {{
         Parallel { left: $left, right: $right }
     }};
-    
+
     // More than two tasks - compose as balanced binary tree
     ($first:expr, $second:expr, $($rest:expr),+ $(,)?) => {{
         let left = par!($first, $second);
@@ -54,19 +54,23 @@ impl Default for LoopConfig {
     }
 }
 
-pub fn run_loop<T, S>(task: T, initial_state: S, config: LoopConfig) -> S
+pub fn run_loop<T, S>(
+    task: T,
+    initial_state: S,
+    config: LoopConfig,
+) -> S
 where
     T: task::Task<Input = S, Output = Result<S, S>>,
     S: Send,
 {
     let mut _frame_number = 0;
-    let mut state         = initial_state;
+    let mut state = initial_state;
 
     loop {
         let now = Instant::now();
 
         // Don't really know why there isn't a returning rayon::spawn function
-        let (next_state, ()) = rayon::join(|| task.execute(state), || { });
+        let (next_state, ()) = rayon::join(|| task.execute(state), || {});
         if let Ok(next_state) = next_state {
             state = next_state;
         } else if let Err(next_state) = next_state {
@@ -76,7 +80,7 @@ where
         }
 
         // Frame rate limiting
-        let frame_end      = Instant::now();
+        let frame_end = Instant::now();
         let frame_duration = frame_end - now;
         if frame_duration < config.target_frame_time {
             std::thread::sleep(config.target_frame_time - frame_duration);
