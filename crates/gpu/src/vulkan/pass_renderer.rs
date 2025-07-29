@@ -1,19 +1,10 @@
-use std::{
-    error::Error,
-    sync::Arc,
-};
+use std::{error::Error, sync::Arc};
 
 use ash::vk;
 
-use crate::{
-    monarch::PassRenderer,
-    types::DrawDesc,
-};
+use crate::{monarch::PassRenderer, types::DrawDesc};
 
-use super::{
-    frame::FrameShared,
-    VulkanApi,
-};
+use super::{VulkanApi, frame::FrameShared};
 
 pub struct VulkanPassRenderer {
     pub(crate) frame: Arc<FrameShared>,
@@ -50,7 +41,8 @@ impl PassRenderer for VulkanPassRenderer {
 
                     // Bind descriptor sets if any
                     for (set_index, bind_group_handle) in bind_groups.iter().enumerate() {
-                        let bind_group = resources.bind_groups
+                        let bind_group = resources
+                            .bind_groups
                             .get(bind_group_handle.key)
                             .ok_or("Unable to find bind group")?;
 
@@ -65,7 +57,8 @@ impl PassRenderer for VulkanPassRenderer {
                     }
 
                     if let Some(vertex_buffer) = vertex_buffer {
-                        let vertex_buffer = resources.buffers
+                        let vertex_buffer = resources
+                            .buffers
                             .get(vertex_buffer.key)
                             .ok_or("Unable to find vertex buffer")?;
 
@@ -78,7 +71,8 @@ impl PassRenderer for VulkanPassRenderer {
                     }
 
                     if let Some(index_buffer) = index_buffer {
-                        let index_buffer = resources.buffers
+                        let index_buffer = resources
+                            .buffers
                             .get(index_buffer.key)
                             .ok_or("Unable to find index buffer")?;
 
@@ -107,8 +101,12 @@ impl PassRenderer for VulkanPassRenderer {
                         );
                     }
                 }
-            }
-            DrawDesc::Mesh { shader, workgroups, bind_groups } => {
+            },
+            DrawDesc::Mesh {
+                shader,
+                workgroups,
+                bind_groups,
+            } => {
                 let shader_res = resources.shaders.get(shader.key).ok_or("Unable to find shader")?;
 
                 unsafe {
@@ -120,7 +118,8 @@ impl PassRenderer for VulkanPassRenderer {
 
                     // Bind descriptor sets if any
                     for (set_index, bind_group_handle) in bind_groups.iter().enumerate() {
-                        let bind_group = resources.bind_groups
+                        let bind_group = resources
+                            .bind_groups
                             .get(bind_group_handle.key)
                             .ok_or("Unable to find bind group")?;
 
@@ -143,10 +142,12 @@ impl PassRenderer for VulkanPassRenderer {
                             workgroups[2],
                         );
                     } else {
-                        return Err("Mesh shader drawing requires VK_EXT_mesh_shader extension which is not loaded".into());
+                        return Err(
+                            "Mesh shader drawing requires VK_EXT_mesh_shader extension which is not loaded".into(),
+                        );
                     }
                 }
-            }
+            },
         }
 
         Ok(())

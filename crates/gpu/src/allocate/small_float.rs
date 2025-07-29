@@ -165,7 +165,10 @@ impl SmallFloat {
 }
 
 impl fmt::Display for SmallFloat {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
         write!(f, "SmallFloat({})", self.to_uint())
     }
 }
@@ -237,10 +240,30 @@ mod tests {
             let float_up = SmallFloat::from_uint_round_up(i);
             let float_down = SmallFloat::from_uint_round_down(i);
 
-            assert_eq!(float_up.to_uint(), i, "Round up should be exact for precise range: {}", i);
-            assert_eq!(float_down.to_uint(), i, "Round down should be exact for precise range: {}", i);
-            assert_eq!(float_up.to_bits(), i, "Bits should match input for precise range: {}", i);
-            assert_eq!(float_down.to_bits(), i, "Bits should match input for precise range: {}", i);
+            assert_eq!(
+                float_up.to_uint(),
+                i,
+                "Round up should be exact for precise range: {}",
+                i
+            );
+            assert_eq!(
+                float_down.to_uint(),
+                i,
+                "Round down should be exact for precise range: {}",
+                i
+            );
+            assert_eq!(
+                float_up.to_bits(),
+                i,
+                "Bits should match input for precise range: {}",
+                i
+            );
+            assert_eq!(
+                float_down.to_bits(),
+                i,
+                "Bits should match input for precise range: {}",
+                i
+            );
         }
     }
 
@@ -290,12 +313,18 @@ mod tests {
             let float_down = SmallFloat::from_uint_round_down(case.input);
 
             assert_eq!(
-                float_up.to_bits(), case.expected_up,
-                "Round up failed for {}: input={}", case.description, case.input
+                float_up.to_bits(),
+                case.expected_up,
+                "Round up failed for {}: input={}",
+                case.description,
+                case.input
             );
             assert_eq!(
-                float_down.to_bits(), case.expected_down,
-                "Round down failed for {}: input={}", case.description, case.input
+                float_down.to_bits(),
+                case.expected_down,
+                "Round down failed for {}: input={}",
+                case.description,
+                case.input
             );
         }
     }
@@ -311,11 +340,15 @@ mod tests {
 
             assert!(
                 recovered_up >= i,
-                "Round up should never be less than input: {} -> {}", i, recovered_up
+                "Round up should never be less than input: {} -> {}",
+                i,
+                recovered_up
             );
             assert!(
                 recovered_down <= i,
-                "Round down should never be greater than input: {} -> {}", i, recovered_down
+                "Round down should never be greater than input: {} -> {}",
+                i,
+                recovered_down
             );
         }
     }
@@ -333,14 +366,20 @@ mod tests {
             let round_down = SmallFloat::from_uint_round_down(uint_value);
 
             assert_eq!(
-                round_up.to_bits(), float_bits,
+                round_up.to_bits(),
+                float_bits,
                 "Round trip via round_up failed: bits={} -> uint={} -> bits={}",
-                float_bits, uint_value, round_up.to_bits()
+                float_bits,
+                uint_value,
+                round_up.to_bits()
             );
             assert_eq!(
-                round_down.to_bits(), float_bits,
+                round_down.to_bits(),
+                float_bits,
                 "Round trip via round_down failed: bits={} -> uint={} -> bits={}",
-                float_bits, uint_value, round_down.to_bits()
+                float_bits,
+                uint_value,
+                round_down.to_bits()
             );
         }
     }
@@ -379,7 +418,11 @@ mod tests {
             let new_uint = SmallFloat::from_bits(float_bits).to_uint();
             let legacy_uint = float_to_uint(float_bits);
 
-            assert_eq!(new_uint, legacy_uint, "Legacy float_to_uint mismatch for bits {}", float_bits);
+            assert_eq!(
+                new_uint, legacy_uint,
+                "Legacy float_to_uint mismatch for bits {}",
+                float_bits
+            );
         }
     }
 
@@ -387,7 +430,7 @@ mod tests {
     fn trait_implementations() {
         let float1 = SmallFloat::from_uint_round_up(1024);
         let float2 = SmallFloat::from_uint_round_down(1024);
-    
+
         // Test Debug
         let debug_str = format!("{:?}", float1);
         assert!(debug_str.contains("SmallFloat"));
@@ -422,7 +465,8 @@ mod tests {
                 assert!(
                     float1 <= float2,
                     "SmallFloat ordering should respect input ordering: {} <= {}",
-                    size1, size2
+                    size1,
+                    size2
                 );
             }
         }

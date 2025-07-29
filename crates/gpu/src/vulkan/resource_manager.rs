@@ -1,4 +1,4 @@
-use ash::{ vk, util::read_spv };
+use ash::{util::read_spv, vk};
 use std::{
     error::Error,
     ffi::CString,
@@ -6,23 +6,18 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use crate::{
-    allocate,
-    monarch::ResourceManager,
-    temp_allocator,
-    types,
-};
+use crate::{allocate, monarch::ResourceManager, temp_allocator, types};
 
 use super::{
-    allocate::VulkanAllocator,
-    renderer::{ DeviceShared, VulkanResources },
-    types::{ VkBindGroup, VkBindGroupLayout, VkBuffer, VkShader, VkTexture },
     VulkanApi,
+    allocate::VulkanAllocator,
+    renderer::{DeviceShared, VulkanResources},
+    types::{VkBindGroup, VkBindGroupLayout, VkBuffer, VkShader, VkTexture},
 };
 
 #[derive(Clone)]
 pub struct VulkanResourceManager {
-    pub(crate) device:    Arc<DeviceShared>,
+    pub(crate) device: Arc<DeviceShared>,
     pub(crate) allocator: Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
 }
 
@@ -49,14 +44,15 @@ impl ResourceManager for VulkanResourceManager {
         &self,
         layout_desc: &types::BindGroupLayoutDesc,
     ) -> Result<types::Handle<types::BindGroupLayout>, Box<dyn Error>> {
-        let mut bindings = layout_desc.bindings
+        let mut bindings = layout_desc
+            .bindings
             .iter()
             .enumerate()
             .map(|(i, binding)| vk::DescriptorSetLayoutBinding {
-                binding:          i as _,
-                descriptor_type:  binding.binding_type.into(),
+                binding: i as _,
+                descriptor_type: binding.binding_type.into(),
                 descriptor_count: binding.count,
-                stage_flags:      binding.shader_stage.into(),
+                stage_flags: binding.shader_stage.into(),
                 ..Default::default()
             })
             .collect::<Vec<_>>();
@@ -67,15 +63,17 @@ impl ResourceManager for VulkanResourceManager {
 
         if let Some(variable_binding) = layout_desc.variable_binding {
             bindings.push(vk::DescriptorSetLayoutBinding {
-                binding:          layout_desc.bindings.len() as _,
-                descriptor_type:  variable_binding.binding_type.into(),
+                binding: layout_desc.bindings.len() as _,
+                descriptor_type: variable_binding.binding_type.into(),
                 descriptor_count: variable_binding.count,
-                stage_flags:      variable_binding.shader_stage.into(),
+                stage_flags: variable_binding.shader_stage.into(),
                 ..Default::default()
             });
 
-            layout_binding_flags = layout_desc.bindings.iter()
-                .map(|_| { vk::DescriptorBindingFlags::empty() })
+            layout_binding_flags = layout_desc
+                .bindings
+                .iter()
+                .map(|_| vk::DescriptorBindingFlags::empty())
                 .collect::<Vec<_>>();
 
             layout_binding_flags.push(
@@ -89,7 +87,8 @@ impl ResourceManager for VulkanResourceManager {
                 vk::DescriptorBindingFlags::PARTIALLY_BOUND,
             );
 
-            flags_create_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&layout_binding_flags);
+            flags_create_info =
+                vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&layout_binding_flags);
             layout_create_info = layout_create_info
                 .flags(vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL)
                 .push_next(&mut flags_create_info);
@@ -97,12 +96,12 @@ impl ResourceManager for VulkanResourceManager {
 
         layout_create_info = layout_create_info.bindings(&bindings);
         let descriptor_set_layout = unsafe {
-            self.device.device.create_descriptor_set_layout(&layout_create_info, None)?
+            self.device
+                .device
+                .create_descriptor_set_layout(&layout_create_info, None)?
         };
 
-        let descriptor_counts = bindings.iter()
-            .map(|binding| binding.descriptor_count)
-            .collect();
+        let descriptor_counts = bindings.iter().map(|binding| binding.descriptor_count).collect();
 
         let mut resources = self.device.resources.write().unwrap();
         let key = resources.bind_group_layouts.insert(VkBindGroupLayout {
@@ -121,10 +120,11 @@ impl ResourceManager for VulkanResourceManager {
         // Get bind group layout info and copy what we need, then drop the read lock
         let (descriptor_counts, descriptor_set_layout, update_after_bind) = {
             let resources = self.device.resources.read().unwrap();
-            let bind_group_layout = resources.bind_group_layouts
+            let bind_group_layout = resources
+                .bind_group_layouts
                 .get(bind_group_desc.layout.key)
                 .ok_or("Unable to find bind group layout")?;
-            
+
             (
                 bind_group_layout.descriptor_counts.clone(),
                 bind_group_layout.descriptor_set_layout,
@@ -136,42 +136,44 @@ impl ResourceManager for VulkanResourceManager {
             return Err("Bind group layout and bind group descriptor have different number of bindings".into());
         }
 
-        let descriptor_pool_sizes = std::iter::zip(
-            bind_group_desc.bindings.iter(),
-            descriptor_counts.iter(),
-        ).map(|(binding, descriptor_count)| vk::DescriptorPoolSize {
-            ty: binding.get_type().into(),
-            descriptor_count: *descriptor_count,
-        })
-        .collect::<Vec<_>>();
+        let descriptor_pool_sizes = std::iter::zip(bind_group_desc.bindings.iter(), descriptor_counts.iter())
+            .map(|(binding, descriptor_count)| vk::DescriptorPoolSize {
+                ty: binding.get_type().into(),
+                descriptor_count: *descriptor_count,
+            })
+            .collect::<Vec<_>>();
 
         let mut descriptor_pool_create_info = vk::DescriptorPoolCreateInfo::default()
             .pool_sizes(&descriptor_pool_sizes)
             .max_sets(1);
 
         if update_after_bind {
-            descriptor_pool_create_info = descriptor_pool_create_info
-                .flags(vk::DescriptorPoolCreateFlags::UPDATE_AFTER_BIND);
+            descriptor_pool_create_info =
+                descriptor_pool_create_info.flags(vk::DescriptorPoolCreateFlags::UPDATE_AFTER_BIND);
         }
 
         let descriptor_pool = unsafe {
-            self.device.device.create_descriptor_pool(&descriptor_pool_create_info, None)?
+            self.device
+                .device
+                .create_descriptor_pool(&descriptor_pool_create_info, None)?
         };
 
-        let set_layouts = [ descriptor_set_layout ];
+        let set_layouts = [descriptor_set_layout];
         let mut descriptor_set_allocate_info = vk::DescriptorSetAllocateInfo::default()
             .descriptor_pool(descriptor_pool)
             .set_layouts(&set_layouts);
 
         let mut variable_allocate_info;
         if update_after_bind {
-            variable_allocate_info = vk::DescriptorSetVariableDescriptorCountAllocateInfo::default()
-                .descriptor_counts(&descriptor_counts);
+            variable_allocate_info =
+                vk::DescriptorSetVariableDescriptorCountAllocateInfo::default().descriptor_counts(&descriptor_counts);
             descriptor_set_allocate_info = descriptor_set_allocate_info.push_next(&mut variable_allocate_info);
         }
 
         let descriptor_set = unsafe {
-            self.device.device.allocate_descriptor_sets(&descriptor_set_allocate_info)?[0]
+            self.device
+                .device
+                .allocate_descriptor_sets(&descriptor_set_allocate_info)?[0]
         };
 
         // Write descriptor sets to bind the actual resources
@@ -183,7 +185,8 @@ impl ResourceManager for VulkanResourceManager {
             for binding in bind_group_desc.bindings.iter() {
                 match binding {
                     types::Binding::StorageBuffer(buffer_handle) => {
-                        let buffer = resources.buffers
+                        let buffer = resources
+                            .buffers
                             .get(buffer_handle.key)
                             .ok_or("Unable to find buffer for bind group")?;
 
@@ -199,20 +202,17 @@ impl ResourceManager for VulkanResourceManager {
         }
 
         // Then create write descriptor sets
-        let write_descriptor_sets: Vec<_> = bind_group_desc.bindings
+        let write_descriptor_sets: Vec<_> = bind_group_desc
+            .bindings
             .iter()
             .enumerate()
-            .map(|(binding_index, binding)| {
-                match binding {
-                    types::Binding::StorageBuffer(_) => {
-                        vk::WriteDescriptorSet::default()
-                            .dst_set(descriptor_set)
-                            .dst_binding(binding_index as u32)
-                            .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
-                            .buffer_info(&buffer_infos[binding_index..=binding_index])
-                    },
-                    _ => unreachable!(),
-                }
+            .map(|(binding_index, binding)| match binding {
+                types::Binding::StorageBuffer(_) => vk::WriteDescriptorSet::default()
+                    .dst_set(descriptor_set)
+                    .dst_binding(binding_index as u32)
+                    .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                    .buffer_info(&buffer_infos[binding_index..=binding_index]),
+                _ => unreachable!(),
             })
             .collect();
 
@@ -234,35 +234,34 @@ impl ResourceManager for VulkanResourceManager {
         shader_desc: &types::ShaderDesc,
     ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
         match shader_desc {
-            types::ShaderDesc::Graphics { 
-                debug_name: _, 
+            types::ShaderDesc::Graphics {
+                debug_name: _,
                 vertex_shader,
                 fragment_shader,
                 bind_groups,
-                graphics_state
-            } => {
-                self.create_graphics_pipeline(vertex_shader, fragment_shader, bind_groups, graphics_state)
-            },
-            types::ShaderDesc::Compute { 
-                debug_name: _, 
-                compute_shader, 
-                bind_groups 
-            } => {
-                self.create_compute_pipeline(compute_shader, bind_groups)
-            },
-            types::ShaderDesc::Mesh { 
-                debug_name: _, 
+                graphics_state,
+            } => self.create_graphics_pipeline(vertex_shader, fragment_shader, bind_groups, graphics_state),
+            types::ShaderDesc::Compute {
+                debug_name: _,
+                compute_shader,
+                bind_groups,
+            } => self.create_compute_pipeline(compute_shader, bind_groups),
+            types::ShaderDesc::Mesh {
+                debug_name: _,
                 task_shader,
                 mesh_shader,
                 fragment_shader,
                 bind_groups,
-                graphics_state
-            } => {
-                self.create_mesh_pipeline(task_shader.as_ref(), mesh_shader, fragment_shader, bind_groups, graphics_state)
-            },
+                graphics_state,
+            } => self.create_mesh_pipeline(
+                task_shader.as_ref(),
+                mesh_shader,
+                fragment_shader,
+                bind_groups,
+                graphics_state,
+            ),
         }
     }
-
 
     fn create_buffer(
         &mut self,
@@ -273,16 +272,14 @@ impl ResourceManager for VulkanResourceManager {
             .usage(buffer_desc.usage.into())
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
 
-        let buffer = unsafe {
-            self.device.device.create_buffer(&buffer_create_info, None)?
-        };
+        let buffer = unsafe { self.device.device.create_buffer(&buffer_create_info, None)? };
 
         let mut allocator = self.allocator.write().unwrap();
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
-            name:     &buffer_desc.debug_name.clone().unwrap_or("Unnamed Buffer".into()),
+            name: &buffer_desc.debug_name.clone().unwrap_or("Unnamed Buffer".into()),
             location: buffer_desc.location.into(),
-            layout:   allocate::MemoryLayout::Linear,
-            scheme:   allocate::AllocationScheme::ManagedBuffer(buffer),
+            layout: allocate::MemoryLayout::Linear,
+            scheme: allocate::AllocationScheme::ManagedBuffer(buffer),
         })?;
 
         unsafe {
@@ -293,9 +290,13 @@ impl ResourceManager for VulkanResourceManager {
             )?
         };
 
-        let size      = allocation.size() as u64;
-        let vk_buffer = VkBuffer { buffer, allocation: Some(allocation), size };
-        let key       = self.device.resources.write().unwrap().buffers.insert(vk_buffer);
+        let size = allocation.size() as u64;
+        let vk_buffer = VkBuffer {
+            buffer,
+            allocation: Some(allocation),
+            size,
+        };
+        let key = self.device.resources.write().unwrap().buffers.insert(vk_buffer);
 
         Ok(types::Handle::new(key))
     }
@@ -328,24 +329,20 @@ impl ResourceManager for VulkanResourceManager {
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .initial_layout(vk::ImageLayout::UNDEFINED);
 
-        let image = unsafe {
-            self.device.device.create_image(&image_create_info, None)?
-        };
+        let image = unsafe { self.device.device.create_image(&image_create_info, None)? };
 
         let mut allocator = self.allocator.write().unwrap();
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
-            name:     &texture_desc.debug_name.clone().unwrap_or("Unnamed Texture".into()),
+            name: &texture_desc.debug_name.clone().unwrap_or("Unnamed Texture".into()),
             location: allocate::MemoryLocation::GpuOnly,
-            layout:   allocate::MemoryLayout::Tiled,
-            scheme:   allocate::AllocationScheme::ManagedImage(image),
+            layout: allocate::MemoryLayout::Tiled,
+            scheme: allocate::AllocationScheme::ManagedImage(image),
         })?;
 
         unsafe {
-            self.device.device.bind_image_memory(
-                image,
-                allocation.memory().device_memory,
-                allocation.offset() as _,
-            )?
+            self.device
+                .device
+                .bind_image_memory(image, allocation.memory().device_memory, allocation.offset() as _)?
         };
 
         let image_view_create_info = vk::ImageViewCreateInfo::default()
@@ -360,40 +357,40 @@ impl ResourceManager for VulkanResourceManager {
                 layer_count: 1,
             });
 
-        let image_view = unsafe {
-            self.device.device.create_image_view(&image_view_create_info, None)?
-        };
+        let image_view = unsafe { self.device.device.create_image_view(&image_view_create_info, None)? };
 
-        let sampler = texture_desc.sampler.as_ref().map(|sampler_desc| {
-            let sampler_create_info = vk::SamplerCreateInfo::default()
-                .mag_filter(sampler_desc.mag_filter.into())
-                .min_filter(sampler_desc.min_filter.into())
-                .mipmap_mode(vk::SamplerMipmapMode::LINEAR)
-                .address_mode_u(sampler_desc.wrap_mode.into())
-                .address_mode_v(sampler_desc.wrap_mode.into())
-                .address_mode_w(sampler_desc.wrap_mode.into())
-                .anisotropy_enable(sampler_desc.enable_anisotropy)
-                .max_anisotropy(16.0)
-                .border_color(vk::BorderColor::INT_OPAQUE_BLACK)
-                .unnormalized_coordinates(false)
-                .compare_enable(sampler_desc.compare_op.is_some())
-                .compare_op(sampler_desc.compare_op.unwrap_or(types::CompareOp::Always).into())
-                .mipmap_mode(vk::SamplerMipmapMode::LINEAR)
-                .min_lod(0.0)
-                .max_lod(0.0)
-                .mip_lod_bias(0.0);
+        let sampler = texture_desc
+            .sampler
+            .as_ref()
+            .map(|sampler_desc| {
+                let sampler_create_info = vk::SamplerCreateInfo::default()
+                    .mag_filter(sampler_desc.mag_filter.into())
+                    .min_filter(sampler_desc.min_filter.into())
+                    .mipmap_mode(vk::SamplerMipmapMode::LINEAR)
+                    .address_mode_u(sampler_desc.wrap_mode.into())
+                    .address_mode_v(sampler_desc.wrap_mode.into())
+                    .address_mode_w(sampler_desc.wrap_mode.into())
+                    .anisotropy_enable(sampler_desc.enable_anisotropy)
+                    .max_anisotropy(16.0)
+                    .border_color(vk::BorderColor::INT_OPAQUE_BLACK)
+                    .unnormalized_coordinates(false)
+                    .compare_enable(sampler_desc.compare_op.is_some())
+                    .compare_op(sampler_desc.compare_op.unwrap_or(types::CompareOp::Always).into())
+                    .mipmap_mode(vk::SamplerMipmapMode::LINEAR)
+                    .min_lod(0.0)
+                    .max_lod(0.0)
+                    .mip_lod_bias(0.0);
 
-            unsafe {
-                self.device.device.create_sampler(&sampler_create_info, None)
-            }
-        }).transpose()?;
+                unsafe { self.device.device.create_sampler(&sampler_create_info, None) }
+            })
+            .transpose()?;
 
         let texture = VkTexture {
             image,
             image_view,
             format: texture_desc.format.into(),
             sampler,
-            allocation:      Some(allocation),
+            allocation: Some(allocation),
             swapchain_image: false,
         };
 
@@ -405,14 +402,12 @@ impl ResourceManager for VulkanResourceManager {
         &mut self,
         semaphore_desc: &types::SemaphoreDesc,
     ) -> Result<types::Handle<types::Semaphore>, Box<dyn Error>> {
-         let mut timeline_info = vk::SemaphoreTypeCreateInfo::default()
+        let mut timeline_info = vk::SemaphoreTypeCreateInfo::default()
             .semaphore_type(vk::SemaphoreType::TIMELINE)
             .initial_value(semaphore_desc.initial_value);
-            
+
         let semaphore_info = vk::SemaphoreCreateInfo::default().push_next(&mut timeline_info);
-        let semaphore = unsafe {
-            self.device.device.create_semaphore(&semaphore_info, None)?
-        };
+        let semaphore = unsafe { self.device.device.create_semaphore(&semaphore_info, None)? };
 
         let key = self.device.resources.write().unwrap().semaphores.insert(semaphore);
         Ok(types::Handle::new(key))
@@ -421,10 +416,10 @@ impl ResourceManager for VulkanResourceManager {
     fn copy_slice_to_buffer<T: Copy>(
         &self,
         buffer: types::Handle<types::Buffer>,
-        slice:  &[T],
+        slice: &[T],
     ) -> Result<(), Box<dyn Error>> {
         let resources = self.device.resources.read().unwrap();
-        let buffer    = resources.buffers.get(buffer.key).unwrap();
+        let buffer = resources.buffers.get(buffer.key).unwrap();
 
         if let Some(mut slab) = buffer.allocation.as_ref().and_then(|alloc| alloc.mapped_slab()) {
             presser::copy_from_slice_to_offset(slice, &mut slab, 0)?;
@@ -444,13 +439,17 @@ impl VulkanResourceManager {
     fn prepare_bind_group_layouts(
         &self,
         bind_groups: &[types::Handle<types::BindGroupLayout>],
-    ) -> Result<(Vec<vk::DescriptorSetLayout>, std::sync::RwLockReadGuard<VulkanResources>), Box<dyn Error>> {
+    ) -> Result<
+        (
+            Vec<vk::DescriptorSetLayout>,
+            std::sync::RwLockReadGuard<VulkanResources>,
+        ),
+        Box<dyn Error>,
+    > {
         let resources = self.device.resources.read().unwrap();
         let bind_group_layouts = bind_groups
             .iter()
-            .map(|layout| {
-                resources.bind_group_layouts.get(layout.key)
-            })
+            .map(|layout| resources.bind_group_layouts.get(layout.key))
             .collect::<Vec<_>>();
 
         if bind_group_layouts.iter().any(|layout| layout.is_none()) {
@@ -476,9 +475,7 @@ impl VulkanResourceManager {
         let code = read_spv(&mut spv)?;
         let shader_info = vk::ShaderModuleCreateInfo::default().code(&code);
 
-        let shader_module = unsafe {
-            self.device.device.create_shader_module(&shader_info, None)?
-        };
+        let shader_module = unsafe { self.device.device.create_shader_module(&shader_info, None)? };
 
         let entry_name = CString::new(shader_entry.entry_point.clone())?;
 
@@ -492,16 +489,12 @@ impl VulkanResourceManager {
         &self,
         descriptor_set_layouts: &[vk::DescriptorSetLayout],
     ) -> Result<vk::PipelineLayout, Box<dyn Error>> {
-        let layout_create_info = vk::PipelineLayoutCreateInfo::default()
-            .set_layouts(descriptor_set_layouts);
+        let layout_create_info = vk::PipelineLayoutCreateInfo::default().set_layouts(descriptor_set_layouts);
 
-        let pipeline_layout = unsafe {
-            self.device.device.create_pipeline_layout(&layout_create_info, None)?
-        };
+        let pipeline_layout = unsafe { self.device.device.create_pipeline_layout(&layout_create_info, None)? };
 
         Ok(pipeline_layout)
     }
-
 
     #[allow(dead_code)]
     fn create_graphics_pipeline(
@@ -522,34 +515,34 @@ impl VulkanResourceManager {
             vk::PipelineShaderStageCreateInfo {
                 module: vertex_shader_module,
                 p_name: vertex_entry_name.as_ptr(),
-                stage:  vk::ShaderStageFlags::VERTEX,
+                stage: vk::ShaderStageFlags::VERTEX,
                 ..Default::default()
             },
             vk::PipelineShaderStageCreateInfo {
                 module: fragment_shader_module,
                 p_name: fragment_entry_name.as_ptr(),
-                stage:  vk::ShaderStageFlags::FRAGMENT,
+                stage: vk::ShaderStageFlags::FRAGMENT,
                 ..Default::default()
             },
         ];
 
         // Configure vertex input (graphics-specific)
-        let mut vertex_input_binding_descriptions   = Vec::new();
+        let mut vertex_input_binding_descriptions = Vec::new();
         let mut vertex_input_attribute_descriptions = Vec::new();
 
         for (i, buffer_binding) in graphics_state.buffer_bindings.iter().enumerate() {
             vertex_input_binding_descriptions.push(vk::VertexInputBindingDescription {
-                binding:    i as u32,
-                stride:     buffer_binding.stride,
+                binding: i as u32,
+                stride: buffer_binding.stride,
                 input_rate: buffer_binding.input_rate.into(),
             });
 
             for (j, attribute) in buffer_binding.attributes.iter().enumerate() {
                 vertex_input_attribute_descriptions.push(vk::VertexInputAttributeDescription {
                     location: j as u32,
-                    binding:  i as u32,
-                    format:   attribute.format.into(),
-                    offset:   attribute.offset,
+                    binding: i as u32,
+                    format: attribute.format.into(),
+                    offset: attribute.offset,
                 });
             }
         }
@@ -558,8 +551,8 @@ impl VulkanResourceManager {
             .vertex_attribute_descriptions(&vertex_input_attribute_descriptions)
             .vertex_binding_descriptions(&vertex_input_binding_descriptions);
 
-        let vertex_input_assembly_state_info = vk::PipelineInputAssemblyStateCreateInfo::default()
-            .topology(graphics_state.primitive_topology.into());
+        let vertex_input_assembly_state_info =
+            vk::PipelineInputAssemblyStateCreateInfo::default().topology(graphics_state.primitive_topology.into());
 
         // Configure rasterization state (graphics-specific configuration)
         let mut rasterization_info = vk::PipelineRasterizationStateCreateInfo::default()
@@ -571,8 +564,8 @@ impl VulkanResourceManager {
             rasterization_info = rasterization_info.cull_mode(vk::CullModeFlags::BACK);
         }
 
-        let multisample_state_info = vk::PipelineMultisampleStateCreateInfo::default()
-            .rasterization_samples(vk::SampleCountFlags::TYPE_1);
+        let multisample_state_info =
+            vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(vk::SampleCountFlags::TYPE_1);
 
         let mut depth_state_info = vk::PipelineDepthStencilStateCreateInfo::default();
 
@@ -621,35 +614,43 @@ impl VulkanResourceManager {
 
         let (mut color_blend_state, attachments) = match &graphics_state.blend_state {
             None => {
-                let blend_attachments = graphics_state.color_formats.iter()
+                let blend_attachments = graphics_state
+                    .color_formats
+                    .iter()
                     .map(|_| vk::PipelineColorBlendAttachmentState {
                         blend_enable: 0,
                         src_color_blend_factor: vk::BlendFactor::ONE,
                         dst_color_blend_factor: vk::BlendFactor::ZERO,
-                        color_blend_op:         vk::BlendOp::ADD,
+                        color_blend_op: vk::BlendOp::ADD,
                         src_alpha_blend_factor: vk::BlendFactor::ONE,
                         dst_alpha_blend_factor: vk::BlendFactor::ZERO,
-                        alpha_blend_op:         vk::BlendOp::ADD,
-                        color_write_mask:       vk::ColorComponentFlags::RGBA,
+                        alpha_blend_op: vk::BlendOp::ADD,
+                        color_write_mask: vk::ColorComponentFlags::RGBA,
                     })
                     .collect::<Vec<_>>();
                 (vk::PipelineColorBlendStateCreateInfo::default(), blend_attachments)
             },
-            Some(types::BlendState { attachments, constant_color }) => {
+            Some(types::BlendState {
+                attachments,
+                constant_color,
+            }) => {
                 let blend_attachments = attachments
                     .iter()
                     .map(|attachment| match attachment {
-                        None => vk::PipelineColorBlendAttachmentState { blend_enable: 0, ..Default::default() },
+                        None => vk::PipelineColorBlendAttachmentState {
+                            blend_enable: 0,
+                            ..Default::default()
+                        },
                         Some(attachment) => vk::PipelineColorBlendAttachmentState {
-                                blend_enable: 1,
-                                src_color_blend_factor: attachment.src_color_factor.into(),
-                                dst_color_blend_factor: attachment.dst_color_factor.into(),
-                                color_blend_op:         attachment.color_op.into(),
-                                src_alpha_blend_factor: attachment.src_alpha_factor.into(),
-                                dst_alpha_blend_factor: attachment.dst_alpha_factor.into(),
-                                alpha_blend_op:         attachment.alpha_op.into(),
-                                color_write_mask:       vk::ColorComponentFlags::RGBA,
-                        }
+                            blend_enable: 1,
+                            src_color_blend_factor: attachment.src_color_factor.into(),
+                            dst_color_blend_factor: attachment.dst_color_factor.into(),
+                            color_blend_op: attachment.color_op.into(),
+                            src_alpha_blend_factor: attachment.src_alpha_factor.into(),
+                            dst_alpha_blend_factor: attachment.dst_alpha_factor.into(),
+                            alpha_blend_op: attachment.alpha_op.into(),
+                            color_write_mask: vk::ColorComponentFlags::RGBA,
+                        },
                     })
                     .collect::<Vec<_>>();
 
@@ -672,17 +673,20 @@ impl VulkanResourceManager {
         }
 
         // Viewport and Scissor are set dynamically
-        let dynamic_state       = [ vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR ];
-        let viewport_state_info = vk::PipelineViewportStateCreateInfo::default().scissor_count(1).viewport_count(1);
-        let dynamic_state_info  = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic_state);
+        let dynamic_state = [vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
+        let viewport_state_info = vk::PipelineViewportStateCreateInfo::default()
+            .scissor_count(1)
+            .viewport_count(1);
+        let dynamic_state_info = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic_state);
 
-        let color_attachment_formats = graphics_state.color_formats
+        let color_attachment_formats = graphics_state
+            .color_formats
             .iter()
             .map(|&format| format.into())
             .collect::<Vec<_>>();
 
-        let mut rendering_create_info = vk::PipelineRenderingCreateInfo::default()
-            .color_attachment_formats(&color_attachment_formats);
+        let mut rendering_create_info =
+            vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&color_attachment_formats);
 
         if let Some(depth_stencil_format) = graphics_state.depth_stencil_format {
             rendering_create_info = rendering_create_info
@@ -704,8 +708,9 @@ impl VulkanResourceManager {
             .push_next(&mut rendering_create_info);
 
         let graphics_pipelines = unsafe {
-            self.device.device
-                .create_graphics_pipelines(vk::PipelineCache::null(), &[ graphic_pipeline_info ], None)
+            self.device
+                .device
+                .create_graphics_pipelines(vk::PipelineCache::null(), &[graphic_pipeline_info], None)
                 .expect("Unable to create graphics pipeline")
         };
 
@@ -716,10 +721,7 @@ impl VulkanResourceManager {
         let key = resources.shaders.insert(VkShader {
             pipeline: graphic_pipeline,
             pipeline_layout,
-            shader_modules: vec![
-                vertex_shader_module,
-                fragment_shader_module,
-            ],
+            shader_modules: vec![vertex_shader_module, fragment_shader_module],
         });
 
         Ok(types::Handle::new(key))
@@ -749,7 +751,8 @@ impl VulkanResourceManager {
             .layout(pipeline_layout);
 
         let compute_pipelines = unsafe {
-            self.device.device
+            self.device
+                .device
                 .create_compute_pipelines(vk::PipelineCache::null(), &[compute_pipeline_create_info], None)
                 .map_err(|e| format!("Unable to create compute pipeline: {:?}", e))?
         };
@@ -788,14 +791,14 @@ impl VulkanResourceManager {
         // Add task shader if provided (mesh-specific)
         if let Some(task_shader) = task_shader {
             let (task_shader_module, task_entry_name) = self.create_shader_module_from_entry(task_shader)?;
-            
+
             shader_stage_create_infos.push(vk::PipelineShaderStageCreateInfo {
                 module: task_shader_module,
                 p_name: task_entry_name.as_ptr(),
                 stage: vk::ShaderStageFlags::TASK_EXT,
                 ..Default::default()
             });
-            
+
             shader_modules.push(task_shader_module);
         }
 
@@ -819,8 +822,8 @@ impl VulkanResourceManager {
         let vertex_input_state_info = vk::PipelineVertexInputStateCreateInfo::default();
 
         // Input assembly is not used for mesh shaders, but we still need to provide it
-        let vertex_input_assembly_state_info = vk::PipelineInputAssemblyStateCreateInfo::default()
-            .topology(vk::PrimitiveTopology::TRIANGLE_LIST);
+        let vertex_input_assembly_state_info =
+            vk::PipelineInputAssemblyStateCreateInfo::default().topology(vk::PrimitiveTopology::TRIANGLE_LIST);
 
         // Configure rasterization state (same as graphics pipeline)
         let mut rasterization_info = vk::PipelineRasterizationStateCreateInfo::default()
@@ -832,8 +835,8 @@ impl VulkanResourceManager {
             rasterization_info = rasterization_info.cull_mode(vk::CullModeFlags::BACK);
         }
 
-        let multisample_state_info = vk::PipelineMultisampleStateCreateInfo::default()
-            .rasterization_samples(vk::SampleCountFlags::TYPE_1);
+        let multisample_state_info =
+            vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(vk::SampleCountFlags::TYPE_1);
 
         // Configure depth state
         let mut depth_state_info = vk::PipelineDepthStencilStateCreateInfo::default();
@@ -884,22 +887,24 @@ impl VulkanResourceManager {
 
         // Configure color blending
         let blend_attachments: Vec<_> = match &graphics_state.blend_state {
-            None => {
-                graphics_state.color_formats.iter()
-                    .map(|_| vk::PipelineColorBlendAttachmentState {
-                        blend_enable: 0,
-                        src_color_blend_factor: vk::BlendFactor::ONE,
-                        dst_color_blend_factor: vk::BlendFactor::ZERO,
-                        color_blend_op: vk::BlendOp::ADD,
-                        src_alpha_blend_factor: vk::BlendFactor::ONE,
-                        dst_alpha_blend_factor: vk::BlendFactor::ZERO,
-                        alpha_blend_op: vk::BlendOp::ADD,
-                        color_write_mask: vk::ColorComponentFlags::RGBA,
-                    })
-                    .collect()
-            },
+            None => graphics_state
+                .color_formats
+                .iter()
+                .map(|_| vk::PipelineColorBlendAttachmentState {
+                    blend_enable: 0,
+                    src_color_blend_factor: vk::BlendFactor::ONE,
+                    dst_color_blend_factor: vk::BlendFactor::ZERO,
+                    color_blend_op: vk::BlendOp::ADD,
+                    src_alpha_blend_factor: vk::BlendFactor::ONE,
+                    dst_alpha_blend_factor: vk::BlendFactor::ZERO,
+                    alpha_blend_op: vk::BlendOp::ADD,
+                    color_write_mask: vk::ColorComponentFlags::RGBA,
+                })
+                .collect(),
             Some(blend_state) => {
-                graphics_state.color_formats.iter()
+                graphics_state
+                    .color_formats
+                    .iter()
                     .enumerate()
                     .map(|(i, _)| {
                         if let Some(Some(attachment)) = blend_state.attachments.get(i) {
@@ -928,7 +933,7 @@ impl VulkanResourceManager {
                         }
                     })
                     .collect()
-            }
+            },
         };
 
         let color_blend_state = vk::PipelineColorBlendStateCreateInfo::default()
@@ -946,13 +951,15 @@ impl VulkanResourceManager {
             .dynamic_states(&[vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR]);
 
         // Configure rendering info for dynamic rendering
-        let color_formats: Vec<vk::Format> = graphics_state.color_formats.iter()
+        let color_formats: Vec<vk::Format> = graphics_state
+            .color_formats
+            .iter()
             .map(|format| (*format).into())
             .collect();
-        
-        let mut rendering_create_info = vk::PipelineRenderingCreateInfo::default()
-            .color_attachment_formats(&color_formats);
-        
+
+        let mut rendering_create_info =
+            vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&color_formats);
+
         if let Some(depth_format) = graphics_state.depth_stencil_format {
             rendering_create_info = rendering_create_info.depth_attachment_format(depth_format.into());
         }
@@ -972,7 +979,8 @@ impl VulkanResourceManager {
             .push_next(&mut rendering_create_info);
 
         let graphics_pipelines = unsafe {
-            self.device.device
+            self.device
+                .device
                 .create_graphics_pipelines(vk::PipelineCache::null(), &[graphic_pipeline_info], None)
                 .map_err(|e| format!("Unable to create mesh shader pipeline: {:?}", e))?
         };

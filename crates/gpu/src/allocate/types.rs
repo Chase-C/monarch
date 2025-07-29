@@ -33,7 +33,7 @@ pub enum MemoryLayout {
 }
 
 pub trait DeviceMemoryRequirements {
-    fn size(&self)      -> u32;
+    fn size(&self) -> u32;
     fn alignment(&self) -> u32;
 }
 
@@ -50,7 +50,7 @@ pub struct AllocationCreateDesc<'a, Buffer, Texture> {
 }
 
 pub type Alignment = u32;
-pub type HeapType  = (MemoryLocation, Alignment);
+pub type HeapType = (MemoryLocation, Alignment);
 
 // Wrapper type to only mark a raw pointer [`Send`] + [`Sync`] without having to
 // mark the entire [`Allocation`] as such, instead relying on the compiler to
@@ -58,21 +58,21 @@ pub type HeapType  = (MemoryLocation, Alignment);
 #[derive(Clone, Copy, Debug)]
 pub struct SendSyncPtr(pub std::ptr::NonNull<std::ffi::c_void>);
 // Sending is fine because mapped_ptr does not change based on the thread we are in
-unsafe impl Send for SendSyncPtr { }
+unsafe impl Send for SendSyncPtr {}
 // Sync is also okay because Sending &Allocation is safe: a mutable reference
 // to the data in mapped_ptr is never exposed while `self` is immutably borrowed.
 // In order to break safety guarantees, the user needs to `unsafe`ly dereference
 // `mapped_ptr` themselves.
-unsafe impl Sync for SendSyncPtr { }
+unsafe impl Sync for SendSyncPtr {}
 
 pub trait DeviceMemory: Copy {
     fn mapped_ptr(&self) -> Option<SendSyncPtr>;
 }
 
 pub trait DeviceAllocator {
-    type Memory:             DeviceMemory + Debug;
+    type Memory: DeviceMemory + Debug;
     type MemoryRequirements: DeviceMemoryRequirements + Copy + Debug;
-    type MemoryType:         Copy + Debug;
+    type MemoryType: Copy + Debug;
 
     type Buffer;
     type Texture;
@@ -85,15 +85,15 @@ pub trait DeviceAllocator {
     fn memory_type_for_usage(
         &self,
         requirements: Self::MemoryRequirements,
-        location:     MemoryLocation,
+        location: MemoryLocation,
     ) -> Option<Self::MemoryType>;
 
     fn allocate(
         &self,
-        size:        u32,
+        size: u32,
         memory_type: Self::MemoryType,
-        scheme:      &AllocationScheme<Self::Buffer, Self::Texture>,
-        mapped:      bool,
+        scheme: &AllocationScheme<Self::Buffer, Self::Texture>,
+        mapped: bool,
     ) -> Result<Self::Memory, AllocationError>;
 
     fn free(
@@ -121,15 +121,13 @@ pub struct AllocationSizes {
 impl AllocationSizes {
     pub fn new(
         device_memblock_size: u32,
-        host_memblock_size:   u32,
+        host_memblock_size: u32,
     ) -> Self {
         const FOUR_MB: u32 = 4 * 1024 * 1024;
         const TWO_HUNDRED_AND_FIFTY_SIX_MB: u32 = 256 * 1024 * 1024;
 
-        let mut device_memblock_size =
-            device_memblock_size.clamp(FOUR_MB, TWO_HUNDRED_AND_FIFTY_SIX_MB);
-        let mut host_memblock_size =
-            host_memblock_size.clamp(FOUR_MB, TWO_HUNDRED_AND_FIFTY_SIX_MB);
+        let mut device_memblock_size = device_memblock_size.clamp(FOUR_MB, TWO_HUNDRED_AND_FIFTY_SIX_MB);
+        let mut host_memblock_size = host_memblock_size.clamp(FOUR_MB, TWO_HUNDRED_AND_FIFTY_SIX_MB);
 
         if device_memblock_size % FOUR_MB != 0 {
             let val = device_memblock_size / FOUR_MB + 1;
@@ -161,7 +159,7 @@ impl AllocationSizes {
     ) -> u32 {
         match location {
             MemoryLocation::GpuOnly => self.device_memblock_size,
-            _                       => self.host_memblock_size,
+            _ => self.host_memblock_size,
         }
     }
 }
@@ -170,7 +168,7 @@ impl Default for AllocationSizes {
     fn default() -> Self {
         Self {
             device_memblock_size: 256 * 1024 * 1024,
-            host_memblock_size:    64 * 1024 * 1024,
+            host_memblock_size: 64 * 1024 * 1024,
         }
     }
 }
