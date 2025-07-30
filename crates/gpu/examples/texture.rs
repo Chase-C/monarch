@@ -16,41 +16,59 @@ struct Vertex {
 }
 
 fn make_cube(size: f32) -> Vec<Vertex> {
+    // AIDEV-NOTE: Generate cube with proper UV coordinates per face for texture sampling
     let half = size / 2.0;
-    let corners = [
-        [-half, -half, half, 1.0],  // bottom-left
-        [half, -half, half, 1.0],   // bottom-right
-        [half, half, half, 1.0],    // top-right
-        [-half, half, half, 1.0],   // top-left
-        [-half, -half, -half, 1.0], // bottom-left
-        [half, -half, -half, 1.0],  // bottom-right
-        [half, half, -half, 1.0],   // top-right
-        [-half, half, -half, 1.0],  // top-left
-    ];
 
-    let uvs = [
-        [0.0, 1.0], // bottom-left
-        [1.0, 1.0], // bottom-right
-        [1.0, 0.0], // top-right
-        [0.0, 0.0], // top-left
-    ];
+    // Generate vertices with proper UV coordinates for each face
+    vec![
+        // Front face (z = +half)
+        Vertex { pos: [-half, -half, half, 1.0], uv: [0.0, 1.0] }, // 0
+        Vertex { pos: [half, -half, half, 1.0], uv: [1.0, 1.0] },  // 1
+        Vertex { pos: [half, half, half, 1.0], uv: [1.0, 0.0] },   // 2
+        Vertex { pos: [half, half, half, 1.0], uv: [1.0, 0.0] },   // 2
+        Vertex { pos: [-half, half, half, 1.0], uv: [0.0, 0.0] },  // 3
+        Vertex { pos: [-half, -half, half, 1.0], uv: [0.0, 1.0] }, // 0
 
-    let indices = [
-        0, 1, 2, 2, 3, 0, // front face
-        1, 5, 6, 6, 2, 1, // right face
-        5, 4, 7, 7, 6, 5, // back face
-        4, 0, 3, 3, 7, 4, // left face
-        3, 2, 6, 6, 7, 3, // top face
-        4, 5, 1, 1, 0, 4, // bottom face
-    ];
+        // Right face (x = +half)
+        Vertex { pos: [half, -half, half, 1.0], uv: [0.0, 1.0] },  // 1
+        Vertex { pos: [half, -half, -half, 1.0], uv: [1.0, 1.0] }, // 5
+        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0] },  // 6
+        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0] },  // 6
+        Vertex { pos: [half, half, half, 1.0], uv: [0.0, 0.0] },   // 2
+        Vertex { pos: [half, -half, half, 1.0], uv: [0.0, 1.0] },  // 1
 
-    indices
-        .iter()
-        .map(|&i| Vertex {
-            pos: corners[i],
-            uv: uvs[i % 4],
-        })
-        .collect()
+        // Back face (z = -half)
+        Vertex { pos: [half, -half, -half, 1.0], uv: [0.0, 1.0] }, // 5
+        Vertex { pos: [-half, -half, -half, 1.0], uv: [1.0, 1.0] },// 4
+        Vertex { pos: [-half, half, -half, 1.0], uv: [1.0, 0.0] }, // 7
+        Vertex { pos: [-half, half, -half, 1.0], uv: [1.0, 0.0] }, // 7
+        Vertex { pos: [half, half, -half, 1.0], uv: [0.0, 0.0] },  // 6
+        Vertex { pos: [half, -half, -half, 1.0], uv: [0.0, 1.0] }, // 5
+
+        // Left face (x = -half)
+        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0] },// 4
+        Vertex { pos: [-half, -half, half, 1.0], uv: [1.0, 1.0] }, // 0
+        Vertex { pos: [-half, half, half, 1.0], uv: [1.0, 0.0] },  // 3
+        Vertex { pos: [-half, half, half, 1.0], uv: [1.0, 0.0] },  // 3
+        Vertex { pos: [-half, half, -half, 1.0], uv: [0.0, 0.0] }, // 7
+        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0] },// 4
+
+        // Top face (y = +half)
+        Vertex { pos: [-half, half, half, 1.0], uv: [0.0, 1.0] },  // 3
+        Vertex { pos: [half, half, half, 1.0], uv: [1.0, 1.0] },   // 2
+        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0] },  // 6
+        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0] },  // 6
+        Vertex { pos: [-half, half, -half, 1.0], uv: [0.0, 0.0] }, // 7
+        Vertex { pos: [-half, half, half, 1.0], uv: [0.0, 1.0] },  // 3
+
+        // Bottom face (y = -half)
+        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0] },// 4
+        Vertex { pos: [half, -half, -half, 1.0], uv: [1.0, 1.0] }, // 5
+        Vertex { pos: [half, -half, half, 1.0], uv: [1.0, 0.0] },  // 1
+        Vertex { pos: [half, -half, half, 1.0], uv: [1.0, 0.0] },  // 1
+        Vertex { pos: [-half, -half, half, 1.0], uv: [0.0, 0.0] }, // 0
+        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0] },// 4
+    ]
 }
 
 struct AppState<A: monarch_gpu::Api> {
@@ -172,7 +190,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 })
                 .expect("Failed to create shader");
 
-            let cube_verts = make_cube(0.5);
+            let cube_verts = make_cube(1.8); // AIDEV-NOTE: Increased size from 0.5 to 1.8 for visibility in clip space coordinates (-0.9 to 0.9)
             let vertex_buffer = resource_manager
                 .create_buffer(&monarch_gpu::BufferDesc {
                     debug_name: Some("vertex buffer".to_string()),
@@ -354,7 +372,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 pass_renderer
                     .draw(&monarch_gpu::DrawDesc::Graphics {
                         shader: state.shader,
-                        triangles: 12,
+                        triangles: 12, // AIDEV-NOTE: Restored to 12 triangles for full cube
                         vertex_offset: 0,
                         index_offset: 0,
                         vertex_buffer: Some(state.vertex_buffer),
