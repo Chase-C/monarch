@@ -42,6 +42,7 @@ impl<D: DeviceAllocator> Allocator<D> {
             .memory_type_for_usage(requirements, create_desc.location)
             .ok_or(AllocationError::NoCompatibleMemoryTypeFound)?;
 
+
         let block_heap = self
             .block_heaps
             .entry((create_desc.location, requirements.alignment()))
@@ -61,10 +62,6 @@ impl<D: DeviceAllocator> Allocator<D> {
         &mut self,
         allocation: Allocation<D::Memory>,
     ) -> Result<(), AllocationError> {
-        if allocation.is_null() {
-            return Ok(());
-        }
-
         let block_heap = self.block_heaps.get_mut(&allocation.heap_type);
         match block_heap {
             Some(block_heap) => block_heap.free(allocation, &self.device),

@@ -1,6 +1,7 @@
 use log::{LevelFilter, debug, info};
 
 use monarch_gpu::traits::*;
+use glam::{Mat4, Vec3};
 
 use raw_window_handle::HasDisplayHandle;
 use winit::{
@@ -13,6 +14,12 @@ use winit::{
 struct Vertex {
     pos: [f32; 4],
     uv: [f32; 2],
+}
+
+#[repr(C)]
+#[derive(Clone, Debug, Copy)]
+struct UniformBuffer {
+    mvp_matrix: [[f32; 4]; 4],
 }
 
 fn make_cube(size: f32) -> Vec<Vertex> {
@@ -74,10 +81,14 @@ fn make_cube(size: f32) -> Vec<Vertex> {
 struct AppState<A: monarch_gpu::Api> {
     pub swapchain: A::Swapchain,
     pub dispatcher: A::Dispatcher,
+    pub resource_manager: A::ResourceManager,
     pub shader: monarch_gpu::Handle<monarch_gpu::Shader>,
     pub vertex_buffer: monarch_gpu::Handle<monarch_gpu::Buffer>,
+    pub uniform_buffer: monarch_gpu::Handle<monarch_gpu::Buffer>,
     pub texture: monarch_gpu::Handle<monarch_gpu::Texture>,
+    pub depth_texture: monarch_gpu::Handle<monarch_gpu::Texture>,
     pub bind_group: monarch_gpu::Handle<monarch_gpu::BindGroup>,
+    pub uniform_bind_group: monarch_gpu::Handle<monarch_gpu::BindGroup>,
     pub _window: winit::window::Window,
 }
 
@@ -146,7 +157,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 })
                 .expect("Failed to create swapchain");
 
-            let bind_group_layout = resource_manager
+            let texture_bind_group_layout = resource_manager
                 .create_bind_group_layout(&monarch_gpu::BindGroupLayoutDesc {
                     bindings: vec![monarch_gpu::BindingLayout {
                         binding_type: monarch_gpu::BindingType::CombinedImageSampler,
@@ -155,11 +166,22 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     }],
                     variable_binding: None,
                 })
-                .expect("Failed to create bind group layout");
+                .expect("Failed to create texture bind group layout");
+
+            let uniform_bind_group_layout = resource_manager
+                .create_bind_group_layout(&monarch_gpu::BindGroupLayoutDesc {
+                    bindings: vec![monarch_gpu::BindingLayout {
+                        binding_type: monarch_gpu::BindingType::UniformBuffer,
+                        count: 1,
+                        shader_stage: monarch_gpu::ShaderStage::Vertex,
+                    }],
+                    variable_binding: None,
+                })
+                .expect("Failed to create uniform bind group layout");
 
             let shader = resource_manager
                 .create_shader(&monarch_gpu::ShaderDesc::Graphics {
-                    debug_name: Some("triangle".to_string()),
+                    debug_name: Some("texture".to_string()),
                     vertex_shader: monarch_gpu::ShaderEntry {
                         byte_code: include_bytes!("shaders/bin/texture.vert.spv").to_vec(),
                         entry_point: "main".to_string(),
@@ -168,9 +190,17 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                         byte_code: include_bytes!("shaders/bin/texture.frag.spv").to_vec(),
                         entry_point: "main".to_string(),
                     },
-                    bind_groups: vec![bind_group_layout],
+                    bind_groups: vec![texture_bind_group_layout, uniform_bind_group_layout],
                     graphics_state: monarch_gpu::GraphicsStateDesc {
                         color_formats: vec![swapchain.image_format()],
+                        depth_stencil_format: Some(monarch_gpu::ImageFormat::D32Float),
+                        depth_test: Some(monarch_gpu::DepthTest {
+                            compare: monarch_gpu::CompareOp::Less,
+                            write: true,
+                            bounds: None,
+                            bias: None,
+                            clamp: false,
+                        }),
                         buffer_bindings: vec![monarch_gpu::BufferBinding {
                             stride: std::mem::size_of::<Vertex>() as _,
                             input_rate: monarch_gpu::InputRate::Vertex,
@@ -190,10 +220,10 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 })
                 .expect("Failed to create shader");
 
-            let cube_verts = make_cube(1.8); // AIDEV-NOTE: Increased size from 0.5 to 1.8 for visibility in clip space coordinates (-0.9 to 0.9)
+            let cube_verts = make_cube(0.5); // AIDEV-NOTE: Increased size from 0.5 to 1.8 for visibility in clip space coordinates (-0.9 to 0.9)
             let vertex_buffer = resource_manager
                 .create_buffer(&monarch_gpu::BufferDesc {
-                    debug_name: Some("vertex buffer".to_string()),
+                    debug_name: Some("cube vertex buffer".to_string()),
                     size: cube_verts.len() * std::mem::size_of::<Vertex>(),
                     usage: monarch_gpu::BufferUsage::Vertex,
                     location: monarch_gpu::MemoryLocation::CpuToGpu,
@@ -203,6 +233,15 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             resource_manager
                 .copy_slice_to_buffer(vertex_buffer, &cube_verts)
                 .expect("Failed to copy slice to buffer");
+
+            let uniform_buffer = resource_manager
+                .create_buffer(&monarch_gpu::BufferDesc {
+                    debug_name: Some("uniform buffer".to_string()),
+                    size: std::mem::size_of::<UniformBuffer>(),
+                    usage: monarch_gpu::BufferUsage::Uniform,
+                    location: monarch_gpu::MemoryLocation::CpuToGpu,
+                })
+                .expect("Failed to create uniform buffer");
 
             // AIDEV-NOTE: Asset path resolution for texture loading example - uses CARGO_MANIFEST_DIR for workspace compatibility
             let asset_path = format!("{}/examples/assets/crate.jpg", env!("CARGO_MANIFEST_DIR"));
@@ -226,6 +265,17 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     sampler: Some(monarch_gpu::SamplerDesc::default()),
                 })
                 .expect("Failed to create texture");
+
+            let depth_texture = resource_manager
+                .create_texture(&monarch_gpu::TextureDesc {
+                    debug_name: Some("depth buffer".to_string()),
+                    format: monarch_gpu::ImageFormat::D32Float,
+                    usage: monarch_gpu::ImageUsage::DepthStencil,
+                    dimensions: [720, 480, 1],
+                    mip_levels: 1,
+                    sampler: None,
+                })
+                .expect("Failed to create depth texture");
 
             let staging = resource_manager
                 .create_buffer(&monarch_gpu::BufferDesc {
@@ -313,18 +363,29 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             let bind_group = resource_manager
                 .create_bind_group(&monarch_gpu::BindGroupDesc {
-                    layout: bind_group_layout,
+                    layout: texture_bind_group_layout,
                     bindings: vec![monarch_gpu::Binding::CombinedImageSampler(texture)],
                 })
-                .expect("Failed to create bind group");
+                .expect("Failed to create texture bind group");
+
+            let uniform_bind_group = resource_manager
+                .create_bind_group(&monarch_gpu::BindGroupDesc {
+                    layout: uniform_bind_group_layout,
+                    bindings: vec![monarch_gpu::Binding::UniformBuffer(uniform_buffer)],
+                })
+                .expect("Failed to create uniform bind group");
 
             self.state = Some(AppState::<A> {
                 swapchain,
                 shader,
                 vertex_buffer,
+                uniform_buffer,
                 dispatcher,
+                resource_manager,
                 texture,
+                depth_texture,
                 bind_group,
+                uniform_bind_group,
                 _window: window,
             });
         }
@@ -348,6 +409,24 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
                 self.frame += 1;
                 let state = self.state.as_mut().unwrap();
+
+                // Calculate matrices for 3D transformation
+                let time = self.frame as f32 * 0.016; // Approximate 60 FPS
+                let model = Mat4::from_rotation_y(time * 0.5); // Rotate around Y axis
+                let view = Mat4::look_at_rh(Vec3::new(0.0, 0.0, 3.0), Vec3::ZERO, Vec3::Y);
+                let proj = Mat4::perspective_rh(45.0_f32.to_radians(), 720.0 / 480.0, 0.1, 100.0);
+                let mvp = proj * view * model;
+
+                // Update uniform buffer with new MVP matrix
+                let uniform_data = UniformBuffer {
+                    mvp_matrix: mvp.to_cols_array_2d(),
+                };
+                
+                // Update uniform buffer with new MVP matrix
+                state.resource_manager
+                    .copy_slice_to_buffer(state.uniform_buffer, &[uniform_data])
+                    .expect("Failed to update uniform buffer");
+
                 let frame = state
                     .dispatcher
                     .begin_frame(monarch_gpu::BeginFrameDesc {
@@ -365,24 +444,27 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                             scissor: None,
                         },
                         color_attachments: vec![frame_image],
-                        depth_stencil_attachment: None,
+                        depth_stencil_attachment: Some(state.depth_texture),
                     })
                     .expect("Failed to begin rendering");
 
                 pass_renderer
                     .draw(&monarch_gpu::DrawDesc::Graphics {
                         shader: state.shader,
-                        triangles: 12, // AIDEV-NOTE: Restored to 12 triangles for full cube
+                        triangles: 12,
                         vertex_offset: 0,
                         index_offset: 0,
                         vertex_buffer: Some(state.vertex_buffer),
                         index_buffer: None,
-                        bind_groups: vec![state.bind_group],
+                        bind_groups: vec![state.bind_group, state.uniform_bind_group],
                     })
                     .expect("Failed to draw");
 
                 frame.end_rendering(pass_renderer).expect("Failed to end rendering");
                 frame.submit().expect("Failed to submit frame");
+                
+                // Request the next frame to continue the animation
+                state._window.request_redraw();
             },
             _ => (),
         }

@@ -1,9 +1,7 @@
 use log::error;
 
 use super::{
-    allocation::Allocation,
-    memory_block::{MemoryBlock, MemoryBlockCreateDesc},
-    types::{AllocationCreateDesc, AllocationError, DeviceAllocator},
+    allocation::Allocation, memory_block::{MemoryBlock, MemoryBlockCreateDesc}, types::{AllocationCreateDesc, AllocationError, DeviceAllocator},
 };
 
 #[derive(Debug)]
@@ -40,8 +38,7 @@ impl<D: DeviceAllocator> BlockHeap<D> {
                 .enumerate()
                 .filter_map(|(i, x)| x.as_mut().map(|x| (i, x)))
             {
-                let allocation = mem_block.sub_allocator.allocate(size);
-                if allocation.is_valid() {
+                if let Ok(allocation) = mem_block.sub_allocator.allocate(size) {
                     return Ok(Allocation {
                         sub_allocation: allocation,
                         size,
@@ -60,6 +57,7 @@ impl<D: DeviceAllocator> BlockHeap<D> {
         } else {
             self.block_size
         };
+
         let mut mem_block = MemoryBlock::new(MemoryBlockCreateDesc {
             device,
             size: block_size,
@@ -69,11 +67,11 @@ impl<D: DeviceAllocator> BlockHeap<D> {
             scheme: create_desc.scheme,
         })?;
 
-        let sub_allocation = mem_block.sub_allocator.allocate(size);
-        if !sub_allocation.is_valid() {
-            error!("Failed to allocate {} bytes from memory block.", size);
-            return Err(AllocationError::OutOfMemory);
-        }
+        let sub_allocation = mem_block.sub_allocator.allocate(size)
+            .map_err(|e| {
+                error!("Failed to allocate {} bytes from memory block: {}", size, e);
+                AllocationError::OutOfMemory
+            })?;
 
         let mut block_index = None;
         for (i, block) in self.memory_blocks.iter().enumerate() {
