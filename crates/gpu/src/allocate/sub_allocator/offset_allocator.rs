@@ -40,6 +40,7 @@
 use log::debug;
 use std::fmt;
 use std::num::NonZeroU32;
+use thiserror::Error;
 
 use super::super::small_float::SmallFloat;
 
@@ -181,59 +182,23 @@ impl fmt::Display for NodeIndex {
 }
 
 /// Comprehensive error types for allocation operations
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AllocError {
+#[derive(Error, Debug, Clone, PartialEq, Eq)]
+pub enum OffsetAllocError {
     /// No space available for the requested allocation size
+    #[error("Out of memory: requested {requested_size} bytes, {available_space} bytes available, largest free block {largest_free_block} bytes")]
     OutOfMemory {
         requested_size: u32,
         available_space: u32,
         largest_free_block: u32,
     },
     /// No free node slots available (allocator capacity exceeded)
+    #[error("Out of allocation slots: maximum {max_allocations} allocations supported")]
     OutOfNodes { max_allocations: u32 },
     /// Invalid allocation size (typically 0 or exceeding total capacity)
+    #[error("Invalid allocation size: {requested_size} bytes (max: {max_size} bytes)")]
     InvalidSize { requested_size: u32, max_size: u32 },
 }
 
-impl fmt::Display for AllocError {
-    fn fmt(
-        &self,
-        f: &mut fmt::Formatter<'_>,
-    ) -> fmt::Result {
-        match self {
-            AllocError::OutOfMemory {
-                requested_size,
-                available_space,
-                largest_free_block,
-            } => {
-                write!(
-                    f,
-                    "Out of memory: requested {} bytes, {} bytes available, largest free block {} bytes",
-                    requested_size, available_space, largest_free_block
-                )
-            },
-            AllocError::OutOfNodes { max_allocations } => {
-                write!(
-                    f,
-                    "Out of allocation slots: maximum {} allocations supported",
-                    max_allocations
-                )
-            },
-            AllocError::InvalidSize {
-                requested_size,
-                max_size,
-            } => {
-                write!(
-                    f,
-                    "Invalid allocation size: {} bytes (max: {} bytes)",
-                    requested_size, max_size
-                )
-            },
-        }
-    }
-}
-
-impl std::error::Error for AllocError {}
 
 /// A successful memory allocation result from the offset allocator.
 ///
@@ -554,16 +519,16 @@ impl OffsetAllocator {
     pub fn new(
         total_size: u32,
         max_allocations: u32,
-    ) -> Result<Self, AllocError> {
+    ) -> Result<Self, OffsetAllocError> {
         if total_size == 0 {
-            return Err(AllocError::InvalidSize {
+            return Err(OffsetAllocError::InvalidSize {
                 requested_size: 0,
                 max_size: u32::MAX,
             });
         }
 
         if max_allocations == 0 {
-            return Err(AllocError::OutOfNodes { max_allocations: 0 });
+            return Err(OffsetAllocError::OutOfNodes { max_allocations: 0 });
         }
 
         let mut allocator = Self {
@@ -624,23 +589,23 @@ impl OffsetAllocator {
     pub fn allocate(
         &mut self,
         size: u32,
-    ) -> Result<OffsetAllocation, AllocError> {
+    ) -> Result<OffsetAllocation, OffsetAllocError> {
         if size == 0 {
-            return Err(AllocError::InvalidSize {
+            return Err(OffsetAllocError::InvalidSize {
                 requested_size: size,
                 max_size: self.total_size,
             });
         }
 
         if size > self.total_size {
-            return Err(AllocError::InvalidSize {
+            return Err(OffsetAllocError::InvalidSize {
                 requested_size: size,
                 max_size: self.total_size,
             });
         }
 
         if self.free_node_stack.is_empty() {
-            return Err(AllocError::OutOfNodes {
+            return Err(OffsetAllocError::OutOfNodes {
                 max_allocations: self.max_allocations,
             });
         }
@@ -655,7 +620,7 @@ impl OffsetAllocator {
             .find_suitable_bin(min_top_bin_index, min_leaf_bin_index)
             .ok_or_else(|| {
                 let report = self.storage_report();
-                AllocError::OutOfMemory {
+                OffsetAllocError::OutOfMemory {
                     requested_size: size,
                     available_space: report.total_free_space,
                     largest_free_block: report.largest_free_region,
@@ -668,6 +633,13 @@ impl OffsetAllocator {
 
         let node_total_size = self.nodes[node_index.as_usize()].data_size;
         let data_offset = self.nodes[node_index.as_usize()].data_offset;
+        let remainder_size = node_total_size - size;
+
+        if remainder_size > 0 && self.free_node_stack.is_empty() {
+            return Err(OffsetAllocError::OutOfNodes {
+                max_allocations: self.max_allocations,
+            });
+        }
 
         // Remove the node from its bin and mark it as used
         self.remove_node_from_bin(node_index, bin_index)?;
@@ -676,7 +648,6 @@ impl OffsetAllocator {
         debug!("Free storage: {} (-{}) (allocate)", self.free_storage, node_total_size);
 
         // If there's leftover space, create a new free block
-        let remainder_size = node_total_size - size;
         if remainder_size > 0 {
             let remainder_offset = data_offset + size;
             if let Ok(new_node_index) = self.insert_node_into_bin(remainder_size, remainder_offset) {
@@ -884,8 +855,8 @@ impl OffsetAllocator {
         &mut self,
         size: u32,
         data_offset: u32,
-    ) -> Result<NodeIndex, AllocError> {
-        let node_index = self.free_node_stack.pop().ok_or(AllocError::OutOfNodes {
+    ) -> Result<NodeIndex, OffsetAllocError> {
+        let node_index = self.free_node_stack.pop().ok_or(OffsetAllocError::OutOfNodes {
             max_allocations: self.max_allocations,
         })?;
 
@@ -932,7 +903,7 @@ impl OffsetAllocator {
         &mut self,
         node_index: NodeIndex,
         bin_index: BinIndex,
-    ) -> Result<(), AllocError> {
+    ) -> Result<(), OffsetAllocError> {
         let node = &self.nodes[node_index.as_usize()];
         let prev = node.bin_list_prev;
         let next = node.bin_list_next;
@@ -1012,10 +983,10 @@ impl OffsetAllocator {
     fn find_node_bin(
         &self,
         node_index: NodeIndex,
-    ) -> Result<BinIndex, AllocError> {
+    ) -> Result<BinIndex, OffsetAllocError> {
         let node = &self.nodes[node_index.as_usize()];
         if node.is_used() {
-            return Err(AllocError::InvalidSize {
+            return Err(OffsetAllocError::InvalidSize {
                 requested_size: 0,
                 max_size: 0,
             });
@@ -1299,14 +1270,14 @@ mod tests {
 
         // Test zero-size allocation
         match allocator.allocate(0) {
-            Err(AllocError::InvalidSize { requested_size: 0, .. }) => {},
+            Err(OffsetAllocError::InvalidSize { requested_size: 0, .. }) => {},
             other => panic!("Expected InvalidSize error for zero allocation, got: {:?}", other),
         }
 
         // Test oversized allocation
         let oversized = allocator.total_size() + 1;
         match allocator.allocate(oversized) {
-            Err(AllocError::InvalidSize {
+            Err(OffsetAllocError::InvalidSize {
                 requested_size,
                 max_size,
             }) => {
@@ -1327,7 +1298,7 @@ mod tests {
 
         // Try to allocate more than remaining space
         match allocator.allocate(200) {
-            Err(AllocError::OutOfMemory {
+            Err(OffsetAllocError::OutOfMemory {
                 requested_size: 200, ..
             }) => {},
             other => panic!("Expected OutOfMemory error, got: {:?}", other),
@@ -1357,11 +1328,11 @@ mod tests {
                 Ok(allocation) => {
                     allocations.push(allocation);
                 },
-                Err(AllocError::OutOfNodes { max_allocations }) => {
+                Err(OffsetAllocError::OutOfNodes { max_allocations }) => {
                     assert_eq!(max_allocations, max_allocs);
                     break;
                 },
-                Err(AllocError::OutOfMemory { .. }) => {
+                Err(OffsetAllocError::OutOfMemory { .. }) => {
                     panic!("Should have hit node limit before memory limit with 1-byte allocations");
                 },
                 Err(other) => {
@@ -1405,7 +1376,7 @@ mod tests {
                         panic!("Too many successful allocations - node limit not reached");
                     }
                 },
-                Err(AllocError::OutOfNodes { .. }) => {
+                Err(OffsetAllocError::OutOfNodes { .. }) => {
                     break; // Hit the limit as expected
                 },
                 Err(other) => {
@@ -1420,7 +1391,7 @@ mod tests {
 
         // Next allocation should fail with OutOfNodes
         match allocator.allocate(50) {
-            Err(AllocError::OutOfNodes { max_allocations }) => {
+            Err(OffsetAllocError::OutOfNodes { max_allocations }) => {
                 assert_eq!(max_allocations, max_allocs);
             },
             Ok(_) => panic!("Allocation should fail at max_allocations boundary"),
@@ -1440,7 +1411,7 @@ mod tests {
         // But trying to allocate two more should fail again
         allocations.push(new_allocation);
         match allocator.allocate(25) {
-            Err(AllocError::OutOfNodes { .. }) => {
+            Err(OffsetAllocError::OutOfNodes { .. }) => {
                 // Expected
             },
             Ok(_) => panic!("Second allocation should fail again"),
@@ -1469,11 +1440,11 @@ mod tests {
                 Ok(allocation) => {
                     allocations.push(allocation);
                 },
-                Err(AllocError::OutOfNodes { max_allocations }) => {
+                Err(OffsetAllocError::OutOfNodes { max_allocations }) => {
                     assert_eq!(max_allocations, max_allocs);
                     break;
                 },
-                Err(AllocError::OutOfMemory { .. }) => {
+                Err(OffsetAllocError::OutOfMemory { .. }) => {
                     // This might happen if we actually fill up memory before hitting node limit
                     // But with our sizes and total memory, nodes should be exhausted first
                     if allocations.len() < (max_allocs as usize - 2) {

@@ -20,5 +20,6 @@ test-log = "0.2.13"
 thiserror = "1.0.40"
 
 [dev-dependencies]
+glam = "0.27.0"
 image = "0.25.5"
 winit = "0.30.5"

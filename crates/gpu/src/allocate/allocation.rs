@@ -14,6 +14,7 @@ pub struct Allocation<Memory: DeviceMemory> {
     pub(crate) name: Option<Box<str>>,
 }
 
+#[derive(Debug)]
 pub struct MappedAllocation {
     pub ptr: *mut u8,
     pub size: usize,
@@ -25,8 +26,13 @@ impl<Memory: DeviceMemory> Allocation<Memory> {
             return None;
         }
 
+        // AIDEV-NOTE: For sub-allocated buffers, we must offset the pointer to the actual
+        // sub-allocation within the larger memory block, not return the base pointer
+        let base_ptr: *mut u8 = self.mapped_ptr()?.cast().as_ptr();
+        let offset_ptr = unsafe { base_ptr.add(self.offset() as usize) };
+
         Some(MappedAllocation {
-            ptr: self.mapped_ptr()?.cast().as_ptr(),
+            ptr: offset_ptr,
             size: self.size as usize,
         })
     }
@@ -61,9 +67,6 @@ impl<Memory: DeviceMemory> Allocation<Memory> {
         }
     }
 
-    pub fn is_null(&self) -> bool {
-        !self.sub_allocation.is_valid()
-    }
 
     fn mapped_ptr(&self) -> Option<std::ptr::NonNull<std::ffi::c_void>> {
         self.device_memory.mapped_ptr().map(|SendSyncPtr(p)| p)

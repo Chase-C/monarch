@@ -2,15 +2,24 @@ pub mod dedicated_allocator;
 pub mod offset_allocator;
 
 pub use dedicated_allocator::*;
+use log::debug;
 pub use offset_allocator::*;
+use thiserror::Error;
 
 type Alignment = u32;
+
+#[derive(Error, Debug)]
+pub enum SubAllocatorError {
+    #[error("Offset allocator error: {0}")]
+    Offset(#[from] OffsetAllocError),
+    #[error("Dedicated allocator error: {0}")]
+    Dedicated(#[from] DedicatedAllocatorError),
+}
 
 #[derive(Debug)]
 pub enum SubAllocation {
     Offset(OffsetAllocation),
     Dedicated,
-    Invalid,
 }
 
 #[derive(Debug)]
@@ -20,12 +29,6 @@ pub enum SubAllocator {
 }
 
 impl SubAllocation {
-    pub fn is_valid(&self) -> bool {
-        match self {
-            Self::Invalid => false,
-            _ => true,
-        }
-    }
 
     pub fn offset(&self) -> u32 {
         match self {
@@ -42,38 +45,7 @@ impl SubAllocation {
     }
 }
 
-impl From<Option<OffsetAllocation>> for SubAllocation {
-    fn from(allocation: Option<OffsetAllocation>) -> Self {
-        match allocation {
-            Some(allocation) => SubAllocation::Offset(allocation),
-            None => SubAllocation::Invalid,
-        }
-    }
-}
 
-impl From<Result<OffsetAllocation, AllocError>> for SubAllocation {
-    fn from(result: Result<OffsetAllocation, AllocError>) -> Self {
-        match result {
-            Ok(allocation) => SubAllocation::Offset(allocation),
-            Err(_) => SubAllocation::Invalid,
-        }
-    }
-}
-
-impl From<Option<DedicatedAllocation>> for SubAllocation {
-    fn from(allocation: Option<DedicatedAllocation>) -> Self {
-        match allocation {
-            Some(_) => SubAllocation::Dedicated,
-            None => SubAllocation::Invalid,
-        }
-    }
-}
-
-impl Default for SubAllocation {
-    fn default() -> Self {
-        Self::Invalid
-    }
-}
 
 impl SubAllocator {
     pub fn new(
@@ -87,7 +59,7 @@ impl SubAllocator {
             // AIDEV-NOTE: Scale total size to alignment units for OffsetAllocator
             let size_in_units = (size + alignment - 1) / alignment;
             Self::Offset(
-                OffsetAllocator::new(size_in_units, 1024 * 1024).expect("Failed to create offset allocator"),
+                OffsetAllocator::new(size_in_units, 8 * 1024).expect("Failed to create offset allocator"),
                 alignment,
             )
         }
@@ -96,14 +68,18 @@ impl SubAllocator {
     pub fn allocate(
         &mut self,
         size: u32,
-    ) -> SubAllocation {
+    ) -> Result<SubAllocation, SubAllocatorError> {
         match self {
             Self::Offset(offset, alignment) => {
                 // AIDEV-NOTE: Scale size to alignment units - each unit in OffsetAllocator represents alignment bytes
                 let aligned_units = (size + *alignment - 1) / *alignment;
-                offset.allocate(aligned_units).into()
+                let allocation = offset.allocate(aligned_units)?;
+                Ok(SubAllocation::Offset(allocation))
             },
-            Self::Dedicated(dedicated) => dedicated.allocate(size).into(),
+            Self::Dedicated(dedicated) => {
+                dedicated.allocate(size)?;
+                Ok(SubAllocation::Dedicated)
+            },
         }
     }
 
