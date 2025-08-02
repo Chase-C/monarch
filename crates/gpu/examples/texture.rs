@@ -255,35 +255,32 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 panic!("Failed to load texture image!")
             }
 
+            // AIDEV-NOTE: Using new ash-style chainable builder - no .build() needed!
             let texture = resource_manager
-                .create_texture(&monarch_gpu::TextureDesc {
-                    debug_name: Some("texture".to_string()),
-                    format: monarch_gpu::ImageFormat::R8G8B8A8Unorm,
-                    usage: monarch_gpu::ImageUsage::Sampled | monarch_gpu::ImageUsage::TransferDst,
-                    dimensions: [image_width, image_height, 1],
-                    mip_levels: 1,
-                    sampler: Some(monarch_gpu::SamplerDesc::default()),
-                })
+                .create_texture(&monarch_gpu::TextureDesc::default()
+                    .debug_name("texture")  // &str -> Option<String> via Into
+                    .format(monarch_gpu::ImageFormat::R8G8B8A8Unorm)
+                    .usage(monarch_gpu::ImageUsage::Sampled | monarch_gpu::ImageUsage::TransferDst)
+                    .dimensions([image_width, image_height, 1])
+                    .mip_levels(1)
+                    .sampler(Some(monarch_gpu::SamplerDesc::default())))
                 .expect("Failed to create texture");
 
             let depth_texture = resource_manager
-                .create_texture(&monarch_gpu::TextureDesc {
-                    debug_name: Some("depth buffer".to_string()),
-                    format: monarch_gpu::ImageFormat::D32Float,
-                    usage: monarch_gpu::ImageUsage::DepthStencil,
-                    dimensions: [720, 480, 1],
-                    mip_levels: 1,
-                    sampler: None,
-                })
+                .create_texture(&monarch_gpu::TextureDesc::default()
+                    .debug_name("depth buffer")
+                    .format(monarch_gpu::ImageFormat::D32Float)
+                    .usage(monarch_gpu::ImageUsage::DepthStencil)
+                    .dimensions([720, 480, 1])
+                    .mip_levels(1))
                 .expect("Failed to create depth texture");
 
             let staging = resource_manager
-                .create_buffer(&monarch_gpu::BufferDesc {
-                    debug_name: Some("Staging Buffer".into()),
-                    size: image_size as _,
-                    usage: monarch_gpu::BufferUsage::TransferSrc,
-                    location: monarch_gpu::MemoryLocation::CpuToGpu,
-                })
+                .create_buffer(&monarch_gpu::BufferDesc::default()
+                    .debug_name("Staging Buffer")
+                    .size(image_size as _)
+                    .usage(monarch_gpu::BufferUsage::TransferSrc)
+                    .location(monarch_gpu::MemoryLocation::CpuToGpu))
                 .expect("Failed to create staging buffer");
 
             resource_manager

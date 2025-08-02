@@ -40,6 +40,7 @@ macro_rules! par {
 pub mod task;
 pub use task::Task;
 
+#[derive(monarch_builder_macro::ChainableBuilder)]
 pub struct LoopConfig {
     pub target_frame_time: Duration,
     pub max_frame_time: Duration,
@@ -51,6 +52,20 @@ impl Default for LoopConfig {
             target_frame_time: Duration::from_secs_f64(1.0 / 60.0), // 60 FPS
             max_frame_time: Duration::from_secs_f64(1.0 / 10.0),    // Never slower than 10 FPS
         }
+    }
+}
+
+impl LoopConfig {
+    /// Set target FPS (convenience method)
+    pub fn target_fps(mut self, fps: f64) -> Self {
+        self.target_frame_time = Duration::from_secs_f64(1.0 / fps);
+        self
+    }
+    
+    /// Set max FPS (convenience method)  
+    pub fn max_fps(mut self, fps: f64) -> Self {
+        self.max_frame_time = Duration::from_secs_f64(1.0 / fps);
+        self
     }
 }
 
