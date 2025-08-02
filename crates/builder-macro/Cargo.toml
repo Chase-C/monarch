@@ -1,0 +1,16 @@
+[package]
+name = "monarch-builder-macro"
+version = "0.1.0"
+edition = "2021"
+description = "Proc macro for generating ash-style chainable builders"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn = { version = "2.0", features = ["full"] }
+quote = "1.0"
+proc-macro2 = "1.0"
+
+[dev-dependencies]
+trybuild = "1.0"
