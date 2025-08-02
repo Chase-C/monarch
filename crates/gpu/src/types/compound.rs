@@ -99,8 +99,9 @@ pub struct SubpassDesc {
     pub color_inputs: Vec<usize>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct SamplerDesc {
+    #[builder(into)]
     pub debug_name: Option<String>,
     pub mag_filter: Filter,
     pub min_filter: Filter,
@@ -109,8 +110,9 @@ pub struct SamplerDesc {
     pub enable_anisotropy: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct TextureDesc {
+    #[builder(into)]
     pub debug_name: Option<String>,
     pub dimensions: [u32; 3],
     pub mip_levels: u32,
@@ -119,8 +121,9 @@ pub struct TextureDesc {
     pub sampler: Option<SamplerDesc>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct BufferDesc {
+    #[builder(into)]
     pub debug_name: Option<String>,
     pub size: usize,
     pub usage: BufferUsage,
