@@ -1,0 +1,175 @@
+use crate::types::{
+    core::Rgba,
+    graphics::{
+        ImageFormat, InputRate, PrimitiveTopology, FrontFace, PolygonMode, 
+        CompareOp, StencilOp, BlendFactor, BlendOp,
+        BindingType, ShaderStage
+    },
+    handles::{Handle, BindGroupLayout},
+};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ShaderDesc {
+    Graphics {
+        debug_name: Option<String>,
+        vertex_shader: ShaderEntry,
+        fragment_shader: ShaderEntry,
+        bind_groups: Vec<Handle<BindGroupLayout>>,
+        graphics_state: GraphicsStateDesc,
+    },
+    Compute {
+        debug_name: Option<String>,
+        compute_shader: ShaderEntry,
+        bind_groups: Vec<Handle<BindGroupLayout>>,
+    },
+    Mesh {
+        debug_name: Option<String>,
+        task_shader: Option<ShaderEntry>, // Task shaders are optional
+        mesh_shader: ShaderEntry,
+        fragment_shader: ShaderEntry,
+        bind_groups: Vec<Handle<BindGroupLayout>>,
+        graphics_state: GraphicsStateDesc,
+    },
+}
+
+impl Default for ShaderDesc {
+    fn default() -> Self {
+        Self::Graphics {
+            debug_name: None,
+            vertex_shader: ShaderEntry::default(),
+            fragment_shader: ShaderEntry::default(),
+            bind_groups: Vec::new(),
+            graphics_state: GraphicsStateDesc::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GraphicsStateDesc {
+    pub depth_test: Option<DepthTest>,
+    pub stencil_test: Option<StencilTest>,
+    pub blend_state: Option<BlendState>,
+    pub primitive_topology: PrimitiveTopology,
+    pub enable_cull: bool,
+    pub front_face: FrontFace,
+    pub line_width: f32,
+    pub polygon_mode: PolygonMode,
+    pub buffer_bindings: Vec<BufferBinding>,
+    pub color_formats: Vec<ImageFormat>,
+    pub depth_stencil_format: Option<ImageFormat>,
+}
+
+impl Default for GraphicsStateDesc {
+    fn default() -> Self {
+        Self {
+            depth_test: None,
+            stencil_test: None,
+            blend_state: None,
+            primitive_topology: PrimitiveTopology::TriangleList,
+            enable_cull: false,
+            front_face: FrontFace::Clockwise,
+            line_width: 1.0,
+            polygon_mode: PolygonMode::Fill,
+            buffer_bindings: Vec::new(),
+            color_formats: Vec::new(),
+            depth_stencil_format: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShaderEntry {
+    pub byte_code: Vec<u8>,
+    pub entry_point: String,
+}
+
+impl Default for ShaderEntry {
+    fn default() -> Self {
+        Self {
+            byte_code: Vec::new(),
+            entry_point: "main".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BufferAttributes {
+    pub offset: u32,
+    pub format: ImageFormat,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BufferBinding {
+    pub stride: u32,
+    pub attributes: Vec<BufferAttributes>,
+    pub input_rate: InputRate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DepthBias {
+    pub constant_factor: f32,
+    pub clamp: f32,
+    pub slope_factor: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DepthBounds {
+    pub min: f32,
+    pub max: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DepthTest {
+    pub compare: CompareOp,
+    pub write: bool,
+    pub bounds: Option<DepthBounds>,
+    pub bias: Option<DepthBias>,
+    pub clamp: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StencilOpDesc {
+    pub compare: CompareOp,
+    pub fail: StencilOp,
+    pub pass: StencilOp,
+    pub depth_fail: StencilOp,
+    pub compare_mask: u32,
+    pub write_mask: u32,
+    pub reference: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StencilTest {
+    pub front: StencilOpDesc,
+    pub back: StencilOpDesc,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BlendAttachment {
+    pub src_color_factor: BlendFactor,
+    pub dst_color_factor: BlendFactor,
+    pub color_op: BlendOp,
+    pub src_alpha_factor: BlendFactor,
+    pub dst_alpha_factor: BlendFactor,
+    pub alpha_op: BlendOp,
+    pub color_write_mask: u8,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BlendState {
+    pub attachments: Vec<Option<BlendAttachment>>,
+    pub constant_color: Option<Rgba<f32>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BindingLayout {
+    pub binding_type: BindingType,
+    pub count: u32,
+    pub shader_stage: ShaderStage,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BindGroupLayoutDesc {
+    pub bindings: Vec<BindingLayout>,
+    pub variable_binding: Option<BindingLayout>,
+}
