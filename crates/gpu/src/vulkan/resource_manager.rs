@@ -1,5 +1,4 @@
 use ash::{util::read_spv, vk};
-use log::debug;
 use std::{
     error::Error,
     ffi::CString,
@@ -479,9 +478,14 @@ impl ResourceManager for VulkanResourceManager {
 
         Ok(())
     }
+
+    fn capabilities(&self) -> &types::DeviceCapabilities {
+        &self.device.capabilities
+    }
 }
 
 impl VulkanResourceManager {
+
     /// AIDEV-NOTE: Helper method to prepare bind group layouts for pipeline creation.
     /// Returns (descriptor_set_layouts, bind_group_layouts_guard) to avoid code duplication
     /// across graphics, compute, and mesh pipeline creation functions.

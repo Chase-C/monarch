@@ -55,6 +55,7 @@ pub(crate) struct DeviceShared {
     pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
     pub(crate) resources: RwLock<VulkanResources>,
     pub(crate) mesh_shader_ext: Option<mesh_shader::Device>,
+    pub(crate) capabilities: DeviceCapabilities,
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -442,9 +443,10 @@ impl Renderer for VulkanRenderer {
 
     fn create_device(
         &self,
-        device_id: DeviceId,
-        dispatcher_descs: Vec<DispatcherDesc>,
+        create_desc: DeviceCreateDesc,
     ) -> Result<DeviceResources<Self::A>, Box<dyn Error>> {
+        let DeviceCreateDesc { device_id, dispatcher_descs, extensions } = create_desc;
+        
         let physical_devices = unsafe {
             self.renderer
                 .instance
@@ -568,13 +570,69 @@ impl Renderer for VulkanRenderer {
             })
             .collect::<Vec<_>>();
 
-        let device_extension_names_raw = [
+        // Required extensions - these must be available for device creation to succeed
+        let required_extensions = vec![
             buffer_device_address::NAME.as_ptr(),
             dynamic_rendering::NAME.as_ptr(),
             swapchain::NAME.as_ptr(),
             synchronization2::NAME.as_ptr(),
-            mesh_shader::NAME.as_ptr(),
         ];
+        
+        // AIDEV-NOTE: First validate required extensions - these must be available
+        Self::validate_device_extensions(&self.renderer.instance, *physical_device, &required_extensions)
+            .map_err(|e| Box::new(e) as Box<dyn Error>)?;
+
+        // Check availability of optional extensions and update flags accordingly
+        let available_extensions = unsafe {
+            self.renderer.instance
+                .enumerate_device_extension_properties(*physical_device)
+                .map_err(|source| DeviceCreationError::ExtensionEnumeration { source })?
+        };
+        
+        let available_extension_names: Vec<String> = available_extensions
+            .iter()
+            .map(|ext| {
+                unsafe { CStr::from_ptr(ext.extension_name.as_ptr()) }
+                    .to_string_lossy()
+                    .to_string()
+            })
+            .collect();
+        
+        // Check mesh shader availability and update enable flag
+        let mesh_shader_name = unsafe { CStr::from_ptr(mesh_shader::NAME.as_ptr()) }
+            .to_string_lossy()
+            .to_string();
+        
+        // Handle mesh shader extension based on preference
+        let mesh_shader_available = available_extension_names.contains(&mesh_shader_name);
+        let enable_mesh_shaders = match extensions.mesh_shaders {
+            ExtensionPreference::Disabled => false,
+            ExtensionPreference::Optional => {
+                if mesh_shader_available {
+                    debug!("Mesh shader extension available and enabled (optional)");
+                    true
+                } else {
+                    debug!("Mesh shader extension requested as optional but not available on this device");
+                    false
+                }
+            },
+            ExtensionPreference::Required => {
+                if mesh_shader_available {
+                    debug!("Mesh shader extension available and enabled (required)");
+                    true
+                } else {
+                    return Err(Box::new(DeviceCreationError::MissingExtension {
+                        extension: mesh_shader_name,
+                    }));
+                }
+            },
+        };
+        
+        // Build final extension list
+        let mut device_extension_names_raw = required_extensions;
+        if enable_mesh_shaders {
+            device_extension_names_raw.push(mesh_shader::NAME.as_ptr());
+        }
 
         let features = vk::PhysicalDeviceFeatures::default()
             .shader_clip_distance(true)
@@ -592,21 +650,22 @@ impl Renderer for VulkanRenderer {
             .mesh_shader(true)
             .task_shader(true);
 
-        // AIDEV-NOTE: Validate extensions and features before creating device to provide better error messages
-        Self::validate_device_extensions(&self.renderer.instance, *physical_device, &device_extension_names_raw)
-            .map_err(|e| Box::new(e) as Box<dyn Error>)?;
+        // Skip feature validation for now since we handle optional features at extension level
+        // TODO: Could add granular feature validation here in the future if needed
 
-        Self::validate_device_features(&self.renderer.instance, *physical_device)
-            .map_err(|e| Box::new(e) as Box<dyn Error>)?;
-
-        let device_create_info = vk::DeviceCreateInfo::default()
+        // Build device create info with conditional feature chaining
+        let mut device_create_info = vk::DeviceCreateInfo::default()
             .queue_create_infos(&queue_create_infos)
             .enabled_extension_names(&device_extension_names_raw)
             .enabled_features(&features)
             .push_next(&mut dynamic_rendering_feature)
             .push_next(&mut synchronization2_feature)
-            .push_next(&mut buffer_device_address_feature)
-            .push_next(&mut mesh_shader_features);
+            .push_next(&mut buffer_device_address_feature);
+        
+        // Only add mesh shader features if the extension is enabled
+        if enable_mesh_shaders {
+            device_create_info = device_create_info.push_next(&mut mesh_shader_features);
+        }
 
         let device = unsafe {
             self.renderer
@@ -622,8 +681,12 @@ impl Renderer for VulkanRenderer {
                 .get_physical_device_memory_properties(*physical_device)
         };
 
-        // Load mesh shader extension if available
-        let mesh_shader_ext = Some(mesh_shader::Device::new(&self.renderer.instance, &device));
+        // Load mesh shader extension only if it was enabled
+        let mesh_shader_ext = if enable_mesh_shaders {
+            Some(mesh_shader::Device::new(&self.renderer.instance, &device))
+        } else {
+            None
+        };
 
         let device_shared = Arc::new(DeviceShared {
             device,
@@ -632,6 +695,9 @@ impl Renderer for VulkanRenderer {
             physical_device: *physical_device,
             resources: RwLock::<VulkanResources>::default(),
             mesh_shader_ext,
+            capabilities: DeviceCapabilities {
+                mesh_shaders: enable_mesh_shaders,
+            },
         });
 
         let allocator = Arc::new(RwLock::new(Allocator::new(AllocatorCreateDesc {
