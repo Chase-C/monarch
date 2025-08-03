@@ -6,9 +6,10 @@ Monarch is a high-performance game development platform built in Rust, designed 
 
 ## Project Context
 
-Monarch is a Rust game development platform with (currently) two main components:
+Monarch is a Rust game development platform with (currently) three main components:
 - **monarch-core**: Task system with sequential/parallel composition macros and event loop
 - **monarch-gpu**: Vulkan-based graphics API with resource management and rendering
+- **monarch-builder-macro**: Procedural macro for generating ash-style chainable builder patterns
 
 ### File Structure
 
@@ -17,6 +18,9 @@ monarch/
 ├── Cargo.toml           # Workspace configuration
 ├── CLAUDE.md            # Project documentation and AI instructions
 ├── crates/              # Main workspace members
+│   ├── builder-macro/   # Procedural macros for builder patterns
+│   │   ├── src/         # Macro implementation
+│   │   └── tests/       # Macro tests
 │   ├── core/            # Task system and event loop
 │   │   ├── src/         # Core library implementation
 │   │   ├── examples/    # Usage examples
