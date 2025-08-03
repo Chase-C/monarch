@@ -2,7 +2,6 @@ pub mod dedicated_allocator;
 pub mod offset_allocator;
 
 pub use dedicated_allocator::*;
-use log::debug;
 pub use offset_allocator::*;
 use thiserror::Error;
 

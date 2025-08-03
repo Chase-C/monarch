@@ -443,12 +443,9 @@ impl Renderer for VulkanRenderer {
 
     fn create_device(
         &self,
-        device_id: DeviceId,
-        dispatcher_descs: Vec<DispatcherDesc>,
-        optional_extensions: Option<OptionalExtensions>,
+        create_desc: DeviceCreateDesc,
     ) -> Result<DeviceResources<Self::A>, Box<dyn Error>> {
-        // Use default configuration if none provided (backward compatibility)
-        let optional_extensions = optional_extensions.unwrap_or_default();
+        let DeviceCreateDesc { device_id, dispatcher_descs, optional_extensions } = create_desc;
         
         let physical_devices = unsafe {
             self.renderer
@@ -606,16 +603,35 @@ impl Renderer for VulkanRenderer {
             .to_string_lossy()
             .to_string();
         
-        let enable_mesh_shaders = optional_extensions.mesh_shaders && 
-            available_extension_names.contains(&mesh_shader_name);
+        // Handle mesh shader extension based on preference
+        let mesh_shader_available = available_extension_names.contains(&mesh_shader_name);
+        let enable_mesh_shaders = match optional_extensions.mesh_shaders {
+            ExtensionPreference::Disabled => false,
+            ExtensionPreference::Optional => {
+                if mesh_shader_available {
+                    debug!("Mesh shader extension available and enabled (optional)");
+                    true
+                } else {
+                    debug!("Mesh shader extension requested as optional but not available on this device");
+                    false
+                }
+            },
+            ExtensionPreference::Required => {
+                if mesh_shader_available {
+                    debug!("Mesh shader extension available and enabled (required)");
+                    true
+                } else {
+                    return Err(Box::new(DeviceCreationError::MissingExtension {
+                        extension: mesh_shader_name,
+                    }));
+                }
+            },
+        };
         
         // Build final extension list
         let mut device_extension_names_raw = required_extensions;
         if enable_mesh_shaders {
             device_extension_names_raw.push(mesh_shader::NAME.as_ptr());
-            debug!("Mesh shader extension available and enabled");
-        } else if optional_extensions.mesh_shaders {
-            debug!("Mesh shader extension requested but not available on this device");
         }
 
         let features = vk::PhysicalDeviceFeatures::default()

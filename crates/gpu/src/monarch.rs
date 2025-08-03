@@ -147,18 +147,14 @@ pub trait Renderer {
     ///
     /// # Arguments
     ///
-    /// * `device_id` - ID of the physical device to use
-    /// * `dispatcher_descs` - Descriptors of command dispatchers to create
-    /// * `optional_extensions` - Configuration for optional extensions (defaults to enabling all)
+    /// * `create_desc` - Device creation configuration including device ID, dispatchers, and extensions
     ///
     /// # Returns
     ///
     /// Device resources including resource manager and dispatchers
     fn create_device(
         &self,
-        device_id: types::DeviceId,
-        dispatcher_descs: Vec<types::DispatcherDesc>,
-        optional_extensions: Option<types::OptionalExtensions>,
+        create_desc: types::DeviceCreateDesc,
     ) -> Result<DeviceResources<Self::A>, Box<dyn Error>>;
 
     /// Create a swapchain for presentation.
@@ -358,6 +354,16 @@ pub trait ResourceManager {
         buffer: types::Handle<types::Buffer>,
         slice: &[T],
     ) -> Result<(), Box<dyn Error>>;
+
+    /// Get the device capabilities indicating which optional extensions are enabled.
+    ///
+    /// This allows users to check which features are available on the current device
+    /// and adapt their rendering behavior accordingly.
+    ///
+    /// # Returns
+    ///
+    /// Reference to the device capabilities structure
+    fn capabilities(&self) -> &types::DeviceCapabilities;
 }
 
 /// Manages command submission and frame synchronization.

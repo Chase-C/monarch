@@ -187,3 +187,21 @@ impl Default for BarrierDesc {
         }
     }
 }
+
+impl Default for OptionalExtensions {
+    fn default() -> Self {
+        Self {
+            mesh_shaders: ExtensionPreference::Optional,
+        }
+    }
+}
+
+impl Default for DeviceCreateDesc {
+    fn default() -> Self {
+        Self {
+            device_id: 0,
+            dispatcher_descs: Vec::new(),
+            optional_extensions: OptionalExtensions::default(),
+        }
+    }
+}

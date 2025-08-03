@@ -52,17 +52,17 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 mut resource_manager,
                 dispatchers,
             } = renderer
-                .create_device(
-                    device_id.unwrap(),
-                    vec![monarch_gpu::DispatcherDesc {
+                .create_device(monarch_gpu::DeviceCreateDesc {
+                    device_id: device_id.unwrap(),
+                    dispatcher_descs: vec![monarch_gpu::DispatcherDesc {
                         capabilities: monarch_gpu::DispatchCapabilities::Graphics
                             | monarch_gpu::DispatchCapabilities::Present,
                         priority: monarch_gpu::Priority::Medium,
                     }],
-                    Some(monarch_gpu::OptionalExtensions {
-                        mesh_shaders: true, // This example specifically needs mesh shaders
-                    }),
-                )
+                    optional_extensions: monarch_gpu::OptionalExtensions {
+                        mesh_shaders: monarch_gpu::ExtensionPreference::Required, // This example specifically needs mesh shaders
+                    },
+                })
                 .expect("Failed to create device");
 
             let dispatcher = dispatchers.into_iter().next().unwrap();

@@ -38,24 +38,28 @@ pub struct DispatcherDesc {
     pub priority: Priority,
 }
 
-/// Configuration for optional Vulkan extensions during device creation.
-/// 
-/// Extensions that are marked as `true` will be enabled if available on the hardware.
-/// If an optional extension is not available, device creation will continue without it
-/// and the corresponding capability flag will be set to false.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OptionalExtensions {
-    /// Enable mesh shaders if available (VK_EXT_mesh_shader).
-    /// Defaults to true - will try to enable mesh shaders.
-    pub mesh_shaders: bool,
+/// Preference level for enabling Vulkan extensions during device creation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtensionPreference {
+    /// Do not enable this extension.
+    Disabled,
+    /// Try to enable this extension, but continue device creation if it's unavailable.
+    Optional,
+    /// Require this extension - fail device creation if it's not available.
+    Required,
 }
 
-impl Default for OptionalExtensions {
-    fn default() -> Self {
-        Self {
-            mesh_shaders: true,
-        }
-    }
+/// Configuration for optional Vulkan extensions during device creation.
+/// 
+/// Extensions can be configured with different preference levels:
+/// - `Disabled`: Do not enable the extension
+/// - `Optional`: Try to enable if available, continue without it if not
+/// - `Required`: Fail device creation if the extension is not available
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OptionalExtensions {
+    /// Mesh shader extension preference (VK_EXT_mesh_shader).
+    /// Defaults to Optional - will try to enable mesh shaders.
+    pub mesh_shaders: ExtensionPreference,
 }
 
 /// Runtime capabilities indicating which optional extensions are actually enabled.
@@ -66,6 +70,20 @@ impl Default for OptionalExtensions {
 pub struct DeviceCapabilities {
     /// Whether mesh shaders are available and enabled.
     pub mesh_shaders: bool,
+}
+
+/// Configuration for creating a graphics device.
+/// 
+/// This struct consolidates all parameters needed for device creation,
+/// providing a cleaner API with sensible defaults.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceCreateDesc {
+    /// ID of the physical device to use for creating the logical device.
+    pub device_id: DeviceId,
+    /// Descriptors of command dispatchers to create with the device.
+    pub dispatcher_descs: Vec<DispatcherDesc>,
+    /// Configuration for optional Vulkan extensions.
+    pub optional_extensions: OptionalExtensions,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
