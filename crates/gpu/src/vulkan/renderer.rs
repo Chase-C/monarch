@@ -18,6 +18,8 @@ use std::{
     sync::{Arc, RwLock, atomic},
 };
 
+use thiserror::Error;
+
 use crate::{
     Api, DeviceResources, Renderer,
     allocate::{Allocator, allocator::AllocatorCreateDesc},
@@ -74,6 +76,23 @@ pub(crate) struct VulkanResources {
     pub(crate) bind_group_layouts: SlotMap<DefaultKey, VkBindGroupLayout>,
     pub(crate) bind_groups: SlotMap<DefaultKey, VkBindGroup>,
     pub(crate) semaphores: SlotMap<DefaultKey, VkSemaphore>,
+}
+
+// AIDEV-NOTE: Custom error types for better device creation error reporting
+#[derive(Error, Debug)]
+pub enum DeviceCreationError {
+    #[error("Required device extension '{extension}' is not supported by this physical device")]
+    MissingExtension { extension: String },
+    #[error("Multiple required device extensions are not supported: {extensions:?}")]
+    MissingExtensions { extensions: Vec<String> },
+    #[error("Required device feature '{feature}' is not supported by this physical device")]
+    MissingFeature { feature: String },
+    #[error("Multiple required device features are not supported: {features:?}")]
+    MissingFeatures { features: Vec<String> },
+    #[error("Vulkan device creation failed: {source}")]
+    VulkanDeviceCreation { source: ash::vk::Result },
+    #[error("Failed to enumerate device extensions: {source}")]
+    ExtensionEnumeration { source: ash::vk::Result },
 }
 
 impl VulkanRenderer {
@@ -151,6 +170,124 @@ impl VulkanRenderer {
                 debug_callback,
             }),
         })
+    }
+
+    // AIDEV-NOTE: Validates that all required device extensions are supported by the physical device
+    fn validate_device_extensions(
+        instance: &ash::Instance,
+        physical_device: vk::PhysicalDevice,
+        required_extensions: &[*const i8],
+    ) -> Result<(), DeviceCreationError> {
+        let available_extensions = unsafe {
+            instance
+                .enumerate_device_extension_properties(physical_device)
+                .map_err(|source| DeviceCreationError::ExtensionEnumeration { source })?
+        };
+
+        let available_extension_names: Vec<String> = available_extensions
+            .iter()
+            .map(|ext| {
+                unsafe { CStr::from_ptr(ext.extension_name.as_ptr()) }
+                    .to_string_lossy()
+                    .to_string()
+            })
+            .collect();
+
+        let mut missing_extensions = Vec::new();
+
+        for &required_ext_ptr in required_extensions {
+            let required_ext_name = unsafe { CStr::from_ptr(required_ext_ptr) }
+                .to_string_lossy()
+                .to_string();
+
+            if !available_extension_names.contains(&required_ext_name) {
+                missing_extensions.push(required_ext_name);
+            }
+        }
+
+        if !missing_extensions.is_empty() {
+            if missing_extensions.len() == 1 {
+                return Err(DeviceCreationError::MissingExtension {
+                    extension: missing_extensions.into_iter().next().unwrap(),
+                });
+            } else {
+                return Err(DeviceCreationError::MissingExtensions {
+                    extensions: missing_extensions,
+                });
+            }
+        }
+
+        Ok(())
+    }
+
+    // AIDEV-NOTE: Validates that all required device features are supported by the physical device
+    fn validate_device_features(
+        instance: &ash::Instance,
+        physical_device: vk::PhysicalDevice,
+    ) -> Result<(), DeviceCreationError> {
+        let mut missing_features = Vec::new();
+
+        // Check basic features
+        let basic_features = unsafe { instance.get_physical_device_features(physical_device) };
+        if basic_features.shader_clip_distance == 0 {
+            missing_features.push("shaderClipDistance".to_string());
+        }
+        if basic_features.sampler_anisotropy == 0 {
+            missing_features.push("samplerAnisotropy".to_string());
+        }
+
+        // Check extended features using features2
+        let mut mesh_shader_features = vk::PhysicalDeviceMeshShaderFeaturesEXT::default();
+        let mut buffer_device_address_features = vk::PhysicalDeviceBufferDeviceAddressFeatures::default();
+        let mut dynamic_rendering_features = vk::PhysicalDeviceDynamicRenderingFeatures::default();
+        let mut synchronization2_features = vk::PhysicalDeviceSynchronization2Features::default();
+
+        let mut features2 = vk::PhysicalDeviceFeatures2::default()
+            .push_next(&mut mesh_shader_features)
+            .push_next(&mut buffer_device_address_features)
+            .push_next(&mut dynamic_rendering_features)
+            .push_next(&mut synchronization2_features);
+
+        unsafe {
+            instance.get_physical_device_features2(physical_device, &mut features2);
+        }
+
+        // Check mesh shader features
+        if mesh_shader_features.mesh_shader == 0 {
+            missing_features.push("meshShader".to_string());
+        }
+        if mesh_shader_features.task_shader == 0 {
+            missing_features.push("taskShader".to_string());
+        }
+
+        // Check buffer device address feature
+        if buffer_device_address_features.buffer_device_address == 0 {
+            missing_features.push("bufferDeviceAddress".to_string());
+        }
+
+        // Check dynamic rendering feature
+        if dynamic_rendering_features.dynamic_rendering == 0 {
+            missing_features.push("dynamicRendering".to_string());
+        }
+
+        // Check synchronization2 feature
+        if synchronization2_features.synchronization2 == 0 {
+            missing_features.push("synchronization2".to_string());
+        }
+
+        if !missing_features.is_empty() {
+            if missing_features.len() == 1 {
+                return Err(DeviceCreationError::MissingFeature {
+                    feature: missing_features.into_iter().next().unwrap(),
+                });
+            } else {
+                return Err(DeviceCreationError::MissingFeatures {
+                    features: missing_features,
+                });
+            }
+        }
+
+        Ok(())
     }
 }
 
@@ -301,6 +438,7 @@ impl Renderer for VulkanRenderer {
 
         Ok(details)
     }
+
 
     fn create_device(
         &self,
@@ -454,6 +592,13 @@ impl Renderer for VulkanRenderer {
             .mesh_shader(true)
             .task_shader(true);
 
+        // AIDEV-NOTE: Validate extensions and features before creating device to provide better error messages
+        Self::validate_device_extensions(&self.renderer.instance, *physical_device, &device_extension_names_raw)
+            .map_err(|e| Box::new(e) as Box<dyn Error>)?;
+
+        Self::validate_device_features(&self.renderer.instance, *physical_device)
+            .map_err(|e| Box::new(e) as Box<dyn Error>)?;
+
         let device_create_info = vk::DeviceCreateInfo::default()
             .queue_create_infos(&queue_create_infos)
             .enabled_extension_names(&device_extension_names_raw)
@@ -466,7 +611,9 @@ impl Renderer for VulkanRenderer {
         let device = unsafe {
             self.renderer
                 .instance
-                .create_device(*physical_device, &device_create_info, None)?
+                .create_device(*physical_device, &device_create_info, None)
+                .map_err(|source| DeviceCreationError::VulkanDeviceCreation { source })
+                .map_err(|e| Box::new(e) as Box<dyn Error>)?
         };
 
         let memory_properties = unsafe {
