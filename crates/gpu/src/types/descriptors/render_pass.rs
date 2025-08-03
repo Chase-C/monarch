@@ -1,5 +1,5 @@
 use crate::types::{
-    core::{Rgba, Rect2D},
+    primitives::{Rgba, Rect2D},
     graphics::{LoadOp, StoreOp, TextureLayout},
     handles::{Handle, Texture},
 };

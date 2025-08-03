@@ -55,3 +55,9 @@ impl Resource for BindGroupLayout {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Semaphore;
 impl Resource for Semaphore {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum MemoryResource {
+    Buffer(Handle<Buffer>),
+    Texture(Handle<Texture>),
+}

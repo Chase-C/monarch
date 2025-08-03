@@ -1,5 +1,5 @@
 use crate::types::{
-    core::{Range, DispatcherTag},
+    primitives::{Range, DispatcherTag},
     graphics::{ImageAspect},
     handles::{Handle, Shader, Buffer, BindGroup, Texture, Semaphore},
 };

@@ -1,4 +1,4 @@
-use crate::types::{core::Extent2D, graphics::{ImageFormat, ImageUsage}};
+use crate::types::{primitives::Extent2D, graphics::{ImageFormat, ImageUsage}};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PresentMode {

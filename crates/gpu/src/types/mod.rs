@@ -1,5 +1,5 @@
 // New organized module structure
-pub mod core;
+pub mod primitives;
 pub mod graphics;
 pub mod descriptors;
 pub mod handles;
@@ -9,8 +9,11 @@ pub mod surface;
 //pub mod dispatch;
 
 // Re-export everything from new structure
-pub use core::*;
+pub use primitives::*;
 pub use graphics::*;  
 pub use descriptors::*;
 pub use handles::*;
 pub use surface::*;
+
+// Re-export memory types
+pub use crate::allocate::types::MemoryLocation;

@@ -1,5 +1,5 @@
 use crate::types::{
-    core::Rgba,
+    primitives::Rgba,
     graphics::{
         ImageFormat, InputRate, PrimitiveTopology, FrontFace, PolygonMode, 
         CompareOp, StencilOp, BlendFactor, BlendOp,

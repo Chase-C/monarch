@@ -1,5 +1,5 @@
 use crate::types::{
-    core::{Range, Extent3D, MemoryLocation},
+    primitives::{Range, Extent3D}, MemoryLocation,
     graphics::{ImageFormat, ImageUsage, BufferUsage, Filter, WrapMode, CompareOp, ImageAspect},
     handles::{Handle, Buffer, Texture},
 };

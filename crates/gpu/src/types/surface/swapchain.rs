@@ -1,7 +1,7 @@
 use crate::{
     Api,
     monarch::Swapchain,
-    types::{core::Extent2D, graphics::ImageFormat, graphics::ImageUsage, surface::PresentMode},
+    types::{primitives::Extent2D, graphics::ImageFormat, graphics::ImageUsage, surface::PresentMode},
 };
 
 pub struct SwapchainCreateDesc<A: Api> {

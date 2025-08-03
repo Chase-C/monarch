@@ -1,6 +1,6 @@
 use raw_window_handle::RawDisplayHandle;
 
-use crate::types::{core::{DeviceId, DeviceType, VendorId, Priority}, graphics::DispatchCapabilities, surface::SurfaceDetails};
+use crate::types::{primitives::{DeviceId, DeviceType, VendorId, Priority}, graphics::DispatchCapabilities, surface::SurfaceDetails};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceDetails {
