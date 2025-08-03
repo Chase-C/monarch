@@ -149,6 +149,7 @@ pub trait Renderer {
     ///
     /// * `device_id` - ID of the physical device to use
     /// * `dispatcher_descs` - Descriptors of command dispatchers to create
+    /// * `optional_extensions` - Configuration for optional extensions (defaults to enabling all)
     ///
     /// # Returns
     ///
@@ -157,6 +158,7 @@ pub trait Renderer {
         &self,
         device_id: types::DeviceId,
         dispatcher_descs: Vec<types::DispatcherDesc>,
+        optional_extensions: Option<types::OptionalExtensions>,
     ) -> Result<DeviceResources<Self::A>, Box<dyn Error>>;
 
     /// Create a swapchain for presentation.

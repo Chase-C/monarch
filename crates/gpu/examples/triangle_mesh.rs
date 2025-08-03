@@ -59,10 +59,23 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                             | monarch_gpu::DispatchCapabilities::Present,
                         priority: monarch_gpu::Priority::Medium,
                     }],
+                    Some(monarch_gpu::OptionalExtensions {
+                        mesh_shaders: true, // This example specifically needs mesh shaders
+                    }),
                 )
                 .expect("Failed to create device");
 
             let dispatcher = dispatchers.into_iter().next().unwrap();
+
+            // Check if mesh shaders are available on this device
+            if !resource_manager.capabilities().mesh_shaders {
+                eprintln!("ERROR: Mesh shaders are not available on this device.");
+                eprintln!("This example requires hardware and driver support for VK_EXT_mesh_shader.");
+                eprintln!("Please try running on a device with newer graphics hardware.");
+                std::process::exit(1);
+            }
+            
+            info!("Mesh shaders are available and enabled on this device");
 
             let swapchain = renderer
                 .create_swapchain(monarch_gpu::SwapchainCreateDesc {

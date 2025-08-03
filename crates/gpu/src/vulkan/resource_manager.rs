@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use crate::{allocate, monarch::ResourceManager, temp_allocator, types};
+use crate::{allocate, monarch::ResourceManager, temp_allocator, types, types::DeviceCapabilities};
 
 use super::{
     VulkanApi,
@@ -482,6 +482,14 @@ impl ResourceManager for VulkanResourceManager {
 }
 
 impl VulkanResourceManager {
+    /// Get the device capabilities indicating which optional extensions are enabled.
+    /// 
+    /// This allows users to check which features are available on the current device
+    /// and adapt their rendering behavior accordingly.
+    pub fn capabilities(&self) -> &DeviceCapabilities {
+        &self.device.capabilities
+    }
+
     /// AIDEV-NOTE: Helper method to prepare bind group layouts for pipeline creation.
     /// Returns (descriptor_set_layouts, bind_group_layouts_guard) to avoid code duplication
     /// across graphics, compute, and mesh pipeline creation functions.
