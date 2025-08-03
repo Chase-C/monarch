@@ -82,7 +82,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                             | monarch_gpu::DispatchCapabilities::Present,
                         priority: monarch_gpu::Priority::Medium,
                     }],
-                    optional_extensions: monarch_gpu::OptionalExtensions::default(),
+                    extensions: monarch_gpu::DeviceExtensions::default(),
                 })
                 .expect("Failed to create device");
 

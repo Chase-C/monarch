@@ -445,7 +445,7 @@ impl Renderer for VulkanRenderer {
         &self,
         create_desc: DeviceCreateDesc,
     ) -> Result<DeviceResources<Self::A>, Box<dyn Error>> {
-        let DeviceCreateDesc { device_id, dispatcher_descs, optional_extensions } = create_desc;
+        let DeviceCreateDesc { device_id, dispatcher_descs, extensions } = create_desc;
         
         let physical_devices = unsafe {
             self.renderer
@@ -605,7 +605,7 @@ impl Renderer for VulkanRenderer {
         
         // Handle mesh shader extension based on preference
         let mesh_shader_available = available_extension_names.contains(&mesh_shader_name);
-        let enable_mesh_shaders = match optional_extensions.mesh_shaders {
+        let enable_mesh_shaders = match extensions.mesh_shaders {
             ExtensionPreference::Disabled => false,
             ExtensionPreference::Optional => {
                 if mesh_shader_available {

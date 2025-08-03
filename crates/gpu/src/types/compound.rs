@@ -38,7 +38,7 @@ pub struct DispatcherDesc {
     pub priority: Priority,
 }
 
-/// Preference level for enabling Vulkan extensions during device creation.
+/// Preference level for enabling renderer extensions during device creation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtensionPreference {
     /// Do not enable this extension.
@@ -49,15 +49,15 @@ pub enum ExtensionPreference {
     Required,
 }
 
-/// Configuration for optional Vulkan extensions during device creation.
+/// Configuration for optional renderer extensions during device creation.
 /// 
 /// Extensions can be configured with different preference levels:
 /// - `Disabled`: Do not enable the extension
 /// - `Optional`: Try to enable if available, continue without it if not
 /// - `Required`: Fail device creation if the extension is not available
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OptionalExtensions {
-    /// Mesh shader extension preference (VK_EXT_mesh_shader).
+pub struct DeviceExtensions {
+    /// Mesh shader extension preference.
     /// Defaults to Optional - will try to enable mesh shaders.
     pub mesh_shaders: ExtensionPreference,
 }
@@ -65,7 +65,7 @@ pub struct OptionalExtensions {
 /// Runtime capabilities indicating which optional extensions are actually enabled.
 /// 
 /// This structure is populated during device creation based on hardware availability
-/// and the requested optional extensions configuration.
+/// and the requested extensions configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceCapabilities {
     /// Whether mesh shaders are available and enabled.
@@ -82,8 +82,8 @@ pub struct DeviceCreateDesc {
     pub device_id: DeviceId,
     /// Descriptors of command dispatchers to create with the device.
     pub dispatcher_descs: Vec<DispatcherDesc>,
-    /// Configuration for optional Vulkan extensions.
-    pub optional_extensions: OptionalExtensions,
+    /// Configuration for optional renderer extensions.
+    pub extensions: DeviceExtensions,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
