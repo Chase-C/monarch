@@ -207,3 +207,118 @@ pub struct BindGroupLayoutDesc {
     pub bindings: Vec<BindingLayout>,
     pub variable_binding: Option<BindingLayout>,
 }
+
+impl Default for BufferAttributes {
+    fn default() -> Self {
+        Self {
+            offset: 0,
+            format: ImageFormat::R8G8B8A8Unorm,
+        }
+    }
+}
+
+impl Default for BufferBinding {
+    fn default() -> Self {
+        Self {
+            stride: 0,
+            attributes: Vec::new(),
+            input_rate: InputRate::Vertex,
+        }
+    }
+}
+
+impl Default for DepthBias {
+    fn default() -> Self {
+        Self {
+            constant_factor: 0.0,
+            clamp: 0.0,
+            slope_factor: 0.0,
+        }
+    }
+}
+
+impl Default for DepthBounds {
+    fn default() -> Self {
+        Self {
+            min: 0.0,
+            max: 1.0,
+        }
+    }
+}
+
+impl Default for DepthTest {
+    fn default() -> Self {
+        Self {
+            compare: CompareOp::Less,
+            write: true,
+            bounds: None,
+            bias: None,
+            clamp: false,
+        }
+    }
+}
+
+impl Default for StencilOpDesc {
+    fn default() -> Self {
+        Self {
+            compare: CompareOp::Always,
+            fail: StencilOp::Keep,
+            pass: StencilOp::Keep,
+            depth_fail: StencilOp::Keep,
+            compare_mask: 0xFF,
+            write_mask: 0xFF,
+            reference: 0,
+        }
+    }
+}
+
+impl Default for StencilTest {
+    fn default() -> Self {
+        Self {
+            front: StencilOpDesc::default(),
+            back: StencilOpDesc::default(),
+        }
+    }
+}
+
+impl Default for BlendAttachment {
+    fn default() -> Self {
+        Self {
+            src_color_factor: BlendFactor::One,
+            dst_color_factor: BlendFactor::Zero,
+            color_op: BlendOp::Add,
+            src_alpha_factor: BlendFactor::One,
+            dst_alpha_factor: BlendFactor::Zero,
+            alpha_op: BlendOp::Add,
+            color_write_mask: 0xF, // All channels
+        }
+    }
+}
+
+impl Default for BlendState {
+    fn default() -> Self {
+        Self {
+            attachments: Vec::new(),
+            constant_color: None,
+        }
+    }
+}
+
+impl Default for BindingLayout {
+    fn default() -> Self {
+        Self {
+            binding_type: BindingType::UniformBuffer,
+            count: 1,
+            shader_stage: ShaderStage::All,
+        }
+    }
+}
+
+impl Default for BindGroupLayoutDesc {
+    fn default() -> Self {
+        Self {
+            bindings: Vec::new(),
+            variable_binding: None,
+        }
+    }
+}

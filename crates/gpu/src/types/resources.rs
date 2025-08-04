@@ -169,3 +169,56 @@ pub struct TextureUploadDesc {
     pub buffer: Handle<Buffer>,
     pub regions: Vec<TextureCopyRegion>,
 }
+
+impl Default for SemaphoreDesc {
+    fn default() -> Self {
+        Self {
+            debug_name: None,
+            initial_value: 0,
+        }
+    }
+}
+
+impl Default for ImageSubresourceLayers {
+    fn default() -> Self {
+        Self {
+            aspect_mask: ImageAspect::Color,
+            mip_level: 0,
+            layer_range: Range {
+                first: 0,
+                length: 1,
+            },
+        }
+    }
+}
+
+impl Default for TextureCopyRegion {
+    fn default() -> Self {
+        Self {
+            buffer_offset: 0,
+            buffer_row_length: 0,
+            buffer_image_height: 0,
+            image_subresource: ImageSubresourceLayers::default(),
+            image_extent: Extent3D {
+                width: 0,
+                height: 0,
+                depth: 1,
+            },
+            image_offset: Extent3D {
+                width: 0,
+                height: 0,
+                depth: 0,
+            },
+        }
+    }
+}
+
+impl Default for TextureUploadDesc {
+    fn default() -> Self {
+        Self {
+            texture: Handle::default(),
+            buffer: Handle::default(),
+            regions: Vec::new(),
+        }
+    }
+}

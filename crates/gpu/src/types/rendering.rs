@@ -321,3 +321,16 @@ impl Default for PassRendererDesc {
         }
     }
 }
+
+impl Default for Viewport {
+    fn default() -> Self {
+        Self {
+            bounds: Rect2D {
+                offset: crate::types::primitives::Offset2D { x: 0.0, y: 0.0 },
+                extent: crate::types::primitives::Extent2D { width: 0.0, height: 0.0 },
+            },
+            min_depth: 0.0,
+            max_depth: 1.0,
+        }
+    }
+}

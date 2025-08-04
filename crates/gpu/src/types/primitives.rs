@@ -68,3 +68,60 @@ pub struct Rgba<T> {
     pub b: T,
     pub a: T,
 }
+
+impl<T: Default> Default for Range<T> {
+    fn default() -> Self {
+        Self {
+            first: T::default(),
+            length: T::default(),
+        }
+    }
+}
+
+impl<T: Default> Default for Extent2D<T> {
+    fn default() -> Self {
+        Self {
+            width: T::default(),
+            height: T::default(),
+        }
+    }
+}
+
+impl<T: Default> Default for Offset2D<T> {
+    fn default() -> Self {
+        Self {
+            x: T::default(),
+            y: T::default(),
+        }
+    }
+}
+
+impl<T: Default> Default for Extent3D<T> {
+    fn default() -> Self {
+        Self {
+            width: T::default(),
+            height: T::default(),
+            depth: T::default(),
+        }
+    }
+}
+
+impl<O: Default, E: Default> Default for Rect2D<O, E> {
+    fn default() -> Self {
+        Self {
+            offset: Offset2D::default(),
+            extent: Extent2D::default(),
+        }
+    }
+}
+
+impl<T: Default> Default for Rgba<T> {
+    fn default() -> Self {
+        Self {
+            r: T::default(),
+            g: T::default(),
+            b: T::default(),
+            a: T::default(),
+        }
+    }
+}

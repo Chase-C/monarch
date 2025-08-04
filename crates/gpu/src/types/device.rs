@@ -2,7 +2,10 @@ use raw_window_handle::RawDisplayHandle;
 use bitflags::bitflags;
 use std::cmp::Ordering;
 
-use crate::types::{primitives::{DeviceId, DeviceType, VendorId, Priority}, presentation::SurfaceDetails};
+use crate::types::{
+    primitives::{DeviceId, DeviceType, VendorId, Priority},
+    presentation::SurfaceDetails,
+};
 
 // Device enumeration and details
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,4 +127,21 @@ pub struct RendererCreateDesc<'a> {
     pub application_version: u32,
     pub raw_display_handle: Option<RawDisplayHandle>,
     pub enable_validation: bool,
+}
+
+impl Default for DispatcherDesc {
+    fn default() -> Self {
+        Self {
+            capabilities: DispatchCapabilities::None,
+            priority: Priority::Medium,
+        }
+    }
+}
+
+impl Default for DeviceCapabilities {
+    fn default() -> Self {
+        Self {
+            mesh_shaders: false,
+        }
+    }
 }

@@ -184,3 +184,29 @@ pub enum BarrierDependency {
     Present,
     General,
 }
+
+impl Default for ImageSubresourceRange {
+    fn default() -> Self {
+        Self {
+            aspect_mask: ImageAspect::Color,
+            mip_range: Some(Range {
+                first: 0,
+                length: 1,
+            }),
+            layer_range: Some(Range {
+                first: 0,
+                length: 1,
+            }),
+        }
+    }
+}
+
+impl BindGroupDesc {
+    /// Create a new BindGroupDesc with the specified layout and empty bindings.
+    pub fn new(layout: Handle<BindGroupLayout>) -> Self {
+        Self {
+            layout,
+            bindings: Vec::new(),
+        }
+    }
+}
