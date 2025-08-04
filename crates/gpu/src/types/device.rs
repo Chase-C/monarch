@@ -47,7 +47,7 @@ impl Ord for DispatchCapabilities {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, monarch_builder_macro::ChainableBuilder)]
 pub struct DispatcherDesc {
     pub capabilities: DispatchCapabilities,
     pub priority: Priority,
@@ -71,7 +71,7 @@ pub enum ExtensionPreference {
 /// - `Disabled`: Do not enable the extension
 /// - `Optional`: Try to enable if available, continue without it if not
 /// - `Required`: Fail device creation if the extension is not available
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, monarch_builder_macro::ChainableBuilder)]
 pub struct DeviceExtensions {
     /// Mesh shader extension preference.
     /// Defaults to Optional - will try to enable mesh shaders.
@@ -101,11 +101,12 @@ pub struct DeviceCapabilities {
 /// 
 /// This struct consolidates all parameters needed for device creation,
 /// providing a cleaner API with sensible defaults.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, monarch_builder_macro::ChainableBuilder)]
 pub struct DeviceCreateDesc {
     /// ID of the physical device to use for creating the logical device.
     pub device_id: DeviceId,
     /// Descriptors of command dispatchers to create with the device.
+    #[builder(into)]
     pub dispatcher_descs: Vec<DispatcherDesc>,
     /// Configuration for optional renderer extensions.
     pub extensions: DeviceExtensions,

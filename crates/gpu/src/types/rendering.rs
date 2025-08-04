@@ -207,7 +207,7 @@ pub enum LogicOp {
 }
 
 // Render pass and rendering descriptors
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct ColorTarget {
     pub load_op: LoadOp,
     pub store_op: StoreOp,
@@ -233,7 +233,7 @@ impl Default for ColorTarget {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct DepthTarget {
     pub load_op: LoadOp,
     pub store_op: StoreOp,
@@ -260,11 +260,13 @@ impl Default for DepthTarget {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct SubpassDesc {
     pub depth_target: bool,
     pub depth_input: bool,
+    #[builder(into)]
     pub color_targets: Vec<usize>,
+    #[builder(into)]
     pub color_inputs: Vec<usize>,
 }
 
@@ -279,14 +281,14 @@ impl Default for SubpassDesc {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct Viewport {
     pub bounds: Rect2D<f32, f32>,
     pub min_depth: f32,
     pub max_depth: f32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct DrawArea {
     pub draw_count: u32,
     pub bounds: Option<Rect2D<i32, u32>>,
@@ -305,9 +307,10 @@ impl Default for DrawArea {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct PassRendererDesc {
     pub draw_area: DrawArea,
+    #[builder(into)]
     pub color_attachments: Vec<Handle<Texture>>,
     pub depth_stencil_attachment: Option<Handle<Texture>>,
 }

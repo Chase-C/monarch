@@ -34,9 +34,10 @@ impl Binding {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
 pub struct BindGroupDesc {
     pub layout: Handle<BindGroupLayout>,
+    #[builder(into)]
     pub bindings: Vec<Binding>,
 }
 
@@ -72,10 +73,11 @@ impl Default for DrawDesc {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
 pub struct ComputeDispatchDesc {
     pub shader: Handle<Shader>,
     pub workgroups: [u32; 3],
+    #[builder(into)]
     pub bind_groups: Vec<Handle<BindGroup>>,
 }
 
@@ -113,7 +115,7 @@ pub enum BarrierType {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
 pub struct BarrierDesc {
     pub barrier_type: BarrierType,
     pub src_dependency: Option<BarrierDependency>,

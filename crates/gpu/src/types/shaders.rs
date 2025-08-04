@@ -73,7 +73,7 @@ impl Default for ShaderDesc {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct GraphicsStateDesc {
     pub depth_test: Option<DepthTest>,
     pub stencil_test: Option<StencilTest>,
@@ -83,7 +83,9 @@ pub struct GraphicsStateDesc {
     pub front_face: FrontFace,
     pub line_width: f32,
     pub polygon_mode: PolygonMode,
+    #[builder(into)]
     pub buffer_bindings: Vec<BufferBinding>,
+    #[builder(into)]
     pub color_formats: Vec<ImageFormat>,
     pub depth_stencil_format: Option<ImageFormat>,
 }
@@ -106,9 +108,11 @@ impl Default for GraphicsStateDesc {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct ShaderEntry {
+    #[builder(into)]
     pub byte_code: Vec<u8>,
+    #[builder(into)]
     pub entry_point: String,
 }
 
@@ -128,9 +132,10 @@ pub struct BufferAttributes {
     pub format: ImageFormat,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
 pub struct BufferBinding {
     pub stride: u32,
+    #[builder(into)]
     pub attributes: Vec<BufferAttributes>,
     pub input_rate: InputRate,
 }
@@ -149,7 +154,7 @@ pub struct DepthBounds {
     pub max: f32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct DepthTest {
     pub compare: CompareOp,
     pub write: bool,
@@ -170,7 +175,7 @@ pub struct StencilOpDesc {
     pub reference: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, monarch_builder_macro::ChainableBuilder)]
 pub struct StencilTest {
     pub front: StencilOpDesc,
     pub back: StencilOpDesc,
@@ -188,8 +193,9 @@ pub struct BlendAttachment {
     pub color_write_mask: u8,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct BlendState {
+    #[builder(into)]
     pub attachments: Vec<Option<BlendAttachment>>,
     pub constant_color: Option<Rgba<f32>>,
 }
@@ -202,8 +208,9 @@ pub struct BindingLayout {
     pub shader_stage: ShaderStage,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
 pub struct BindGroupLayoutDesc {
+    #[builder(into)]
     pub bindings: Vec<BindingLayout>,
     pub variable_binding: Option<BindingLayout>,
 }

@@ -140,8 +140,9 @@ impl Default for BufferDesc {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct SemaphoreDesc {
+    #[builder(into)]
     pub debug_name: Option<String>,
     pub initial_value: u64,
 }
@@ -153,7 +154,7 @@ pub struct ImageSubresourceLayers {
     pub layer_range: Range<u32>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct TextureCopyRegion {
     pub buffer_offset: u64,
     pub buffer_row_length: u32,
@@ -163,10 +164,11 @@ pub struct TextureCopyRegion {
     pub image_offset: Extent3D<i32>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct TextureUploadDesc {
     pub texture: Handle<Texture>,
     pub buffer: Handle<Buffer>,
+    #[builder(into)]
     pub regions: Vec<TextureCopyRegion>,
 }
 
