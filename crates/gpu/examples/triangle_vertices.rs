@@ -114,21 +114,21 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                         .byte_code(include_bytes!("shaders/bin/triangle.frag.spv"))
                         .entry_point("main"),
                     bind_groups: Vec::new(),
-                    graphics_state: monarch_gpu::GraphicsStateDesc {
-                        color_formats: vec![swapchain.image_format()],
-                        buffer_bindings: vec![monarch_gpu::BufferBinding::default()
-                            .stride(std::mem::size_of::<Vertex>() as _)
-                            .input_rate(monarch_gpu::InputRate::Vertex)
-                            .attributes(vec![
-                                monarch_gpu::BufferAttributes::default()
-                                    .offset(offset_of!(Vertex, pos) as u32)
-                                    .format(monarch_gpu::ImageFormat::R32G32B32A32Float),
-                                monarch_gpu::BufferAttributes::default()
-                                    .offset(offset_of!(Vertex, color) as u32)
-                                    .format(monarch_gpu::ImageFormat::R32G32B32A32Float),
-                            ])],
-                        ..Default::default()
-                    },
+                    graphics_state: monarch_gpu::GraphicsStateDesc::default()
+                        .color_formats(vec![swapchain.image_format()])
+                        .buffer_bindings(vec![
+                            monarch_gpu::BufferBinding::default()
+                                .stride(std::mem::size_of::<Vertex>() as _)
+                                .input_rate(monarch_gpu::InputRate::Vertex)
+                                .attributes(vec![
+                                    monarch_gpu::BufferAttributes::default()
+                                        .offset(offset_of!(Vertex, pos) as u32)
+                                        .format(monarch_gpu::ImageFormat::R32G32B32A32Float),
+                                    monarch_gpu::BufferAttributes::default()
+                                        .offset(offset_of!(Vertex, color) as u32)
+                                        .format(monarch_gpu::ImageFormat::R32G32B32A32Float),
+                                ])
+                        ]),
                 })
                 .expect("Failed to create shader");
 
