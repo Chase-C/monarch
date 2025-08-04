@@ -147,7 +147,7 @@ pub struct SemaphoreDesc {
     pub initial_value: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, monarch_builder_macro::ChainableBuilder)]
 pub struct ImageSubresourceLayers {
     pub aspect_mask: ImageAspect,
     pub mip_level: u32,

@@ -126,7 +126,7 @@ impl Default for ShaderEntry {
 }
 
 // Buffer binding and vertex attributes
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
 pub struct BufferAttributes {
     pub offset: u32,
     pub format: ImageFormat,
@@ -201,7 +201,7 @@ pub struct BlendState {
 }
 
 // Bind group layouts
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
 pub struct BindingLayout {
     pub binding_type: BindingType,
     pub count: u32,

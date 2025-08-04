@@ -36,6 +36,7 @@ pub struct SwapchainCreateDesc<A: Api> {
     pub old_swapchain: Option<A::Swapchain>,
 }
 
+#[derive(monarch_builder_macro::ChainableBuilder)]
 pub struct BeginFrameDesc<T: Swapchain> {
     pub swapchain: Option<T>,
 }
