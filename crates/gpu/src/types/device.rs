@@ -1,7 +1,10 @@
 use raw_window_handle::RawDisplayHandle;
+use bitflags::bitflags;
+use std::cmp::Ordering;
 
-use crate::types::{primitives::{DeviceId, DeviceType, VendorId, Priority}, graphics::DispatchCapabilities, surface::SurfaceDetails};
+use crate::types::{primitives::{DeviceId, DeviceType, VendorId, Priority}, presentation::SurfaceDetails};
 
+// Device enumeration and details
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceDetails {
     pub device_name: String,
@@ -17,12 +20,37 @@ pub struct DeviceDetails {
     pub surface_details: Option<SurfaceDetails>,
 }
 
+// Dispatch capabilities
+bitflags! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    pub struct DispatchCapabilities: u32 {
+        const None     = 0x0;
+        const Graphics = 0x1;
+        const Compute  = 0x2;
+        const Transfer = 0x4;
+        const Present  = 0x8;
+    }
+}
+
+impl PartialOrd for DispatchCapabilities {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for DispatchCapabilities {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.bits().cmp(&other.bits())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DispatcherDesc {
     pub capabilities: DispatchCapabilities,
     pub priority: Priority,
 }
 
+// Extension configuration
 /// Preference level for enabling renderer extensions during device creation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtensionPreference {
@@ -65,6 +93,7 @@ pub struct DeviceCapabilities {
     pub mesh_shaders: bool,
 }
 
+// Device creation descriptors
 /// Configuration for creating a graphics device.
 /// 
 /// This struct consolidates all parameters needed for device creation,

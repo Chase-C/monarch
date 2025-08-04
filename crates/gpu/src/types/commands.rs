@@ -1,7 +1,8 @@
 use crate::types::{
     primitives::{Range, DispatcherTag},
-    graphics::{ImageAspect},
-    handles::{Handle, Shader, Buffer, BindGroup, Texture, Semaphore},
+    rendering::{ImageAspect},
+    resources::{Handle, Shader, Buffer, BindGroup, Texture, Semaphore, BindGroupLayout},
+    shaders::BindingType,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -18,8 +19,7 @@ pub enum Binding {
 }
 
 impl Binding {
-    pub(crate) fn get_type(&self) -> crate::types::graphics::BindingType {
-        use crate::types::graphics::BindingType;
+    pub(crate) fn get_type(&self) -> BindingType {
         match self {
             Binding::Sampler(_) => BindingType::Sampler,
             Binding::CombinedImageSampler(_) => BindingType::CombinedImageSampler,
@@ -36,7 +36,7 @@ impl Binding {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BindGroupDesc {
-    pub layout: Handle<crate::types::handles::BindGroupLayout>,
+    pub layout: Handle<BindGroupLayout>,
     pub bindings: Vec<Binding>,
 }
 

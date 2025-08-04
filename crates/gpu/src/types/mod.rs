@@ -1,19 +1,24 @@
-// New organized module structure
+// New functional module structure
 pub mod primitives;
-pub mod graphics;
-pub mod descriptors;
-pub mod handles;
-pub mod surface;
+pub mod device;
+pub mod resources;
+pub mod rendering;
+pub mod shaders;
+pub mod commands;
+pub mod presentation;
 
-// Legacy modules - kept for backwards compatibility (commented out module)
-//pub mod dispatch;
+// Keep dispatch.rs for now - complex type-level programming
+// TEMPORARY: Commented out due to compilation issues
+// pub mod dispatch;
 
 // Re-export everything from new structure
 pub use primitives::*;
-pub use graphics::*;  
-pub use descriptors::*;
-pub use handles::*;
-pub use surface::*;
+pub use device::*;
+pub use resources::*;
+pub use rendering::*;
+pub use shaders::*;
+pub use commands::*;
+pub use presentation::*;
 
 // Re-export memory types
 pub use crate::allocate::types::MemoryLocation;

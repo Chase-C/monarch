@@ -1,13 +1,42 @@
+use bitflags::bitflags;
+
 use crate::types::{
     primitives::Rgba,
-    graphics::{
+    rendering::{
         ImageFormat, InputRate, PrimitiveTopology, FrontFace, PolygonMode, 
         CompareOp, StencilOp, BlendFactor, BlendOp,
-        BindingType, ShaderStage
     },
-    handles::{Handle, BindGroupLayout},
+    resources::{Handle, BindGroupLayout},
 };
 
+// Shader binding types
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BindingType {
+    Sampler,
+    CombinedImageSampler,
+    SampledImage,
+    StorageImage,
+    UniformTexelBuffer,
+    StorageTexelBuffer,
+    UniformBuffer,
+    StorageBuffer,
+    InputAttachment,
+}
+
+bitflags! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct ShaderStage: u32 {
+        const Vertex   = 0x1;
+        const Fragment = 0x2;
+        const Compute  = 0x4;
+        const Task     = 0x8;
+        const Mesh     = 0x10;
+        const Graphics = 0x3;
+        const All      = 0x1F;
+    }
+}
+
+// Shader descriptors and pipeline state
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShaderDesc {
     Graphics {
@@ -92,6 +121,7 @@ impl Default for ShaderEntry {
     }
 }
 
+// Buffer binding and vertex attributes
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BufferAttributes {
     pub offset: u32,
@@ -105,6 +135,7 @@ pub struct BufferBinding {
     pub input_rate: InputRate,
 }
 
+// Depth testing
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DepthBias {
     pub constant_factor: f32,
@@ -127,6 +158,7 @@ pub struct DepthTest {
     pub clamp: bool,
 }
 
+// Stencil testing
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StencilOpDesc {
     pub compare: CompareOp,
@@ -144,6 +176,7 @@ pub struct StencilTest {
     pub back: StencilOpDesc,
 }
 
+// Blending
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BlendAttachment {
     pub src_color_factor: BlendFactor,
@@ -161,6 +194,7 @@ pub struct BlendState {
     pub constant_color: Option<Rgba<f32>>,
 }
 
+// Bind group layouts
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BindingLayout {
     pub binding_type: BindingType,
