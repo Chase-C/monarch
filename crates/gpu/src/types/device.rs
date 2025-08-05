@@ -7,30 +7,53 @@ use crate::types::{
     presentation::SurfaceDetails,
 };
 
-// Device enumeration and details
+/// Information about a physical graphics device discovered during enumeration.
+/// 
+/// This struct contains all the necessary information to identify and evaluate
+/// a graphics device for use in rendering. It's returned by `enumerate_devices()`
+/// and used to select which device to create a logical device from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceDetails {
+    /// Human-readable name of the graphics device (e.g., "NVIDIA GeForce RTX 4090").
     pub device_name: String,
+    /// Type of graphics device (discrete GPU, integrated GPU, etc.).
     pub device_type: DeviceType,
+    /// Unique identifier for this device within the system.
     pub device_id: DeviceId,
+    /// Graphics vendor identifier (e.g., NVIDIA, AMD, Intel).
     pub vendor_id: VendorId,
 
+    /// Whether this device supports graphics queue operations (rendering, drawing).
     pub supports_graphics: bool,
+    /// Whether this device supports compute queue operations (compute shaders).
     pub supports_compute: bool,
+    /// Whether this device supports transfer queue operations (memory copies).
     pub supports_transfer: bool,
+    /// Whether this device supports sparse resource binding.
     pub supports_sparse_binding: bool,
 
+    /// Surface compatibility details if a surface was provided during enumeration.
+    /// Contains format support, present modes, and other surface-specific capabilities.
     pub surface_details: Option<SurfaceDetails>,
 }
 
-// Dispatch capabilities
+/// Bitflags representing the types of work a dispatcher can handle.
+/// 
+/// Dispatchers are command execution units that can be configured to handle
+/// different types of GPU work. These flags determine what operations a
+/// dispatcher can perform and are combined using bitwise OR operations.
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub struct DispatchCapabilities: u32 {
+        /// No capabilities - placeholder value.
         const None     = 0x0;
+        /// Can execute graphics commands (draw calls, render passes).
         const Graphics = 0x1;
+        /// Can execute compute shader dispatch commands.
         const Compute  = 0x2;
+        /// Can execute memory transfer operations (buffer/image copies).
         const Transfer = 0x4;
+        /// Can present rendered frames to a surface/swapchain.
         const Present  = 0x8;
     }
 }
@@ -47,9 +70,19 @@ impl Ord for DispatchCapabilities {
     }
 }
 
+/// Configuration for creating a command dispatcher.
+/// 
+/// Dispatchers are responsible for executing GPU commands and must be configured
+/// with the types of work they will handle and their execution priority.
+/// Multiple dispatchers can be created with different capabilities to optimize
+/// workload distribution across available GPU queues.
 #[derive(Debug, Clone, PartialEq, Eq, monarch_builder_macro::ChainableBuilder)]
 pub struct DispatcherDesc {
+    /// Types of GPU work this dispatcher will handle.
+    /// Can be combined using bitwise OR (e.g., `Graphics | Present`).
     pub capabilities: DispatchCapabilities,
+    /// Execution priority for this dispatcher's work.
+    /// Higher priority dispatchers may get preference during scheduling.
     pub priority: Priority,
 }
 
@@ -96,19 +129,23 @@ pub struct DeviceCapabilities {
     pub mesh_shaders: bool,
 }
 
-// Device creation descriptors
-/// Configuration for creating a graphics device.
+/// Configuration for creating a logical graphics device.
 /// 
 /// This struct consolidates all parameters needed for device creation,
-/// providing a cleaner API with sensible defaults.
+/// providing a cleaner API with sensible defaults. The device creation process
+/// will establish command queues based on the dispatcher descriptors and enable
+/// requested extensions if available on the hardware.
 #[derive(Debug, Clone, PartialEq, Eq, monarch_builder_macro::ChainableBuilder)]
 pub struct DeviceCreateDesc {
     /// ID of the physical device to use for creating the logical device.
+    /// This should match a `device_id` from `DeviceDetails` returned by `enumerate_devices()`.
     pub device_id: DeviceId,
     /// Descriptors of command dispatchers to create with the device.
+    /// Each dispatcher will have dedicated command queues for its specified capabilities.
     #[builder(into)]
     pub dispatcher_descs: Vec<DispatcherDesc>,
     /// Configuration for optional renderer extensions.
+    /// Controls which advanced GPU features to attempt to enable.
     pub extensions: DeviceExtensions,
 }
 
@@ -122,11 +159,24 @@ impl Default for DeviceCreateDesc {
     }
 }
 
+/// Configuration for initializing the graphics renderer.
+/// 
+/// This struct contains the essential parameters needed to create the graphics
+/// API instance (e.g., Vulkan instance). It's used during the initial setup
+/// phase before device enumeration and creation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RendererCreateDesc<'a> {
+    /// Name of the application using the renderer.
+    /// Used for driver optimizations and debugging information.
     pub application_name: &'a str,
+    /// Version number of the application.
+    /// Encoded as a single u32 for API compatibility.
     pub application_version: u32,
+    /// Platform-specific display handle for creating surfaces.
+    /// Required for windowed applications that will present to a surface.
     pub raw_display_handle: Option<RawDisplayHandle>,
+    /// Whether to enable API validation layers for debugging.
+    /// Should be disabled in release builds for performance.
     pub enable_validation: bool,
 }
 

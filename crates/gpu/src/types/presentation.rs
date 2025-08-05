@@ -4,40 +4,83 @@ use crate::{
     types::{primitives::Extent2D, rendering::{ImageFormat, ImageUsage}},
 };
 
+/// Controls how frames are presented to the screen, affecting vsync behavior and performance.
+///
+/// Present modes determine the relationship between the application's rendering rate
+/// and the display's refresh rate, impacting both latency and visual quality.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PresentMode {
+    /// Present immediately without waiting for vertical blanking (no vsync).
+    /// Provides lowest latency but may cause tearing.
     Immediate,
+    /// Triple buffering mode - replaces older frames in the queue.
+    /// Provides low latency with vsync when supported.
     Mailbox,
+    /// First-in-first-out presentation with vsync (guaranteed support).
+    /// Standard vsync behavior, may cause input lag but prevents tearing.
     Fifo,
+    /// Relaxed FIFO that allows tearing if frames arrive late.
+    /// Falls back to immediate mode when behind the refresh rate.
     FifoRelaxed,
 }
 
+/// Hardware capabilities and constraints for a rendering surface.
+///
+/// Contains all the information needed to create a compatible swapchain,
+/// including supported formats, present modes, and size limits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SurfaceDetails {
+    /// Queue family indices that support presentation to this surface.
     pub present_indices: Vec<u32>,
+    /// Image formats supported by this surface for swapchain creation.
     pub supported_formats: Vec<ImageFormat>,
+    /// Image usage flags supported by this surface.
     pub supported_usages: Vec<ImageUsage>,
+    /// Present modes supported by this surface.
     pub present_modes: Vec<PresentMode>,
+    /// Minimum number of images required in a swapchain for this surface.
     pub min_image_count: u32,
+    /// Maximum number of images allowed in a swapchain (0 means no limit).
     pub max_image_count: u32,
+    /// Minimum supported swapchain image dimensions.
     pub min_extent: Extent2D<u32>,
+    /// Maximum supported swapchain image dimensions.
     pub max_extent: Extent2D<u32>,
+    /// Current surface dimensions, or special values if size is determined elsewhere.
     pub current_extent: Extent2D<u32>,
 }
 
+/// Configuration for creating a new swapchain.
+///
+/// Defines all parameters needed to create a swapchain compatible with the target surface,
+/// including format, size, and presentation behavior. Used with `Renderer::create_swapchain()`.
 pub struct SwapchainCreateDesc<A: Api> {
+    /// Resource manager for handling swapchain image allocation and cleanup.
     pub resource_manager: A::ResourceManager,
+    /// Target surface for presentation.
     pub surface: A::Surface,
+    /// Pixel format for swapchain images.
     pub format: ImageFormat,
+    /// How swapchain images will be used (typically `ImageUsage::Color`).
     pub usage: ImageUsage,
+    /// Presentation mode controlling vsync and latency behavior.
     pub present_mode: PresentMode,
+    /// Number of images in the swapchain (must be within surface limits).
     pub image_count: u32,
+    /// Dimensions of swapchain images.
     pub extent: Extent2D<u32>,
+    /// Previous swapchain to replace, enabling efficient recreation.
     pub old_swapchain: Option<A::Swapchain>,
 }
 
+/// Configuration for starting a new frame of rendering.
+///
+/// Used with `Dispatcher::begin_frame()` to acquire the next swapchain image
+/// and prepare for recording rendering commands.
 #[derive(monarch_builder_macro::ChainableBuilder)]
 pub struct BeginFrameDesc<T: Swapchain> {
+    /// Swapchain to acquire the next image from for rendering.
+    /// If None, the frame will not be associated with presentation.
     pub swapchain: Option<T>,
 }
 

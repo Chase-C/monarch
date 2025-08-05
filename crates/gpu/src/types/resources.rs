@@ -7,7 +7,10 @@ use crate::types::{
     rendering::{ImageFormat, ImageUsage, BufferUsage, Filter, WrapMode, CompareOp, ImageAspect},
 };
 
-/// Strongly-typed handle for GPU resources
+/// Strongly-typed handle for GPU resources providing memory-safe references.
+/// 
+/// Handles use phantom types to prevent mixing different resource types at compile time,
+/// while internally using slot map keys for efficient lookup and automatic cleanup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Handle<T: Resource> {
     /// Internal slot map key for resource lookup
@@ -34,68 +37,75 @@ impl<T: Resource> Default for Handle<T> {
 /// Marker trait for GPU resources that can be referenced by handles
 pub trait Resource {}
 
-/// GPU buffer resource marker
+/// Marker type for GPU buffer resources (vertex data, uniforms, staging, etc.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Buffer;
 impl Resource for Buffer {}
 
-/// GPU texture/image resource marker
+/// Marker type for GPU texture/image resources (2D/3D textures, render targets, depth buffers)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Texture;
 impl Resource for Texture {}
 
-/// Render pass resource marker
+/// Marker type for render pass instances defining a complete rendering operation
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RenderPass;
 impl Resource for RenderPass {}
 
-/// Render pass layout resource marker
+/// Marker type for render pass layouts defining attachment formats and load/store operations
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RenderPassLayout;
 impl Resource for RenderPassLayout {}
 
-/// Compiled shader program resource marker
+/// Marker type for compiled shader programs (graphics or compute pipelines)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Shader;
 impl Resource for Shader {}
 
-/// Resource binding group marker
+/// Marker type for resource binding groups containing textures, buffers, and samplers
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BindGroup;
 impl Resource for BindGroup {}
 
-/// Binding group layout template marker
+/// Marker type for binding group layout templates defining resource binding signatures
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BindGroupLayout;
 impl Resource for BindGroupLayout {}
 
-/// GPU synchronization semaphore marker
+/// Marker type for GPU synchronization semaphores used for timeline synchronization
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Semaphore;
 impl Resource for Semaphore {}
 
-/// Union type for GPU resources that require memory allocation
+/// Union type for GPU resources that require dedicated memory allocation.
+/// 
+/// Used internally by the resource manager to track memory-backed resources
+/// for cleanup and memory management operations.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum MemoryResource {
     Buffer(Handle<Buffer>),
     Texture(Handle<Texture>),
 }
 
-/// Configuration for texture sampling behavior
+/// Configuration for texture sampling behavior.
+/// 
+/// Defines how the GPU samples textures during rendering, including filtering,
+/// coordinate wrapping, and optional depth comparison for shadow mapping.
+/// Uses chainable builder pattern for ergonomic configuration.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct SamplerDesc {
-    /// Optional debug name for identification
+    /// Optional debug name for identification in debugging tools
     #[builder(into)]
     pub debug_name: Option<String>,
-    /// Magnification filter mode
+    /// Magnification filter when texture is larger than rendered size
     pub mag_filter: Filter,
-    /// Minification filter mode
+    /// Minification filter when texture is smaller than rendered size
     pub min_filter: Filter,
-    /// Texture coordinate wrapping behavior
+    /// Texture coordinate wrapping behavior (repeat, clamp, mirror)
     pub wrap_mode: WrapMode,
-    /// Optional depth comparison operation
+    /// Optional depth comparison operation for shadow mapping
     pub compare_op: Option<CompareOp>,
-    /// Whether to enable anisotropic filtering
+    /// Whether to enable anisotropic filtering for improved quality at oblique angles
     pub enable_anisotropy: bool,
 }
 
@@ -112,21 +122,25 @@ impl Default for SamplerDesc {
     }
 }
 
-/// Configuration for creating GPU textures
+/// Configuration for creating GPU textures.
+/// 
+/// Defines all properties needed to allocate GPU texture memory and create
+/// the underlying image resource. Supports 2D and 3D textures with mipmapping.
+/// Uses chainable builder pattern for ergonomic configuration.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct TextureDesc {
-    /// Optional debug name for identification
+    /// Optional debug name for identification in debugging tools
     #[builder(into)]
     pub debug_name: Option<String>,
     /// Texture dimensions [width, height, depth] - use depth=1 for 2D textures
     pub dimensions: [u32; 3],
-    /// Number of mipmap levels
+    /// Number of mipmap levels (1 = no mipmapping)
     pub mip_levels: u32,
-    /// Pixel format of the texture
+    /// Pixel format (RGBA8, depth formats, etc.)
     pub format: ImageFormat,
-    /// Intended usage patterns for the texture
+    /// Intended usage patterns (sampled, render target, transfer operations)
     pub usage: ImageUsage,
-    /// Optional sampler configuration
+    /// Optional sampler configuration attached to this texture
     pub sampler: Option<SamplerDesc>,
 }
 
@@ -143,17 +157,21 @@ impl Default for TextureDesc {
     }
 }
 
-/// Configuration for creating GPU buffers
+/// Configuration for creating GPU buffers.
+/// 
+/// Defines all properties needed to allocate GPU buffer memory including size,
+/// usage patterns, and memory location strategy. Supports vertex data, uniforms,
+/// staging buffers, and compute storage. Uses chainable builder pattern.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct BufferDesc {
-    /// Optional debug name for identification
+    /// Optional debug name for identification in debugging tools
     #[builder(into)]
     pub debug_name: Option<String>,
     /// Size of the buffer in bytes
     pub size: usize,
-    /// Intended usage patterns for the buffer
+    /// Intended usage patterns (vertex, uniform, storage, transfer operations)
     pub usage: BufferUsage,
-    /// Memory allocation strategy
+    /// Memory allocation strategy (GPU-only, CPU-visible, etc.)
     pub location: MemoryLocation,
     //pub default_data: Option<Vec<u8>>,
 }
@@ -169,52 +187,65 @@ impl Default for BufferDesc {
     }
 }
 
-/// Configuration for creating GPU synchronization semaphores
+/// Configuration for creating GPU synchronization semaphores.
+/// 
+/// Timeline semaphores provide fine-grained synchronization between GPU operations
+/// and CPU-GPU coordination with incrementing counter values.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct SemaphoreDesc {
-    /// Optional debug name for identification
+    /// Optional debug name for identification in debugging tools
     #[builder(into)]
     pub debug_name: Option<String>,
-    /// Initial value for timeline semaphores
+    /// Initial timeline value (typically 0)
     pub initial_value: u64,
 }
 
-/// Specification for texture subresource layers
+/// Specification for texture subresource layers in copy operations.
+/// 
+/// Defines which part of a texture to access during transfer operations,
+/// including specific mipmap levels and array layers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, monarch_builder_macro::ChainableBuilder)]
 pub struct ImageSubresourceLayers {
     /// Which aspect of the image to access (color, depth, stencil)
     pub aspect_mask: ImageAspect,
-    /// Mipmap level to access
+    /// Specific mipmap level to access (0 = highest resolution)
     pub mip_level: u32,
-    /// Range of array layers to access
+    /// Range of array layers for texture arrays (typically first=0, length=1)
     pub layer_range: Range<u32>,
 }
 
-/// Region specification for texture copy operations
+/// Region specification for buffer-to-texture copy operations.
+/// 
+/// Defines a rectangular region within a texture and corresponding buffer layout
+/// for efficient data transfer operations like texture uploads.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct TextureCopyRegion {
     /// Byte offset in the source/destination buffer
     pub buffer_offset: u64,
-    /// Row length in pixels (0 means tightly packed)
+    /// Row length in pixels (0 = use image width, tightly packed)
     pub buffer_row_length: u32,
-    /// Image height in pixels (0 means tightly packed)
+    /// Image height in pixels (0 = use image height, tightly packed)
     pub buffer_image_height: u32,
-    /// Which texture subresource to copy
+    /// Which texture subresource layer and mipmap level to copy
     pub image_subresource: ImageSubresourceLayers,
-    /// Size of the region to copy
+    /// Size of the rectangular region to copy
     pub image_extent: Extent3D<u32>,
-    /// Offset within the texture to start copying
+    /// Offset within the texture to start copying from
     pub image_offset: Extent3D<i32>,
 }
 
-/// Configuration for uploading data to a texture
+/// Configuration for uploading data from a staging buffer to a texture.
+/// 
+/// Describes a complete texture upload operation including source buffer,
+/// target texture, and one or more copy regions for partial uploads or
+/// mipmap level population.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct TextureUploadDesc {
-    /// Target texture to upload to
+    /// Target texture to upload data into
     pub texture: Handle<Texture>,
-    /// Source buffer containing the texture data
+    /// Source staging buffer containing the texture data
     pub buffer: Handle<Buffer>,
-    /// Regions to copy from buffer to texture
+    /// One or more regions to copy (supports partial uploads and mipmap levels)
     #[builder(into)]
     pub regions: Vec<TextureCopyRegion>,
 }
