@@ -3,14 +3,14 @@ use bitflags::bitflags;
 use crate::types::{
     primitives::Rgba,
     rendering::{
-        ImageFormat, InputRate, PrimitiveTopology, FrontFace, PolygonMode, 
+        ImageFormat, InputRate, PrimitiveTopology, FrontFace, PolygonMode,
         CompareOp, StencilOp, BlendFactor, BlendOp,
     },
     resources::{Handle, BindGroupLayout},
 };
 
 /// Types of resources that can be bound to shaders through bind groups.
-/// 
+///
 /// Each binding type corresponds to different GPU resources like buffers, textures,
 /// and samplers that shaders can access during execution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -37,7 +37,7 @@ pub enum BindingType {
 
 bitflags! {
     /// Shader pipeline stages where resources can be accessed.
-    /// 
+    ///
     /// Used to specify which stages of the graphics or compute pipeline
     /// can access specific resources through bind groups.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -60,7 +60,7 @@ bitflags! {
 }
 
 /// Complete description of a shader program and its associated pipeline state.
-/// 
+///
 /// Defines the shader code, resource bindings, and rendering configuration
 /// needed to create a complete GPU pipeline for rendering or computation.
 #[derive(Debug, Clone, PartialEq)]
@@ -120,8 +120,8 @@ impl Default for ShaderDesc {
 }
 
 /// Complete graphics pipeline state configuration.
-/// 
-/// Defines all rendering settings including depth testing, blending, 
+///
+/// Defines all rendering settings including depth testing, blending,
 /// vertex layout, and output formats. Used by graphics and mesh pipelines.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct GraphicsStateDesc {
@@ -170,7 +170,7 @@ impl Default for GraphicsStateDesc {
 }
 
 /// Individual shader stage entry point and bytecode.
-/// 
+///
 /// Contains the compiled SPIR-V bytecode and entry function name
 /// for a single shader stage (vertex, fragment, compute, etc.).
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
@@ -193,7 +193,7 @@ impl Default for ShaderEntry {
 }
 
 /// Single vertex attribute within a buffer binding.
-/// 
+///
 /// Describes how to interpret raw vertex data as typed values
 /// (positions, colors, normals, etc.) for shader input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
@@ -205,7 +205,7 @@ pub struct BufferAttributes {
 }
 
 /// Vertex buffer layout describing the structure of vertex data.
-/// 
+///
 /// Defines how vertex buffers are interpreted, including the size
 /// of each vertex and what attributes it contains.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
@@ -220,7 +220,7 @@ pub struct BufferBinding {
 }
 
 /// Depth bias configuration for reducing z-fighting artifacts.
-/// 
+///
 /// Adds small offsets to depth values to prevent rendering issues
 /// when surfaces are very close together (shadow mapping, decals).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -234,7 +234,7 @@ pub struct DepthBias {
 }
 
 /// Depth bounds testing range for early depth rejection.
-/// 
+///
 /// Pixels outside this depth range are discarded before fragment shading,
 /// providing performance optimization for certain rendering techniques.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -246,7 +246,7 @@ pub struct DepthBounds {
 }
 
 /// Depth buffer testing configuration for 3D rendering.
-/// 
+///
 /// Controls how pixel depth values are compared against the depth buffer
 /// to determine visibility. Essential for proper 3D object ordering.
 #[derive(Debug, Clone, Copy, PartialEq, monarch_builder_macro::ChainableBuilder)]
@@ -264,7 +264,7 @@ pub struct DepthTest {
 }
 
 /// Stencil operation configuration for one face direction.
-/// 
+///
 /// Defines how the stencil buffer is updated based on stencil and depth test results.
 /// Used for complex masking, shadow volumes, and multi-pass rendering techniques.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -286,7 +286,7 @@ pub struct StencilOpDesc {
 }
 
 /// Complete stencil buffer testing configuration.
-/// 
+///
 /// Provides separate stencil operations for front-facing and back-facing triangles,
 /// enabling sophisticated masking and multi-pass rendering effects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, monarch_builder_macro::ChainableBuilder)]
@@ -298,7 +298,7 @@ pub struct StencilTest {
 }
 
 /// Color blending configuration for a single render target.
-/// 
+///
 /// Controls how new pixel colors are combined with existing framebuffer colors,
 /// enabling transparency, additive effects, and other visual blending modes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -320,7 +320,7 @@ pub struct BlendAttachment {
 }
 
 /// Complete blending state for all render targets.
-/// 
+///
 /// Manages color blending across multiple render targets with optional
 /// constant color values for advanced blending modes.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
@@ -333,7 +333,7 @@ pub struct BlendState {
 }
 
 /// Layout specification for a single resource binding in a bind group.
-/// 
+///
 /// Describes what type of resource (buffer, texture, sampler) can be bound
 /// at a specific binding point and which shader stages can access it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
@@ -347,7 +347,7 @@ pub struct BindingLayout {
 }
 
 /// Complete layout description for a bind group.
-/// 
+///
 /// Defines all resource bindings that shaders expect to access,
 /// enabling validation and optimization of resource access patterns.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]

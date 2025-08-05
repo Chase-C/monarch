@@ -473,7 +473,7 @@ fn find_lowest_set_bit_after(
 ///
 /// The allocator uses a two-level binning system for O(1) allocation performance:
 /// - 32 top bins cover exponentially increasing size ranges
-/// - 8 leaf bins per top bin provide fine-grained size categorization  
+/// - 8 leaf bins per top bin provide fine-grained size categorization
 /// - SmallFloat representation ensures logarithmic distribution of sizes
 ///
 /// Free blocks are maintained in doubly-linked lists per bin, and all blocks
