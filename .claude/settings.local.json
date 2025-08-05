@@ -20,7 +20,8 @@
       "Bash(mkdir:*)",
       "Bash(git checkout:*)",
       "Bash(rg:*)",
-      "Bash(git push:*)"
+      "Bash(git push:*)",
+      "Bash(cargo check:*)"
     ],
     "deny": []
   }
