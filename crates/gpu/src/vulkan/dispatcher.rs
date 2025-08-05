@@ -76,11 +76,7 @@ impl Dispatcher for VulkanDispatcher {
         let swapchain_opt = desc
             .swapchain
             .map(|swapchain| -> Result<SwapchainFrame, Box<dyn Error>> {
-                let resources = self.shared.device.resources.read().unwrap();
-                let acquire_semaphore = resources
-                    .semaphores
-                    .get(frame.sync_objects.image_acquired.key)
-                    .ok_or("Unable to find semaphore")?;
+                let acquire_semaphore: vk::Semaphore = frame.sync_objects.image_acquired.into();
                 let swapchain_image = swapchain.shared.pop_next_image(&acquire_semaphore)?;
 
                 let image_memory_barrier = vk::ImageMemoryBarrier2::default()

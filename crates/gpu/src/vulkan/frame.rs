@@ -75,18 +75,14 @@ impl Frame for VulkanFrame {
             }))
             .ok_or("No given scissor")?;
 
-        let resources = self.shared.dispatcher.device.resources.read().unwrap();
         let color_attachments = desc
             .color_attachments
             .iter()
             .map(|attachment| {
-                let texture = resources
-                    .textures
-                    .get(attachment.key)
-                    .ok_or("Unable to find attachment image")?;
+                let image_view: vk::ImageView = (*attachment).into();
 
                 Ok(vk::RenderingAttachmentInfo {
-                    image_view: texture.image_view,
+                    image_view,
                     image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
                     load_op: vk::AttachmentLoadOp::CLEAR,
                     store_op: vk::AttachmentStoreOp::STORE,
@@ -106,13 +102,10 @@ impl Frame for VulkanFrame {
             .render_area(bounds);
 
         let attachment_info = if let Some(depth_stencil_attachment) = desc.depth_stencil_attachment {
-            let texture = resources
-                .textures
-                .get(depth_stencil_attachment.key)
-                .ok_or("Unable to find image")?;
+            let image_view: vk::ImageView = depth_stencil_attachment.into();
 
             Some(vk::RenderingAttachmentInfo {
-                image_view: texture.image_view,
+                image_view,
                 image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
                 load_op: vk::AttachmentLoadOp::CLEAR,
                 store_op: vk::AttachmentStoreOp::STORE,
@@ -125,18 +118,22 @@ impl Frame for VulkanFrame {
             None
         };
 
-        if let Some((attachment_info, texture)) = attachment_info.as_ref().zip(
-            desc.depth_stencil_attachment.and_then(|handle| 
-                resources.textures.get(handle.key)
-            )
-        ) {
-            let format: crate::types::ImageFormat = texture.format.into();
-            
-            rendering_info = rendering_info.depth_attachment(attachment_info);
-            
-            // Only set stencil attachment if the format actually has stencil components
-            if format.has_stencil() {
-                rendering_info = rendering_info.stencil_attachment(attachment_info);
+        if let Some(attachment_info) = attachment_info.as_ref() {
+            if let Some(handle) = desc.depth_stencil_attachment {
+                // Look up format from metadata to determine if stencil is needed
+                if let Some(metadata) = self.shared.dispatcher.device.resources.textures.get(&handle.data()[0]) {
+                    let format: crate::types::ImageFormat = metadata.format.into();
+                    
+                    rendering_info = rendering_info.depth_attachment(attachment_info);
+                    
+                    // Only set stencil attachment if the format actually has stencil components
+                    if format.has_stencil() {
+                        rendering_info = rendering_info.stencil_attachment(attachment_info);
+                    }
+                } else {
+                    // Fallback: assume depth-only format
+                    rendering_info = rendering_info.depth_attachment(attachment_info);
+                }
             }
         }
 
@@ -195,21 +192,14 @@ impl Frame for VulkanFrame {
             }
         });
 
-        let resources = self.shared.dispatcher.device.resources.read().unwrap();
-        let render_finished = resources
-            .semaphores
-            .get(self.shared.dispatch_frame.sync_objects.render_finished.key)
-            .ok_or("Unable to find semaphore")?;
+        let render_finished: vk::Semaphore = self.shared.dispatch_frame.sync_objects.render_finished.into();
 
         // AIDEV-NOTE: Only wait for image_acquired semaphore when there's a swapchain (fixes VUID-vkQueueSubmit-pWaitSemaphores-03238)
         // The semaphore is only signaled by acquire_next_image when swapchain is present
         let (wait_semaphores, wait_mask) = if self.shared.swapchain_opt.is_some() {
-            let image_acquired = resources
-                .semaphores
-                .get(self.shared.dispatch_frame.sync_objects.image_acquired.key)
-                .ok_or("Unable to find semaphore")?;
+            let image_acquired: vk::Semaphore = self.shared.dispatch_frame.sync_objects.image_acquired.into();
             (
-                vec![*image_acquired],
+                vec![image_acquired],
                 vec![vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT],
             )
         } else {
@@ -219,7 +209,7 @@ impl Frame for VulkanFrame {
         // AIDEV-NOTE: Only signal render_finished semaphore when there's a swapchain (fixes VUID-vkQueueSubmit-pSignalSemaphores-00067)
         // Non-swapchain frames (like texture upload) don't need to signal rendering completion for presentation
         let signal_semaphores = if self.shared.swapchain_opt.is_some() {
-            vec![*render_finished]
+            vec![render_finished]
         } else {
             vec![]
         };
@@ -245,7 +235,7 @@ impl Frame for VulkanFrame {
         }
 
         self.shared.swapchain_opt.as_ref().map(|swap| {
-            let wait_semaphors = [*render_finished];
+            let wait_semaphors = [render_finished];
             let swapchains = [swap.swapchain.swapchain];
             let image_indices = [swap.swapchain_image.image_index];
             let present_info = vk::PresentInfoKHR::default()
@@ -285,7 +275,7 @@ impl Frame for VulkanFrame {
         let mut buffer_barriers = Vec::new();
         let mut image_barriers = Vec::new();
 
-        let resources = self.shared.dispatcher.device.resources.read().unwrap();
+        // Resources are now accessed directly without locks
 
         for barrier_desc in barrier_descs {
             match barrier_desc.barrier_type {
@@ -313,8 +303,8 @@ impl Frame for VulkanFrame {
                     src_dispatcher,
                     dst_dispatcher,
                 } => {
-                    let buffer = resources.buffers.get(buffer.key).ok_or("Unable to find buffer")?;
-                    let mut barrier = vk::BufferMemoryBarrier2::default().buffer(buffer.buffer);
+                    let vk_buffer: vk::Buffer = buffer.into();
+                    let mut barrier = vk::BufferMemoryBarrier2::default().buffer(vk_buffer);
 
                     range.map(|range| {
                         barrier = barrier.offset(range.first as u64).size(range.length as u64);
@@ -325,11 +315,8 @@ impl Frame for VulkanFrame {
                             barrier = barrier.src_queue_family_index(family_idx);
                             if family_idx == self.shared.dispatcher.family_index {
                                 if let Some(sem_handle) = barrier_desc.semaphore {
-                                    let semaphore = resources
-                                        .semaphores
-                                        .get(sem_handle.key)
-                                        .ok_or("Unable to find semaphore")?;
-                                    self.shared.signal_semaphores.write().unwrap().push(semaphore.clone());
+                                    let semaphore: vk::Semaphore = sem_handle.into();
+                                    self.shared.signal_semaphores.write().unwrap().push(semaphore);
                                 }
                             }
                             Ok::<(), Box<dyn Error>>(())
@@ -341,11 +328,8 @@ impl Frame for VulkanFrame {
                             barrier = barrier.dst_queue_family_index(family_idx);
                             if family_idx == self.shared.dispatcher.family_index {
                                 if let Some(sem_handle) = barrier_desc.semaphore {
-                                    let semaphore = resources
-                                        .semaphores
-                                        .get(sem_handle.key)
-                                        .ok_or("Unable to find semaphore")?;
-                                    self.shared.wait_semaphores.write().unwrap().push(semaphore.clone());
+                                    let semaphore: vk::Semaphore = sem_handle.into();
+                                    self.shared.wait_semaphores.write().unwrap().push(semaphore);
                                 }
                             }
                             Ok::<(), Box<dyn Error>>(())
@@ -374,9 +358,9 @@ impl Frame for VulkanFrame {
                     src_dispatcher,
                     dst_dispatcher,
                 } => {
-                    let texture = resources.textures.get(texture.key).ok_or("Unable to find texture")?;
+                    let vk_image: vk::Image = texture.into();
                     let mut barrier = vk::ImageMemoryBarrier2::default()
-                        .image(texture.image)
+                        .image(vk_image)
                         .subresource_range(subresource_range.into());
 
                     src_dispatcher
@@ -384,11 +368,8 @@ impl Frame for VulkanFrame {
                             barrier = barrier.src_queue_family_index(family_idx);
                             if family_idx == self.shared.dispatcher.family_index {
                                 if let Some(sem_handle) = barrier_desc.semaphore {
-                                    let semaphore = resources
-                                        .semaphores
-                                        .get(sem_handle.key)
-                                        .ok_or("Unable to find semaphore")?;
-                                    self.shared.signal_semaphores.write().unwrap().push(semaphore.clone());
+                                    let semaphore: vk::Semaphore = sem_handle.into();
+                                    self.shared.signal_semaphores.write().unwrap().push(semaphore);
                                 }
                             }
                             Ok::<(), Box<dyn Error>>(())
@@ -400,11 +381,8 @@ impl Frame for VulkanFrame {
                             barrier = barrier.dst_queue_family_index(family_idx);
                             if family_idx == self.shared.dispatcher.family_index {
                                 if let Some(sem_handle) = barrier_desc.semaphore {
-                                    let semaphore = resources
-                                        .semaphores
-                                        .get(sem_handle.key)
-                                        .ok_or("Unable to find semaphore")?;
-                                    self.shared.wait_semaphores.write().unwrap().push(semaphore.clone());
+                                    let semaphore: vk::Semaphore = sem_handle.into();
+                                    self.shared.wait_semaphores.write().unwrap().push(semaphore);
                                 }
                             }
                             Ok::<(), Box<dyn Error>>(())
@@ -455,9 +433,9 @@ impl Frame for VulkanFrame {
         &mut self,
         upload_desc: &types::TextureUploadDesc,
     ) -> Result<(), Box<dyn Error>> {
-        let resources = self.shared.dispatcher.device.resources.read().unwrap();
-        let texture = resources.textures.get(upload_desc.texture.key).unwrap();
-        let buffer = resources.buffers.get(upload_desc.buffer.key).unwrap();
+        // Convert handles directly to Vulkan objects
+        let vk_image: vk::Image = upload_desc.texture.into();
+        let vk_buffer: vk::Buffer = upload_desc.buffer.into();
 
         let mut aspect_mask = vk::ImageAspectFlags::empty();
         for region in upload_desc.regions.iter() {
@@ -491,7 +469,7 @@ impl Frame for VulkanFrame {
             .unwrap();
 
         let barrier = vk::ImageMemoryBarrier2::default()
-            .image(texture.image)
+            .image(vk_image)
             .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .subresource_range(vk::ImageSubresourceRange {
@@ -543,8 +521,8 @@ impl Frame for VulkanFrame {
             .collect::<Vec<_>>();
 
         let copy_buffer_to_image_info = vk::CopyBufferToImageInfo2::default()
-            .src_buffer(buffer.buffer)
-            .dst_image(texture.image)
+            .src_buffer(vk_buffer)
+            .dst_image(vk_image)
             .dst_image_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
             .regions(&copy_regions);
 
@@ -563,29 +541,26 @@ impl Frame for VulkanFrame {
         &self,
         desc: types::ComputeDispatchDesc,
     ) -> Result<(), Box<dyn Error>> {
-        let resources = self.shared.dispatcher.device.resources.read().unwrap();
-        let shader = resources.shaders.get(desc.shader.key).ok_or("Unable to find shader")?;
+        let vk_pipeline: vk::Pipeline = desc.shader.into();
 
         unsafe {
             self.shared.dispatcher.device.device.cmd_bind_pipeline(
                 self.shared.dispatch_frame.command_buffer,
                 vk::PipelineBindPoint::COMPUTE,
-                shader.pipeline,
+                vk_pipeline,
             );
 
             // Bind descriptor sets if any
             for (set_index, bind_group_handle) in desc.bind_groups.iter().enumerate() {
-                let bind_group = resources
-                    .bind_groups
-                    .get(bind_group_handle.key)
-                    .ok_or("Unable to find bind group")?;
+                let descriptor_set: vk::DescriptorSet = (*bind_group_handle).into();
+                let pipeline_layout: vk::PipelineLayout = desc.shader.into();
 
                 self.shared.dispatcher.device.device.cmd_bind_descriptor_sets(
                     self.shared.dispatch_frame.command_buffer,
                     vk::PipelineBindPoint::COMPUTE,
-                    shader.pipeline_layout,
+                    pipeline_layout,
                     set_index as u32,
-                    &[bind_group.descriptor_set],
+                    &[descriptor_set],
                     &[],
                 );
             }

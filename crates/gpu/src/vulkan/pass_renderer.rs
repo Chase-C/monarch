@@ -18,7 +18,6 @@ impl PassRenderer for VulkanPassRenderer {
         draw_desc: &DrawDesc,
     ) -> Result<(), Box<dyn Error>> {
         let device = &self.frame.dispatcher.device.device;
-        let resources = self.frame.dispatcher.device.resources.read().unwrap();
 
         match draw_desc {
             DrawDesc::Graphics {
@@ -30,55 +29,47 @@ impl PassRenderer for VulkanPassRenderer {
                 index_buffer,
                 bind_groups,
             } => {
-                let shader_res = resources.shaders.get(shader.key).ok_or("Unable to find shader")?;
+                let vk_pipeline: vk::Pipeline = (*shader).into();
+                let pipeline_layout: vk::PipelineLayout = (*shader).into();
 
                 unsafe {
                     device.cmd_bind_pipeline(
                         self.frame.dispatch_frame.command_buffer,
                         vk::PipelineBindPoint::GRAPHICS,
-                        shader_res.pipeline,
+                        vk_pipeline,
                     );
 
                     // Bind descriptor sets if any
                     for (set_index, bind_group_handle) in bind_groups.iter().enumerate() {
-                        let bind_group = resources
-                            .bind_groups
-                            .get(bind_group_handle.key)
-                            .ok_or("Unable to find bind group")?;
+                        let descriptor_set: vk::DescriptorSet = (*bind_group_handle).into();
 
                         device.cmd_bind_descriptor_sets(
                             self.frame.dispatch_frame.command_buffer,
                             vk::PipelineBindPoint::GRAPHICS,
-                            shader_res.pipeline_layout,
+                            pipeline_layout,
                             set_index as u32,
-                            &[bind_group.descriptor_set],
+                            &[descriptor_set],
                             &[],
                         );
                     }
 
                     if let Some(vertex_buffer) = vertex_buffer {
-                        let vertex_buffer = resources
-                            .buffers
-                            .get(vertex_buffer.key)
-                            .ok_or("Unable to find vertex buffer")?;
+                        let vk_vertex_buffer: vk::Buffer = (*vertex_buffer).into();
 
                         device.cmd_bind_vertex_buffers(
                             self.frame.dispatch_frame.command_buffer,
                             0,
-                            &[vertex_buffer.buffer],
+                            &[vk_vertex_buffer],
                             &[0],
                         );
                     }
 
                     if let Some(index_buffer) = index_buffer {
-                        let index_buffer = resources
-                            .buffers
-                            .get(index_buffer.key)
-                            .ok_or("Unable to find index buffer")?;
+                        let vk_index_buffer: vk::Buffer = (*index_buffer).into();
 
                         device.cmd_bind_index_buffer(
                             self.frame.dispatch_frame.command_buffer,
-                            index_buffer.buffer,
+                            vk_index_buffer,
                             0,
                             vk::IndexType::UINT32,
                         );
@@ -107,28 +98,26 @@ impl PassRenderer for VulkanPassRenderer {
                 workgroups,
                 bind_groups,
             } => {
-                let shader_res = resources.shaders.get(shader.key).ok_or("Unable to find shader")?;
+                let vk_pipeline: vk::Pipeline = (*shader).into();
+                let pipeline_layout: vk::PipelineLayout = (*shader).into();
 
                 unsafe {
                     device.cmd_bind_pipeline(
                         self.frame.dispatch_frame.command_buffer,
                         vk::PipelineBindPoint::GRAPHICS,
-                        shader_res.pipeline,
+                        vk_pipeline,
                     );
 
                     // Bind descriptor sets if any
                     for (set_index, bind_group_handle) in bind_groups.iter().enumerate() {
-                        let bind_group = resources
-                            .bind_groups
-                            .get(bind_group_handle.key)
-                            .ok_or("Unable to find bind group")?;
+                        let descriptor_set: vk::DescriptorSet = (*bind_group_handle).into();
 
                         device.cmd_bind_descriptor_sets(
                             self.frame.dispatch_frame.command_buffer,
                             vk::PipelineBindPoint::GRAPHICS,
-                            shader_res.pipeline_layout,
+                            pipeline_layout,
                             set_index as u32,
-                            &[bind_group.descriptor_set],
+                            &[descriptor_set],
                             &[],
                         );
                     }

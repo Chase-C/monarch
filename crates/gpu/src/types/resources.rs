@@ -1,4 +1,3 @@
-use slotmap::DefaultKey;
 use std::marker::PhantomData;
 
 use crate::types::{
@@ -7,75 +6,156 @@ use crate::types::{
     rendering::{ImageFormat, ImageUsage, BufferUsage, Filter, WrapMode, CompareOp, ImageAspect},
 };
 
-/// Strongly-typed handle for GPU resources providing memory-safe references.
+/// Strongly-typed handle for GPU resources providing zero-cost access.
 /// 
-/// Handles use phantom types to prevent mixing different resource types at compile time,
-/// while internally using slot map keys for efficient lookup and automatic cleanup.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// Handles store backend-specific data directly, eliminating indirection.
+/// Size varies by resource type for optimal memory usage.
+#[repr(transparent)]
 pub struct Handle<T: Resource> {
-    /// Internal slot map key for resource lookup
-    pub(crate) key: DefaultKey,
+    /// Resource-specific handle data (size varies by type)
+    data: T::HandleData,
     /// Phantom data to enforce type safety
-    pub(crate) kind: PhantomData<T>,
+    _phantom: PhantomData<T>,
 }
 
 impl<T: Resource> Handle<T> {
-    pub fn new(key: DefaultKey) -> Self {
-        Self { key, kind: PhantomData }
+    #[inline(always)]
+    pub fn new(data: T::HandleData) -> Self {
+        Self {
+            data,
+            _phantom: PhantomData,
+        }
+    }
+    
+    #[inline(always)]
+    pub fn data(&self) -> T::HandleData {
+        self.data
     }
 }
 
-impl<T: Resource> Default for Handle<T> {
+// Derive standard traits
+impl<T: Resource> Copy for Handle<T> {}
+
+impl<T: Resource> Clone for Handle<T> {
+    fn clone(&self) -> Self { 
+        *self 
+    }
+}
+
+impl<T: Resource> std::fmt::Debug for Handle<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Handle")
+            .field("type", &std::any::type_name::<T>())
+            .finish()
+    }
+}
+
+impl<T: Resource> std::hash::Hash for Handle<T> 
+where 
+    T::HandleData: std::hash::Hash,
+{
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.data.hash(state);
+    }
+}
+
+impl<T: Resource> PartialEq for Handle<T> 
+where 
+    T::HandleData: PartialEq,
+{
+    fn eq(&self, other: &Self) -> bool {
+        self.data == other.data
+    }
+}
+
+impl<T: Resource> Eq for Handle<T> 
+where 
+    T::HandleData: Eq,
+{}
+
+impl<T: Resource> Default for Handle<T> 
+where 
+    T::HandleData: Default,
+{
     fn default() -> Self {
         Self {
-            key: DefaultKey::default(),
-            kind: PhantomData,
+            data: T::HandleData::default(),
+            _phantom: PhantomData,
         }
     }
 }
 
 /// Marker trait for GPU resources that can be referenced by handles
-pub trait Resource {}
+pub trait Resource {
+    /// Backend-specific handle data stored directly in Handle<T>
+    type HandleData: Copy + Send + Sync + 'static;
+}
 
 /// Marker type for GPU buffer resources (vertex data, uniforms, staging, etc.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Buffer;
-impl Resource for Buffer {}
 
-/// Marker type for GPU texture/image resources (2D/3D textures, render targets, depth buffers)
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Texture;
-impl Resource for Texture {}
-
-/// Marker type for render pass instances defining a complete rendering operation
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct RenderPass;
-impl Resource for RenderPass {}
-
-/// Marker type for render pass layouts defining attachment formats and load/store operations
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct RenderPassLayout;
-impl Resource for RenderPassLayout {}
-
-/// Marker type for compiled shader programs (graphics or compute pipelines)
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Shader;
-impl Resource for Shader {}
-
-/// Marker type for resource binding groups containing textures, buffers, and samplers
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct BindGroup;
-impl Resource for BindGroup {}
-
-/// Marker type for binding group layout templates defining resource binding signatures
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct BindGroupLayout;
-impl Resource for BindGroupLayout {}
+// Simple resources (8 bytes)
+impl Resource for Buffer {
+    type HandleData = u64;  // vk::Buffer
+}
 
 /// Marker type for GPU synchronization semaphores used for timeline synchronization
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Semaphore;
-impl Resource for Semaphore {}
+
+impl Resource for Semaphore {
+    type HandleData = u64;  // vk::Semaphore
+}
+
+/// Marker type for binding group layout templates defining resource binding signatures
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BindGroupLayout;
+
+impl Resource for BindGroupLayout {
+    type HandleData = u64;  // vk::DescriptorSetLayout
+}
+
+/// Marker type for GPU texture/image resources (2D/3D textures, render targets, depth buffers)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Texture;
+
+// Complex resources (16 bytes)
+impl Resource for Texture {
+    type HandleData = [u64; 2];  // [image_view, image]
+}
+
+/// Marker type for resource binding groups containing textures, buffers, and samplers
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BindGroup;
+
+impl Resource for BindGroup {
+    type HandleData = [u64; 2];  // [descriptor_set, descriptor_pool]
+}
+
+/// Marker type for compiled shader programs (graphics or compute pipelines)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Shader;
+
+impl Resource for Shader {
+    type HandleData = [u64; 2];  // [pipeline, pipeline_layout]
+}
+
+/// Marker type for render pass instances defining a complete rendering operation
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RenderPass;
+
+impl Resource for RenderPass {
+    type HandleData = u64;  // Placeholder for now
+}
+
+/// Marker type for render pass layouts defining attachment formats and load/store operations
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RenderPassLayout;
+
+impl Resource for RenderPassLayout {
+    type HandleData = u64;  // Placeholder for now
+}
 
 /// Union type for GPU resources that require dedicated memory allocation.
 /// 
@@ -302,3 +382,11 @@ impl Default for TextureUploadDesc {
         }
     }
 }
+
+// Ensure handle sizes meet expectations
+const _: () = assert!(std::mem::size_of::<Handle<Buffer>>() == 8);
+const _: () = assert!(std::mem::size_of::<Handle<Semaphore>>() == 8);
+const _: () = assert!(std::mem::size_of::<Handle<BindGroupLayout>>() == 8);
+const _: () = assert!(std::mem::size_of::<Handle<Texture>>() == 16);
+const _: () = assert!(std::mem::size_of::<Handle<BindGroup>>() == 16);
+const _: () = assert!(std::mem::size_of::<Handle<Shader>>() == 16);

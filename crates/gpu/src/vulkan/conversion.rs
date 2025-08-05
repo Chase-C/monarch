@@ -1,4 +1,5 @@
 use ash::vk;
+use ash::vk::Handle as VkHandle;
 
 use super::types::VkBarrierDependency;
 use crate::types;
@@ -840,5 +841,79 @@ impl From<types::ImageSubresourceRange> for vk::ImageSubresourceRange {
         }
 
         range
+    }
+}
+
+// Handle conversions for new zero-cost handle architecture
+
+// Buffer conversions
+impl From<types::Handle<types::Buffer>> for vk::Buffer {
+    #[inline(always)]
+    fn from(handle: types::Handle<types::Buffer>) -> Self {
+        VkHandle::from_raw(handle.data())
+    }
+}
+
+// Texture conversions - primary conversion to ImageView
+impl From<types::Handle<types::Texture>> for vk::ImageView {
+    #[inline(always)]
+    fn from(handle: types::Handle<types::Texture>) -> Self {
+        VkHandle::from_raw(handle.data()[0])
+    }
+}
+
+// Additional texture conversion for Image access
+impl From<types::Handle<types::Texture>> for vk::Image {
+    #[inline(always)]
+    fn from(handle: types::Handle<types::Texture>) -> Self {
+        VkHandle::from_raw(handle.data()[1])
+    }
+}
+
+// BindGroup conversions - primary conversion to DescriptorSet
+impl From<types::Handle<types::BindGroup>> for vk::DescriptorSet {
+    #[inline(always)]
+    fn from(handle: types::Handle<types::BindGroup>) -> Self {
+        VkHandle::from_raw(handle.data()[0])
+    }
+}
+
+// Additional BindGroup conversion for DescriptorPool access
+impl From<types::Handle<types::BindGroup>> for vk::DescriptorPool {
+    #[inline(always)]
+    fn from(handle: types::Handle<types::BindGroup>) -> Self {
+        VkHandle::from_raw(handle.data()[1])
+    }
+}
+
+// Shader conversions - primary conversion to Pipeline
+impl From<types::Handle<types::Shader>> for vk::Pipeline {
+    #[inline(always)]
+    fn from(handle: types::Handle<types::Shader>) -> Self {
+        VkHandle::from_raw(handle.data()[0])
+    }
+}
+
+// Additional Shader conversion for PipelineLayout access
+impl From<types::Handle<types::Shader>> for vk::PipelineLayout {
+    #[inline(always)]
+    fn from(handle: types::Handle<types::Shader>) -> Self {
+        VkHandle::from_raw(handle.data()[1])
+    }
+}
+
+// Semaphore conversions
+impl From<types::Handle<types::Semaphore>> for vk::Semaphore {
+    #[inline(always)]
+    fn from(handle: types::Handle<types::Semaphore>) -> Self {
+        VkHandle::from_raw(handle.data())
+    }
+}
+
+// BindGroupLayout conversions
+impl From<types::Handle<types::BindGroupLayout>> for vk::DescriptorSetLayout {
+    #[inline(always)]
+    fn from(handle: types::Handle<types::BindGroupLayout>) -> Self {
+        VkHandle::from_raw(handle.data())
     }
 }
