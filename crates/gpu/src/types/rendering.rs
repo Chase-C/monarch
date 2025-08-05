@@ -5,7 +5,7 @@ use crate::types::{
     resources::{Handle, Texture},
 };
 
-// Image and buffer formats
+/// Pixel formats for textures and render targets
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ImageFormat {
     Undefined,
@@ -22,6 +22,7 @@ pub enum ImageFormat {
     D32FloatS8Uint,
 }
 
+/// Bitflags for texture aspect selection
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct ImageAspect: u32 {
@@ -32,7 +33,7 @@ bitflags! {
     }
 }
 
-// Resource usage flags
+/// Bitflags for texture usage patterns
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct ImageUsage: u32 {
@@ -48,6 +49,7 @@ bitflags! {
     }
 }
 
+/// Bitflags for buffer usage patterns
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct BufferUsage: u32 {
@@ -61,7 +63,7 @@ bitflags! {
     }
 }
 
-// Texture states and operations
+/// Memory layout states for textures
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TextureLayout {
     Undefined,
@@ -69,26 +71,30 @@ pub enum TextureLayout {
     DepthStencil,
 }
 
+/// Operations to perform when loading attachment data
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LoadOp {
     Load,
     Clear,
+    /// Previous contents undefined - use when you don't need them for performance
     DontCare,
 }
 
+/// Operations to perform when storing attachment data
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StoreOp {
     Store,
     DontCare,
 }
 
-// Sampling and filtering
+/// Texture sampling filter modes
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Filter {
     Nearest,
     Linear,
 }
 
+/// Texture coordinate wrapping modes
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WrapMode {
     Repeat,
@@ -98,13 +104,14 @@ pub enum WrapMode {
     ClampToBorder,
 }
 
-// Graphics pipeline configuration
+/// Vertex input data frequency
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum InputRate {
     Vertex,
     Instance,
 }
 
+/// Primitive assembly topology
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PrimitiveTopology {
     PointList,
@@ -115,12 +122,14 @@ pub enum PrimitiveTopology {
     TriangleFan,
 }
 
+/// Front-facing triangle winding order
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FrontFace {
     Clockwise,
     CounterClockwise,
 }
 
+/// Polygon rasterization mode
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PolygonMode {
     Fill,
@@ -128,7 +137,7 @@ pub enum PolygonMode {
     Point,
 }
 
-// Depth and stencil testing
+/// Depth and stencil comparison operations
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CompareOp {
     Never,
@@ -141,6 +150,7 @@ pub enum CompareOp {
     Always,
 }
 
+/// Stencil buffer update operations
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum StencilOp {
     Keep,
@@ -153,7 +163,7 @@ pub enum StencilOp {
     DecrementAndWrap,
 }
 
-// Blending
+/// Color blending factors
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BlendFactor {
     Zero,
@@ -177,6 +187,7 @@ pub enum BlendFactor {
     OneMinusSrc1Alpha,
 }
 
+/// Color blending operations
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BlendOp {
     Add,
@@ -186,6 +197,7 @@ pub enum BlendOp {
     Max,
 }
 
+/// Logical pixel operations
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LogicOp {
     Clear,
@@ -206,13 +218,18 @@ pub enum LogicOp {
     Set,
 }
 
-// Render pass and rendering descriptors
+/// Configuration for a color render target
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct ColorTarget {
+    /// How to load existing color data
     pub load_op: LoadOp,
+    /// How to store rendered color data
     pub store_op: StoreOp,
+    /// Layout to transition to after rendering
     pub next_usage: TextureLayout,
+    /// Clear color when load_op is Clear
     pub clear_color: Rgba<f32>,
+    /// Target texture handle
     pub texture: Handle<Texture>,
 }
 
@@ -233,15 +250,24 @@ impl Default for ColorTarget {
     }
 }
 
+/// Configuration for a depth/stencil render target
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct DepthTarget {
+    /// How to load existing depth data
     pub load_op: LoadOp,
+    /// How to store rendered depth data
     pub store_op: StoreOp,
+    /// How to load existing stencil data
     pub stencil_load_op: LoadOp,
+    /// How to store rendered stencil data
     pub stencil_store_op: StoreOp,
+    /// Layout to transition to after rendering
     pub next_usage: TextureLayout,
+    /// Clear depth value when load_op is Clear
     pub clear_depth: f32,
+    /// Clear stencil value when stencil_load_op is Clear
     pub clear_stencil: u32,
+    /// Target texture handle
     pub texture: Handle<Texture>,
 }
 
@@ -260,12 +286,17 @@ impl Default for DepthTarget {
     }
 }
 
+/// Configuration for a render subpass
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct SubpassDesc {
+    /// Whether this subpass writes to depth target
     pub depth_target: bool,
+    /// Whether this subpass reads from depth as input
     pub depth_input: bool,
+    /// Indices of color targets this subpass writes to
     #[builder(into)]
     pub color_targets: Vec<usize>,
+    /// Indices of color attachments this subpass reads as input
     #[builder(into)]
     pub color_inputs: Vec<usize>,
 }
@@ -281,18 +312,27 @@ impl Default for SubpassDesc {
     }
 }
 
+/// Viewport transformation configuration
 #[derive(Debug, Clone, Copy, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct Viewport {
+    /// Screen bounds for viewport transformation
     pub bounds: Rect2D<f32, f32>,
+    /// Minimum depth value (typically 0.0)
     pub min_depth: f32,
+    /// Maximum depth value (typically 1.0)
     pub max_depth: f32,
 }
 
+/// Configuration for rendering area and parameters
 #[derive(Debug, Clone, Copy, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct DrawArea {
+    /// Number of draw calls in this area
     pub draw_count: u32,
+    /// Optional bounds for draw area
     pub bounds: Option<Rect2D<i32, u32>>,
+    /// Optional viewport configuration
     pub viewport: Option<Viewport>,
+    /// Optional scissor test rectangle
     pub scissor: Option<Rect2D<i32, u32>>,
 }
 
@@ -307,11 +347,15 @@ impl Default for DrawArea {
     }
 }
 
+/// Configuration for a render pass
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct PassRendererDesc {
+    /// Drawing area and viewport configuration
     pub draw_area: DrawArea,
+    /// Color render targets
     #[builder(into)]
     pub color_attachments: Vec<Handle<Texture>>,
+    /// Optional depth/stencil render target
     pub depth_stencil_attachment: Option<Handle<Texture>>,
 }
 
