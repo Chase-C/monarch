@@ -125,10 +125,19 @@ impl Frame for VulkanFrame {
             None
         };
 
-        if let Some(attachment_info) = attachment_info.as_ref() {
-            rendering_info = rendering_info
-                .depth_attachment(attachment_info)
-                .stencil_attachment(attachment_info);
+        if let Some((attachment_info, texture)) = attachment_info.as_ref().zip(
+            desc.depth_stencil_attachment.and_then(|handle| 
+                resources.textures.get(handle.key)
+            )
+        ) {
+            let format: crate::types::ImageFormat = texture.format.into();
+            
+            rendering_info = rendering_info.depth_attachment(attachment_info);
+            
+            // Only set stencil attachment if the format actually has stencil components
+            if format.has_stencil() {
+                rendering_info = rendering_info.stencil_attachment(attachment_info);
+            }
         }
 
         unsafe {

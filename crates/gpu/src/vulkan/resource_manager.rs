@@ -744,8 +744,13 @@ impl VulkanResourceManager {
 
         if let Some(depth_stencil_format) = graphics_state.depth_stencil_format {
             rendering_create_info = rendering_create_info
-                .depth_attachment_format(depth_stencil_format.into())
-                .stencil_attachment_format(depth_stencil_format.into());
+                .depth_attachment_format(depth_stencil_format.into());
+            
+            // Only set stencil attachment format if the format actually has stencil components
+            if depth_stencil_format.has_stencil() {
+                rendering_create_info = rendering_create_info
+                    .stencil_attachment_format(depth_stencil_format.into());
+            }
         }
 
         let graphic_pipeline_info = vk::GraphicsPipelineCreateInfo::default()
