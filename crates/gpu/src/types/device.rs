@@ -31,6 +31,8 @@ pub struct DeviceDetails {
     pub supports_transfer: bool,
     /// Whether this device supports sparse resource binding.
     pub supports_sparse_binding: bool,
+    /// Whether this device supports mesh shaders.
+    pub supports_mesh: bool,
 
     /// Surface compatibility details if a surface was provided during enumeration.
     /// Contains format support, present modes, and other surface-specific capabilities.

@@ -344,6 +344,13 @@ impl Renderer for VulkanRenderer {
                     .renderer
                     .instance
                     .get_physical_device_queue_family_properties(*device);
+
+                // Check mesh shader support
+                let mut mesh_shader_features = vk::PhysicalDeviceMeshShaderFeaturesEXT::default();
+                let mut features2 = vk::PhysicalDeviceFeatures2::default()
+                    .push_next(&mut mesh_shader_features);
+                self.renderer.instance.get_physical_device_features2(*device, &mut features2);
+                let supports_mesh = mesh_shader_features.mesh_shader != 0;
                 let surface_details = surface.map(|surface| {
                     let formats = surface
                         .shared
@@ -431,6 +438,7 @@ impl Renderer for VulkanRenderer {
                     supports_sparse_binding: queue_families
                         .iter()
                         .any(|q| q.queue_flags.contains(vk::QueueFlags::SPARSE_BINDING)),
+                    supports_mesh,
 
                     surface_details,
                 }
