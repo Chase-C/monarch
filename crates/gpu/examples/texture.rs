@@ -129,15 +129,15 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 mut resource_manager,
                 dispatchers,
             } = renderer
-                .create_device(monarch_gpu::DeviceCreateDesc {
-                    device_id: device_id.unwrap(),
-                    dispatcher_descs: vec![monarch_gpu::DispatcherDesc {
-                        capabilities: monarch_gpu::DispatchCapabilities::Graphics
-                            | monarch_gpu::DispatchCapabilities::Present,
-                        priority: monarch_gpu::Priority::Medium,
-                    }],
-                    extensions: monarch_gpu::DeviceExtensions::default(),
-                })
+                .create_device(monarch_gpu::DeviceCreateDesc::default()
+                    .device_id(device_id.unwrap())
+                    .dispatcher_descs(vec![
+                        monarch_gpu::DispatcherDesc::default()
+                            .capabilities(monarch_gpu::DispatchCapabilities::Graphics
+                                | monarch_gpu::DispatchCapabilities::Present)
+                            .priority(monarch_gpu::Priority::Medium)
+                    ])
+                    .extensions(monarch_gpu::DeviceExtensions::default()))
                 .expect("Failed to create device");
 
             let dispatcher = dispatchers.into_iter().next().unwrap();
@@ -159,63 +159,50 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .expect("Failed to create swapchain");
 
             let texture_bind_group_layout = resource_manager
-                .create_bind_group_layout(&monarch_gpu::BindGroupLayoutDesc {
-                    bindings: vec![monarch_gpu::BindingLayout {
-                        binding_type: monarch_gpu::BindingType::CombinedImageSampler,
-                        count: 1,
-                        shader_stage: monarch_gpu::ShaderStage::Fragment,
-                    }],
-                    variable_binding: None,
-                })
+                .create_bind_group_layout(&monarch_gpu::BindGroupLayoutDesc::default()
+                    .bindings(vec![monarch_gpu::BindingLayout::default()
+                        .binding_type(monarch_gpu::BindingType::CombinedImageSampler)
+                        .count(1)
+                        .shader_stage(monarch_gpu::ShaderStage::Fragment)
+                    ]))
                 .expect("Failed to create texture bind group layout");
 
             let uniform_bind_group_layout = resource_manager
-                .create_bind_group_layout(&monarch_gpu::BindGroupLayoutDesc {
-                    bindings: vec![monarch_gpu::BindingLayout {
-                        binding_type: monarch_gpu::BindingType::UniformBuffer,
-                        count: 1,
-                        shader_stage: monarch_gpu::ShaderStage::Vertex,
-                    }],
-                    variable_binding: None,
-                })
+                .create_bind_group_layout(&monarch_gpu::BindGroupLayoutDesc::default()
+                    .bindings(vec![monarch_gpu::BindingLayout::default()
+                        .binding_type(monarch_gpu::BindingType::UniformBuffer)
+                        .count(1)
+                        .shader_stage(monarch_gpu::ShaderStage::Vertex)
+                    ]))
                 .expect("Failed to create uniform bind group layout");
 
             let shader = resource_manager
                 .create_shader(&monarch_gpu::ShaderDesc::Graphics {
                     debug_name: Some("texture".to_string()),
-                    vertex_shader: monarch_gpu::ShaderEntry {
-                        byte_code: include_bytes!("shaders/bin/texture.vert.spv").to_vec(),
-                        entry_point: "main".to_string(),
-                    },
-                    fragment_shader: monarch_gpu::ShaderEntry {
-                        byte_code: include_bytes!("shaders/bin/texture.frag.spv").to_vec(),
-                        entry_point: "main".to_string(),
-                    },
+                    vertex_shader: monarch_gpu::ShaderEntry::default()
+                        .byte_code(include_bytes!("shaders/bin/texture.vert.spv"))
+                        .entry_point("main"),
+                    fragment_shader: monarch_gpu::ShaderEntry::default()
+                        .byte_code(include_bytes!("shaders/bin/texture.frag.spv"))
+                        .entry_point("main"),
                     bind_groups: vec![texture_bind_group_layout, uniform_bind_group_layout],
                     graphics_state: monarch_gpu::GraphicsStateDesc {
                         color_formats: vec![swapchain.image_format()],
                         depth_stencil_format: Some(monarch_gpu::ImageFormat::D32Float),
-                        depth_test: Some(monarch_gpu::DepthTest {
-                            compare: monarch_gpu::CompareOp::Less,
-                            write: true,
-                            bounds: None,
-                            bias: None,
-                            clamp: false,
-                        }),
-                        buffer_bindings: vec![monarch_gpu::BufferBinding {
-                            stride: std::mem::size_of::<Vertex>() as _,
-                            input_rate: monarch_gpu::InputRate::Vertex,
-                            attributes: vec![
-                                monarch_gpu::BufferAttributes {
-                                    offset: offset_of!(Vertex, pos) as u32,
-                                    format: monarch_gpu::ImageFormat::R32G32B32A32Float,
-                                },
-                                monarch_gpu::BufferAttributes {
-                                    offset: offset_of!(Vertex, uv) as u32,
-                                    format: monarch_gpu::ImageFormat::R32G32Float,
-                                },
-                            ],
-                        }],
+                        depth_test: Some(monarch_gpu::DepthTest::default()
+                            .compare(monarch_gpu::CompareOp::Less)
+                            .write(true)),
+                        buffer_bindings: vec![monarch_gpu::BufferBinding::default()
+                            .stride(std::mem::size_of::<Vertex>() as _)
+                            .input_rate(monarch_gpu::InputRate::Vertex)
+                            .attributes(vec![
+                                monarch_gpu::BufferAttributes::default()
+                                    .offset(offset_of!(Vertex, pos) as u32)
+                                    .format(monarch_gpu::ImageFormat::R32G32B32A32Float),
+                                monarch_gpu::BufferAttributes::default()
+                                    .offset(offset_of!(Vertex, uv) as u32)
+                                    .format(monarch_gpu::ImageFormat::R32G32Float),
+                            ])],
                         ..Default::default()
                     },
                 })
@@ -223,12 +210,11 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             let cube_verts = make_cube(0.5); // AIDEV-NOTE: Increased size from 0.5 to 1.8 for visibility in clip space coordinates (-0.9 to 0.9)
             let vertex_buffer = resource_manager
-                .create_buffer(&monarch_gpu::BufferDesc {
-                    debug_name: Some("cube vertex buffer".to_string()),
-                    size: cube_verts.len() * std::mem::size_of::<Vertex>(),
-                    usage: monarch_gpu::BufferUsage::Vertex,
-                    location: monarch_gpu::MemoryLocation::CpuToGpu,
-                })
+                .create_buffer(&monarch_gpu::BufferDesc::default()
+                    .debug_name("cube vertex buffer")
+                    .size(cube_verts.len() * std::mem::size_of::<Vertex>())
+                    .usage(monarch_gpu::BufferUsage::Vertex)
+                    .location(monarch_gpu::MemoryLocation::CpuToGpu))
                 .expect("Failed to create buffer");
 
             resource_manager
@@ -236,12 +222,11 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .expect("Failed to copy slice to buffer");
 
             let uniform_buffer = resource_manager
-                .create_buffer(&monarch_gpu::BufferDesc {
-                    debug_name: Some("uniform buffer".to_string()),
-                    size: std::mem::size_of::<UniformBuffer>(),
-                    usage: monarch_gpu::BufferUsage::Uniform,
-                    location: monarch_gpu::MemoryLocation::CpuToGpu,
-                })
+                .create_buffer(&monarch_gpu::BufferDesc::default()
+                    .debug_name("uniform buffer")
+                    .size(std::mem::size_of::<UniformBuffer>())
+                    .usage(monarch_gpu::BufferUsage::Uniform)
+                    .location(monarch_gpu::MemoryLocation::CpuToGpu))
                 .expect("Failed to create uniform buffer");
 
             // AIDEV-NOTE: Asset path resolution for texture loading example - uses CARGO_MANIFEST_DIR for workspace compatibility
@@ -313,30 +298,28 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .expect("Failed to insert initial barriers");
 
             frame
-                .upload_texture(&monarch_gpu::TextureUploadDesc {
-                    texture,
-                    buffer: staging,
-                    regions: vec![monarch_gpu::TextureCopyRegion {
-                        buffer_offset: 0,
-                        buffer_row_length: 0,
-                        buffer_image_height: 0,
-                        image_subresource: monarch_gpu::ImageSubresourceLayers {
-                            aspect_mask: monarch_gpu::ImageAspect::Color,
-                            mip_level: 0,
-                            layer_range: monarch_gpu::Range { first: 0, length: 1 },
-                        },
-                        image_extent: monarch_gpu::Extent3D {
+                .upload_texture(&monarch_gpu::TextureUploadDesc::default()
+                    .texture(texture)
+                    .buffer(staging)
+                    .regions(vec![monarch_gpu::TextureCopyRegion::default()
+                        .buffer_offset(0)
+                        .buffer_row_length(0)
+                        .buffer_image_height(0)
+                        .image_subresource(monarch_gpu::ImageSubresourceLayers::default()
+                            .aspect_mask(monarch_gpu::ImageAspect::Color)
+                            .mip_level(0)
+                            .layer_range(monarch_gpu::Range { first: 0, length: 1 }))
+                        .image_extent(monarch_gpu::Extent3D {
                             width: image_width,
                             height: image_height,
                             depth: 1,
-                        },
-                        image_offset: monarch_gpu::Extent3D {
+                        })
+                        .image_offset(monarch_gpu::Extent3D {
                             width: 0,
                             height: 0,
                             depth: 0,
-                        },
-                    }],
-                })
+                        })
+                    ]))
                 .expect("Failed to upload texture");
 
             frame
@@ -360,17 +343,13 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             frame.submit().expect("Failed to submit frame");
 
             let bind_group = resource_manager
-                .create_bind_group(&monarch_gpu::BindGroupDesc {
-                    layout: texture_bind_group_layout,
-                    bindings: vec![monarch_gpu::Binding::CombinedImageSampler(texture)],
-                })
+                .create_bind_group(&monarch_gpu::BindGroupDesc::new(texture_bind_group_layout)
+                    .bindings(vec![monarch_gpu::Binding::CombinedImageSampler(texture)]))
                 .expect("Failed to create texture bind group");
 
             let uniform_bind_group = resource_manager
-                .create_bind_group(&monarch_gpu::BindGroupDesc {
-                    layout: uniform_bind_group_layout,
-                    bindings: vec![monarch_gpu::Binding::UniformBuffer(uniform_buffer)],
-                })
+                .create_bind_group(&monarch_gpu::BindGroupDesc::new(uniform_bind_group_layout)
+                    .bindings(vec![monarch_gpu::Binding::UniformBuffer(uniform_buffer)]))
                 .expect("Failed to create uniform bind group");
 
             self.state = Some(AppState::<A> {
@@ -427,23 +406,16 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
                 let frame = state
                     .dispatcher
-                    .begin_frame(monarch_gpu::BeginFrameDesc {
-                        swapchain: Some(state.swapchain.clone()),
-                    })
+                    .begin_frame(monarch_gpu::BeginFrameDesc::default()
+                        .swapchain(Some(state.swapchain.clone())))
                     .expect("Failed to begin frame");
 
                 let frame_image = frame.swapchain_image();
                 let pass_renderer = frame
-                    .begin_rendering(monarch_gpu::PassRendererDesc {
-                        draw_area: monarch_gpu::DrawArea {
-                            draw_count: 1,
-                            bounds: None,
-                            viewport: None,
-                            scissor: None,
-                        },
-                        color_attachments: vec![frame_image],
-                        depth_stencil_attachment: Some(state.depth_texture),
-                    })
+                    .begin_rendering(monarch_gpu::PassRendererDesc::default()
+                        .draw_area(monarch_gpu::DrawArea::default().draw_count(1))
+                        .color_attachments(vec![frame_image])
+                        .depth_stencil_attachment(Some(state.depth_texture)))
                     .expect("Failed to begin rendering");
 
                 pass_renderer

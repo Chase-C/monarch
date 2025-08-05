@@ -4,11 +4,34 @@ use crate::{
     Dispatcher,
 };
 
+/// Zero-sized type marker for graphics dispatch capabilities.
+///
+/// Graphics dispatchers can execute vertex shaders, fragment shaders, and draw commands.
+/// They are used for traditional rasterization-based rendering pipelines.
 #[derive(Debug, Default)] pub struct Graphics;
+/// Zero-sized type marker for compute dispatch capabilities.
+///
+/// Compute dispatchers execute compute shaders for general-purpose GPU computing.
+/// They run outside of the graphics pipeline and can be used for tasks like
+/// physics simulations, image processing, or data transformations.
 #[derive(Debug, Default)] pub struct Compute;
+/// Zero-sized type marker for transfer dispatch capabilities.
+///
+/// Transfer dispatchers handle memory operations like copying data between
+/// buffers, uploading textures, and other data movement operations.
+/// They typically have dedicated hardware queues optimized for memory bandwidth.
 #[derive(Debug, Default)] pub struct Transfer;
+/// Zero-sized type marker for presentation dispatch capabilities.
+///
+/// Present dispatchers handle displaying rendered frames to the screen.
+/// They manage swapchain presentation and are often combined with graphics
+/// capabilities on the same queue family.
 #[derive(Debug, Default)] pub struct Present;
 
+/// Converts capability marker types to runtime dispatch capabilities.
+///
+/// This trait allows zero-sized capability markers to be converted to
+/// the bitflag representation used by the underlying graphics API.
 pub trait ToCapabilities {
     fn to_capabilities() -> types::DispatchCapabilities;
 }
@@ -45,6 +68,11 @@ where
     }
 }
 
+/// Type-level programming trait for selecting capability types.
+///
+/// Maps each capability type to a specific position in a 4-tuple,
+/// enabling compile-time capability combination and type resolution.
+/// This is used internally by the capability combination system.
 pub trait TypeSelector {
     type First;
     type Second;
@@ -80,6 +108,10 @@ impl TypeSelector for Present {
     type Fourth = (Present,);
 }
 
+/// Type-level selection trait for extracting non-unit types from tuples.
+///
+/// Used to collapse capability tuples by selecting the first non-() type
+/// found in each position. This enables clean capability combination at the type level.
 pub trait SelectType {
     type Output;
 }
@@ -102,6 +134,11 @@ impl<T> SelectType for ((),   (T,), (),   ())   { type Output = T; }
 impl<T> SelectType for ((),   (),   (T,), ())   { type Output = T; }
 impl<T> SelectType for ((),   (),   (),   (T,)) { type Output = T; }
 
+/// Converts capability specifications to 4-tuple capability representations.
+///
+/// This trait handles both individual capabilities and capability combinations,
+/// mapping them to the standard (Graphics, Compute, Transfer, Present) tuple format
+/// used throughout the dispatch system.
 pub trait Capabilities {
     type Output;
 }
@@ -175,12 +212,33 @@ where
     );
 }
 
+/// Type-safe dispatcher descriptor specifying capabilities and priority.
+///
+/// This descriptor defines the requirements for creating a dispatcher with
+/// specific GPU capabilities. The capability type `C` is resolved at compile-time
+/// to ensure type safety when using the resulting dispatcher.
+///
+/// # Type Parameters
+///
+/// * `C` - Capability specification (e.g., `Graphics`, `(Graphics, Compute)`, etc.)
+///
+/// # Examples
+///
+/// ```ignore
+/// // Graphics-only dispatcher
+/// let desc = DispatcherDesc::<Graphics>::new();
+///
+/// // Combined graphics and compute dispatcher
+/// let desc = DispatcherDesc::<(Graphics, Compute)>::with_priority(Priority::High);
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DispatcherDesc<C>
 where C:         Capabilities,
       C::Output: ToCapabilities,
 {
+    /// Execution priority for this dispatcher's commands
     pub priority:  types::Priority,
+    /// Phantom data to encode capability types at compile time
     _capabilities: std::marker::PhantomData<C>,
 }
 
@@ -203,13 +261,25 @@ where C:         Capabilities,
     }
 }
 
+/// Trait for types that represent lists of dispatcher descriptors.
+///
+/// This trait enables creating multiple dispatchers with different capabilities
+/// and provides a unified interface for device creation. It handles the mapping
+/// from descriptor lists to actual dispatcher instances.
+///
+/// # Type Parameters
+///
+/// * `A` - The graphics API implementation (e.g., VulkanApi)
 pub trait DispatcherList {
+    /// The output type containing created dispatchers
     type Output<A: Api>;
 
+    /// Constructs the output from internal API-specific dispatchers
     fn build_output<A: Api>(
         internal_dispatchers: Vec<A::Dispatcher>,
     ) -> Self::Output<A>;
 
+    /// Returns the capabilities and priorities required by this dispatcher list
     fn requested_capabilities(
         &self,
     ) -> Vec<(types::DispatchCapabilities, types::Priority)>;

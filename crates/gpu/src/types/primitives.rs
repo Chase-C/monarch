@@ -1,353 +1,186 @@
-use bitflags::bitflags;
+// Basic device identifiers and types
 
+/// Unique identifier for a GPU device within the system
 pub type DeviceId = u32;
+
+/// Hardware vendor identifier (e.g., NVIDIA, AMD, Intel)
 pub type VendorId = u32;
 
+/// Unique tag identifying a specific command dispatcher instance
 pub type DispatcherTag = u32;
 
+/// Classification of GPU device types based on hardware architecture
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceType {
+    /// Unknown or unrecognized device type
     Unknown,
+    /// Dedicated GPU with its own memory (e.g., desktop graphics cards)
     Discrete,
+    /// GPU integrated into the CPU or chipset, sharing system memory
     Integrated,
+    /// Software-emulated GPU or virtualized graphics device
     Virtual,
+    /// CPU-based software rendering fallback
     CPU,
 }
 
-#[derive(Debug, Clone, Copy, PartialOrd, Ord, PartialEq, Eq, Hash)]
-pub struct Range<T> {
-    pub first: T,
-    pub length: T,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Extent2D<T> {
-    pub width: T,
-    pub height: T,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Offset2D<T> {
-    pub x: T,
-    pub y: T,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Extent3D<T> {
-    pub width: T,
-    pub height: T,
-    pub depth: T,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Rect2D<O, E> {
-    pub offset: Offset2D<O>,
-    pub extent: Extent2D<E>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Rgba<T> {
-    pub r: T,
-    pub g: T,
-    pub b: T,
-    pub a: T,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LoadOp {
-    Load,
-    Clear,
-    DontCare,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum StoreOp {
-    Store,
-    DontCare,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TextureLayout {
-    Undefined,
-    RenderTarget,
-    DepthStencil,
-}
-
-bitflags! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct ImageUsage: u32 {
-        const Empty        = 0x0;
-        const Color        = 0x1;
-        const DepthStencil = 0x2;
-        const Sampled      = 0x4;
-        const Storage      = 0x8;
-        const TransferSrc  = 0x10;
-        const TransferDst  = 0x20;
-        const Transient    = 0x40;
-        const Input        = 0x80;
-    }
-}
-
-bitflags! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct BufferUsage: u32 {
-        const Empty       = 0x0;
-        const Vertex      = 0x1;
-        const Index       = 0x2;
-        const Uniform     = 0x4;
-        const Storage     = 0x8;
-        const TransferSrc = 0x10;
-        const TransferDst = 0x20;
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PresentMode {
-    Immediate,
-    Mailbox,
-    Fifo,
-    FifoRelaxed,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ImageFormat {
-    Undefined,
-    R8G8B8A8Unorm,
-    R8G8B8A8SRGB,
-    B8G8R8A8Unorm,
-    B8G8R8A8SRGB,
-    R32G32B32A32Float,
-    R32G32B32Float,
-    R32G32Float,
-    R32Float,
-    D32Float,
-    D24UnormS8Uint,
-    D32FloatS8Uint,
-}
-
-bitflags! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct ImageAspect: u32 {
-        const Color    = 0x1;
-        const Depth    = 0x2;
-        const Stencil  = 0x4;
-        const Metadata = 0x8;
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Filter {
-    Nearest,
-    Linear,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum CompareOp {
-    Never,
-    Less,
-    Equal,
-    LessOrEqual,
-    Greater,
-    NotEqual,
-    GreaterOrEqual,
-    Always,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum WrapMode {
-    Repeat,
-    MirroredRepeat,
-    ClampToEdge,
-    MirroredClampToEdge,
-    ClampToBorder,
-}
-
+/// Command queue execution priority for GPU operations
+/// 
+/// Maps to Vulkan queue priorities with specific float values:
+/// - High: 0.8, Medium: 0.5, Low: 0.2
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Priority {
+    /// High priority operations (0.8) - critical rendering tasks
     High,
+    /// Medium priority operations (0.5) - standard rendering workloads
     Medium,
+    /// Low priority operations (0.2) - background processing, uploads
     Low,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum InputRate {
-    Vertex,
-    Instance,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum PrimitiveTopology {
-    PointList,
-    LineList,
-    LineStrip,
-    TriangleList,
-    TriangleStrip,
-    TriangleFan,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum FrontFace {
-    Clockwise,
-    CounterClockwise,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum PolygonMode {
-    Fill,
-    Line,
-    Point,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum StencilOp {
-    Keep,
-    Zero,
-    Replace,
-    IncrementAndClamp,
-    DecrementAndClamp,
-    Invert,
-    IncrementAndWrap,
-    DecrementAndWrap,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum BlendFactor {
-    Zero,
-    One,
-    SrcColor,
-    OneMinusSrcColor,
-    DstColor,
-    OneMinusDstColor,
-    SrcAlpha,
-    OneMinusSrcAlpha,
-    DstAlpha,
-    OneMinusDstAlpha,
-    ConstantColor,
-    OneMinusConstantColor,
-    ConstantAlpha,
-    OneMinusConstantAlpha,
-    SrcAlphaSaturate,
-    Src1Color,
-    OneMinusSrc1Color,
-    Src1Alpha,
-    OneMinusSrc1Alpha,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum BlendOp {
-    Add,
-    Subtract,
-    ReverseSubtract,
-    Min,
-    Max,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum LogicOp {
-    Clear,
-    And,
-    AndReverse,
-    Copy,
-    AndInverted,
-    NoOp,
-    Xor,
-    Or,
-    Nor,
-    Equivalent,
-    Invert,
-    OrReverse,
-    CopyInverted,
-    OrInverted,
-    Nand,
-    Set,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum BindingType {
-    Sampler,
-    CombinedImageSampler,
-    SampledImage,
-    StorageImage,
-    UniformTexelBuffer,
-    StorageTexelBuffer,
-    UniformBuffer,
-    StorageBuffer,
-    InputAttachment,
-}
-
-bitflags! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct ShaderStage: u32 {
-        const Vertex   = 0x1;
-        const Fragment = 0x2;
-        const Compute  = 0x4;
-        const Task     = 0x8;
-        const Mesh     = 0x10;
-        const Graphics = 0x3;
-        const All      = 0x1F;
+impl Priority {
+    pub(crate) fn value(&self) -> f32 {
+        match self {
+            Priority::Low => 0.2,
+            Priority::Medium => 0.5,
+            Priority::High => 0.8,
+        }
     }
 }
 
-bitflags! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub struct DispatchCapabilities: u32 {
-        const None     = 0x00;
-        const Graphics = 0x01;
-        const Compute  = 0x02;
-        const Transfer = 0x04;
-        const Present  = 0x08;
-        const All      = 0x0F;
-    }
+// Basic geometric primitives
+
+/// Represents a contiguous range with a starting point and length
+/// 
+/// Commonly used for specifying array layer ranges in textures and
+/// other indexed resource operations.
+#[derive(Debug, Clone, Copy, PartialOrd, Ord, PartialEq, Eq, Hash)]
+pub struct Range<T> {
+    /// Starting index or offset of the range
+    pub first: T,
+    /// Number of elements in the range
+    pub length: T,
 }
 
+/// Two-dimensional size specification for images, surfaces, and viewports
+/// 
+/// Used extensively for swapchain dimensions, texture sizes, and render target extents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum BarrierDependency {
-    None,
-    ReadCommandBuffer,
-    ReadIndirectBuffer,
-    ReadIndexBuffer,
-    ReadVertexBuffer,
-    ReadVertexShaderUniformBuffer,
-    ReadVertexShaderSampledImageOrTexelUniform,
-    ReadVertexShader,
-    ReadFragmentShaderUniformBuffer,
-    ReadFragmentShaderSampledImageOrTexelUniform,
-    ReadFragmentShaderColorInputAttachment,
-    ReadFragmentShaderDepthStencilInputAttachment,
-    ReadFragmentShader,
-    ReadComputeShaderUniformBuffer,
-    ReadComputeShaderSampledImageOrTexelUniform,
-    ReadComputeShader,
-    ReadTaskShaderUniformBuffer,
-    ReadTaskShaderSampledImageOrTexelUniform,
-    ReadTaskShader,
-    ReadMeshShaderUniformBuffer,
-    ReadMeshShaderSampledImageOrTexelUniform,
-    ReadMeshShader,
-    ReadShaderUniformBuffer,
-    ReadShaderUniformBufferOrVertexBuffer,
-    ReadShaderSampledImageOrTexelUniform,
-    ReadShader,
-    ReadColorAttachment,
-    ReadColorAttachmentAdvancedBlending,
-    ReadDepthStencilAttachment,
-    ReadTransfer,
-    ReadHost,
-    WriteCommandBuffer,
-    WriteVertexShader,
-    WriteTaskShader,
-    WriteMeshShader,
-    WriteFragmentShader,
-    WriteComputeShader,
-    WriteAnyShader,
-    WriteColorAttachment,
-    WriteDepthStencilAttachment,
-    WriteDepthAttachment,
-    WriteStencilAttachment,
-    WriteTransfer,
-    WriteHost,
-    WriteHostPreinitialized,
-    ReadWriteColorAttachment,
-    Present,
-    General,
+pub struct Extent2D<T> {
+    /// Width in pixels or other units
+    pub width: T,
+    /// Height in pixels or other units
+    pub height: T,
+}
+
+/// Two-dimensional position offset for rectangular regions
+/// 
+/// Used in combination with Extent2D to define positioned rectangles
+/// for viewports, scissor regions, and image operations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Offset2D<T> {
+    /// Horizontal offset from origin
+    pub x: T,
+    /// Vertical offset from origin
+    pub y: T,
+}
+
+/// Three-dimensional size specification for volumes and 3D textures
+/// 
+/// Also used as a 3D offset when all dimensions represent positions
+/// rather than sizes (e.g., texture copy operations).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Extent3D<T> {
+    /// Width in pixels or other units
+    pub width: T,
+    /// Height in pixels or other units
+    pub height: T,
+    /// Depth in pixels or other units (1 for 2D images)
+    pub depth: T,
+}
+
+/// Two-dimensional rectangle defined by position and size
+/// 
+/// Generic over offset and extent types to support different coordinate systems
+/// (e.g., integer pixels vs. normalized coordinates). Used for viewport bounds,
+/// scissor rectangles, and rendering regions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Rect2D<O, E> {
+    /// Position offset from origin
+    pub offset: Offset2D<O>,
+    /// Size of the rectangle
+    pub extent: Extent2D<E>,
+}
+
+/// RGBA color representation with generic component type
+/// 
+/// Commonly used with f32 for clear colors and normalized color values,
+/// or with integer types for pixel data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Rgba<T> {
+    /// Red component
+    pub r: T,
+    /// Green component
+    pub g: T,
+    /// Blue component
+    pub b: T,
+    /// Alpha (transparency) component
+    pub a: T,
+}
+
+impl<T: Default> Default for Range<T> {
+    fn default() -> Self {
+        Self {
+            first: T::default(),
+            length: T::default(),
+        }
+    }
+}
+
+impl<T: Default> Default for Extent2D<T> {
+    fn default() -> Self {
+        Self {
+            width: T::default(),
+            height: T::default(),
+        }
+    }
+}
+
+impl<T: Default> Default for Offset2D<T> {
+    fn default() -> Self {
+        Self {
+            x: T::default(),
+            y: T::default(),
+        }
+    }
+}
+
+impl<T: Default> Default for Extent3D<T> {
+    fn default() -> Self {
+        Self {
+            width: T::default(),
+            height: T::default(),
+            depth: T::default(),
+        }
+    }
+}
+
+impl<O: Default, E: Default> Default for Rect2D<O, E> {
+    fn default() -> Self {
+        Self {
+            offset: Offset2D::default(),
+            extent: Extent2D::default(),
+        }
+    }
+}
+
+impl<T: Default> Default for Rgba<T> {
+    fn default() -> Self {
+        Self {
+            r: T::default(),
+            g: T::default(),
+            b: T::default(),
+            a: T::default(),
+        }
+    }
 }

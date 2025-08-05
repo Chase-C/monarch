@@ -56,16 +56,16 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 mut resource_manager,
                 dispatchers,
             } = renderer
-                .create_device(monarch_gpu::DeviceCreateDesc {
-                    device_id: device_id.unwrap(),
-                    dispatcher_descs: vec![monarch_gpu::DispatcherDesc {
-                        capabilities: monarch_gpu::DispatchCapabilities::Graphics
-                            | monarch_gpu::DispatchCapabilities::Present
-                            | monarch_gpu::DispatchCapabilities::Compute,
-                        priority: monarch_gpu::Priority::Medium,
-                    }],
-                    extensions: monarch_gpu::DeviceExtensions::default(),
-                })
+                .create_device(monarch_gpu::DeviceCreateDesc::default()
+                    .device_id(device_id.unwrap())
+                    .dispatcher_descs(vec![
+                        monarch_gpu::DispatcherDesc::default()
+                            .capabilities(monarch_gpu::DispatchCapabilities::Graphics
+                                | monarch_gpu::DispatchCapabilities::Present
+                                | monarch_gpu::DispatchCapabilities::Compute)
+                            .priority(monarch_gpu::Priority::Medium)
+                    ])
+                    .extensions(monarch_gpu::DeviceExtensions::default()))
                 .expect("Failed to create device");
 
             let dispatcher = dispatchers.into_iter().next().unwrap();
@@ -89,34 +89,29 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             // Create vertex buffer for 3 vertices
             // Each vertex has: vec2 position + vec3 color + float padding = 6 floats = 24 bytes
             let vertex_buffer = resource_manager
-                .create_buffer(&monarch_gpu::BufferDesc {
-                    debug_name: Some("compute_triangle_vertices".to_string()),
-                    size: 3 * 6 * std::mem::size_of::<f32>(), // 3 vertices * 6 floats * 4 bytes
-                    usage: monarch_gpu::BufferUsage::Storage | monarch_gpu::BufferUsage::Vertex,
-                    location: monarch_gpu::MemoryLocation::GpuOnly,
-                })
+                .create_buffer(&monarch_gpu::BufferDesc::default()
+                    .debug_name("compute_triangle_vertices")
+                    .size(3 * 6 * std::mem::size_of::<f32>()) // 3 vertices * 6 floats * 4 bytes
+                    .usage(monarch_gpu::BufferUsage::Storage | monarch_gpu::BufferUsage::Vertex)
+                    .location(monarch_gpu::MemoryLocation::GpuOnly))
                 .expect("Failed to create vertex buffer");
 
             // Create bind group layout for the vertex buffer (used in both compute and vertex shaders)
             let bind_group_layout = resource_manager
-                .create_bind_group_layout(&monarch_gpu::BindGroupLayoutDesc {
-                    bindings: vec![monarch_gpu::BindingLayout {
-                        binding_type: monarch_gpu::BindingType::StorageBuffer,
-                        count: 1,
-                        shader_stage: monarch_gpu::ShaderStage::Compute | monarch_gpu::ShaderStage::Vertex,
-                    }],
-                    variable_binding: None,
-                })
+                .create_bind_group_layout(&monarch_gpu::BindGroupLayoutDesc::default()
+                    .bindings(vec![monarch_gpu::BindingLayout::default()
+                        .binding_type(monarch_gpu::BindingType::StorageBuffer)
+                        .count(1)
+                        .shader_stage(monarch_gpu::ShaderStage::Compute | monarch_gpu::ShaderStage::Vertex)
+                    ]))
                 .expect("Failed to create bind group layout");
 
             info!("Created bind group layout");
 
             // Create bind group
             let bind_group = resource_manager
-                .create_bind_group(&monarch_gpu::BindGroupDesc {
-                    layout: bind_group_layout,
-                    bindings: vec![monarch_gpu::Binding::StorageBuffer(vertex_buffer)],
-                })
+                .create_bind_group(&monarch_gpu::BindGroupDesc::new(bind_group_layout)
+                    .bindings(vec![monarch_gpu::Binding::StorageBuffer(vertex_buffer)]))
                 .expect("Failed to create bind group");
 
             info!("Created bind group");
@@ -125,10 +120,9 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let compute_shader = resource_manager
                 .create_shader(&monarch_gpu::ShaderDesc::Compute {
                     debug_name: Some("triangle_gen".to_string()),
-                    compute_shader: monarch_gpu::ShaderEntry {
-                        byte_code: include_bytes!("shaders/bin/triangle_gen.comp.spv").to_vec(),
-                        entry_point: "main".to_string(),
-                    },
+                    compute_shader: monarch_gpu::ShaderEntry::default()
+                        .byte_code(include_bytes!("shaders/bin/triangle_gen.comp.spv"))
+                        .entry_point("main"),
                     bind_groups: vec![bind_group_layout],
                 })
                 .expect("Failed to create compute shader");
@@ -139,19 +133,15 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let graphics_shader = resource_manager
                 .create_shader(&monarch_gpu::ShaderDesc::Graphics {
                     debug_name: Some("triangle_compute".to_string()),
-                    vertex_shader: monarch_gpu::ShaderEntry {
-                        byte_code: include_bytes!("shaders/bin/triangle_compute.vert.spv").to_vec(),
-                        entry_point: "main".to_string(),
-                    },
-                    fragment_shader: monarch_gpu::ShaderEntry {
-                        byte_code: include_bytes!("shaders/bin/triangle.frag.spv").to_vec(),
-                        entry_point: "main".to_string(),
-                    },
+                    vertex_shader: monarch_gpu::ShaderEntry::default()
+                        .byte_code(include_bytes!("shaders/bin/triangle_compute.vert.spv"))
+                        .entry_point("main"),
+                    fragment_shader: monarch_gpu::ShaderEntry::default()
+                        .byte_code(include_bytes!("shaders/bin/triangle.frag.spv"))
+                        .entry_point("main"),
                     bind_groups: vec![bind_group_layout],
-                    graphics_state: monarch_gpu::GraphicsStateDesc {
-                        color_formats: vec![swapchain.image_format()],
-                        ..Default::default()
-                    },
+                    graphics_state: monarch_gpu::GraphicsStateDesc::default()
+                        .color_formats(vec![swapchain.image_format()]),
                 })
                 .expect("Failed to create graphics shader");
 
@@ -190,9 +180,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 let state = self.state.as_mut().unwrap();
                 let frame = state
                     .dispatcher
-                    .begin_frame(monarch_gpu::BeginFrameDesc {
-                        swapchain: Some(state.swapchain.clone()),
-                    })
+                    .begin_frame(monarch_gpu::BeginFrameDesc::default()
+                        .swapchain(Some(state.swapchain.clone())))
                     .expect("Failed to begin frame");
 
                 // Generate vertices with compute shader on first frame
@@ -200,11 +189,10 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     info!("Generating triangle vertices with compute shader...");
 
                     frame
-                        .dispatch_compute(monarch_gpu::ComputeDispatchDesc {
-                            shader: state.compute_shader,
-                            workgroups: [3, 1, 1], // 3 workgroups for 3 vertices
-                            bind_groups: vec![state.bind_group],
-                        })
+                        .dispatch_compute(monarch_gpu::ComputeDispatchDesc::default()
+                            .shader(state.compute_shader)
+                            .workgroups([3, 1, 1]) // 3 workgroups for 3 vertices
+                            .bind_groups(vec![state.bind_group]))
                         .expect("Failed to dispatch compute");
 
                     state.vertices_generated = true;
@@ -213,16 +201,9 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
                 let frame_image = frame.swapchain_image();
                 let pass_renderer = frame
-                    .begin_rendering(monarch_gpu::PassRendererDesc {
-                        draw_area: monarch_gpu::DrawArea {
-                            draw_count: 1,
-                            bounds: None,
-                            viewport: None,
-                            scissor: None,
-                        },
-                        color_attachments: vec![frame_image],
-                        depth_stencil_attachment: None,
-                    })
+                    .begin_rendering(monarch_gpu::PassRendererDesc::default()
+                        .draw_area(monarch_gpu::DrawArea::default().draw_count(1))
+                        .color_attachments(vec![frame_image]))
                     .expect("Failed to begin rendering");
 
                 // Render the triangle using the compute-generated vertices

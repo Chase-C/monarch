@@ -19,7 +19,8 @@
       "mcp__context7__get-library-docs",
       "Bash(mkdir:*)",
       "Bash(git checkout:*)",
-      "Bash(rg:*)"
+      "Bash(rg:*)",
+      "Bash(git push:*)"
     ],
     "deny": []
   }

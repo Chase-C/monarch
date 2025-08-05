@@ -75,15 +75,15 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 mut resource_manager,
                 dispatchers,
             } = renderer
-                .create_device(monarch_gpu::DeviceCreateDesc {
-                    device_id: device_id.unwrap(),
-                    dispatcher_descs: vec![monarch_gpu::DispatcherDesc {
-                        capabilities: monarch_gpu::DispatchCapabilities::Graphics
-                            | monarch_gpu::DispatchCapabilities::Present,
-                        priority: monarch_gpu::Priority::Medium,
-                    }],
-                    extensions: monarch_gpu::DeviceExtensions::default(),
-                })
+                .create_device(monarch_gpu::DeviceCreateDesc::default()
+                    .device_id(device_id.unwrap())
+                    .dispatcher_descs(vec![
+                        monarch_gpu::DispatcherDesc::default()
+                            .capabilities(monarch_gpu::DispatchCapabilities::Graphics
+                                | monarch_gpu::DispatchCapabilities::Present)
+                            .priority(monarch_gpu::Priority::Medium)
+                    ])
+                    .extensions(monarch_gpu::DeviceExtensions::default()))
                 .expect("Failed to create device");
 
             let dispatcher = dispatchers.into_iter().next().unwrap();
@@ -107,43 +107,37 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let shader = resource_manager
                 .create_shader(&monarch_gpu::ShaderDesc::Graphics {
                     debug_name: Some("triangle".to_string()),
-                    vertex_shader: monarch_gpu::ShaderEntry {
-                        byte_code: include_bytes!("shaders/bin/triangle_vertices.vert.spv").to_vec(),
-                        entry_point: "main".to_string(),
-                    },
-                    fragment_shader: monarch_gpu::ShaderEntry {
-                        byte_code: include_bytes!("shaders/bin/triangle.frag.spv").to_vec(),
-                        entry_point: "main".to_string(),
-                    },
+                    vertex_shader: monarch_gpu::ShaderEntry::default()
+                        .byte_code(include_bytes!("shaders/bin/triangle_vertices.vert.spv"))
+                        .entry_point("main"),
+                    fragment_shader: monarch_gpu::ShaderEntry::default()
+                        .byte_code(include_bytes!("shaders/bin/triangle.frag.spv"))
+                        .entry_point("main"),
                     bind_groups: Vec::new(),
-                    graphics_state: monarch_gpu::GraphicsStateDesc {
-                        color_formats: vec![swapchain.image_format()],
-                        buffer_bindings: vec![monarch_gpu::BufferBinding {
-                            stride: std::mem::size_of::<Vertex>() as _,
-                            input_rate: monarch_gpu::InputRate::Vertex,
-                            attributes: vec![
-                                monarch_gpu::BufferAttributes {
-                                    offset: offset_of!(Vertex, pos) as u32,
-                                    format: monarch_gpu::ImageFormat::R32G32B32A32Float,
-                                },
-                                monarch_gpu::BufferAttributes {
-                                    offset: offset_of!(Vertex, color) as u32,
-                                    format: monarch_gpu::ImageFormat::R32G32B32A32Float,
-                                },
-                            ],
-                        }],
-                        ..Default::default()
-                    },
+                    graphics_state: monarch_gpu::GraphicsStateDesc::default()
+                        .color_formats(vec![swapchain.image_format()])
+                        .buffer_bindings(vec![
+                            monarch_gpu::BufferBinding::default()
+                                .stride(std::mem::size_of::<Vertex>() as _)
+                                .input_rate(monarch_gpu::InputRate::Vertex)
+                                .attributes(vec![
+                                    monarch_gpu::BufferAttributes::default()
+                                        .offset(offset_of!(Vertex, pos) as u32)
+                                        .format(monarch_gpu::ImageFormat::R32G32B32A32Float),
+                                    monarch_gpu::BufferAttributes::default()
+                                        .offset(offset_of!(Vertex, color) as u32)
+                                        .format(monarch_gpu::ImageFormat::R32G32B32A32Float),
+                                ])
+                        ]),
                 })
                 .expect("Failed to create shader");
 
             let vertex_buffer = resource_manager
-                .create_buffer(&monarch_gpu::BufferDesc {
-                    debug_name: Some("triangle vertex buffer".to_string()),
-                    size: 3 * std::mem::size_of::<Vertex>(),
-                    usage: monarch_gpu::BufferUsage::Vertex,
-                    location: monarch_gpu::MemoryLocation::CpuToGpu,
-                })
+                .create_buffer(&monarch_gpu::BufferDesc::default()
+                    .debug_name("triangle vertex buffer")
+                    .size(3 * std::mem::size_of::<Vertex>())
+                    .usage(monarch_gpu::BufferUsage::Vertex)
+                    .location(monarch_gpu::MemoryLocation::CpuToGpu))
                 .expect("Failed to create buffer");
 
             resource_manager
@@ -180,23 +174,15 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 let state = self.state.as_mut().unwrap();
                 let frame = state
                     .dispatcher
-                    .begin_frame(monarch_gpu::BeginFrameDesc {
-                        swapchain: Some(state.swapchain.clone()),
-                    })
+                    .begin_frame(monarch_gpu::BeginFrameDesc::default()
+                        .swapchain(Some(state.swapchain.clone())))
                     .expect("Failed to begin frame");
 
                 let frame_image = frame.swapchain_image();
                 let pass_renderer = frame
-                    .begin_rendering(monarch_gpu::PassRendererDesc {
-                        draw_area: monarch_gpu::DrawArea {
-                            draw_count: 1,
-                            bounds: None,
-                            viewport: None,
-                            scissor: None,
-                        },
-                        color_attachments: vec![frame_image],
-                        depth_stencil_attachment: None,
-                    })
+                    .begin_rendering(monarch_gpu::PassRendererDesc::default()
+                        .draw_area(monarch_gpu::DrawArea::default().draw_count(1))
+                        .color_attachments(vec![frame_image]))
                     .expect("Failed to begin rendering");
 
                 pass_renderer
