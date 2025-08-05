@@ -12,12 +12,12 @@ pub mod conversion;
 //pub mod device;
 pub mod dispatcher;
 pub mod frame;
+pub mod metadata;
 pub mod pass_renderer;
 pub mod renderer;
 pub mod resource_manager;
 pub mod surface;
 pub mod swapchain;
-pub mod types;
 
 pub struct VulkanApi {}
 

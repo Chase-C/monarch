@@ -28,6 +28,7 @@ use crate::{
 };
 
 use super::{
+    metadata::*,
     VulkanApi,
     allocate::VulkanAllocator,
     dispatcher::{DispatcherShared, SyncObjects, VulkanDispatchFrame, VulkanDispatcher},
@@ -53,7 +54,7 @@ pub(crate) struct DeviceShared {
     pub(crate) device: ash::Device,
     pub(crate) physical_device: vk::PhysicalDevice,
     pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
-    pub(crate) resources: VulkanResources,  // Direct access, no lock
+    pub(crate) resources: VulkanResources,
     pub(crate) mesh_shader_ext: Option<mesh_shader::Device>,
     pub(crate) capabilities: DeviceCapabilities,
 }
@@ -90,39 +91,6 @@ impl Default for VulkanResources {
     }
 }
 
-// Define metadata structures (cold data only)
-pub(crate) struct BufferMetadata {
-    pub(crate) allocation: Option<Allocation<super::allocate::VulkanMemory>>,
-    pub(crate) size: u64,
-    pub(crate) debug_name: Option<String>,
-}
-
-pub(crate) struct TextureMetadata {
-    pub(crate) allocation: Option<Allocation<super::allocate::VulkanMemory>>,
-    pub(crate) format: vk::Format,
-    pub(crate) sampler: Option<vk::Sampler>,  // Moved from hot path
-    pub(crate) debug_name: Option<String>,
-    pub(crate) swapchain_image: bool,
-}
-
-pub(crate) struct ShaderMetadata {
-    pub(crate) shader_modules: Vec<vk::ShaderModule>,
-    pub(crate) debug_name: Option<String>,
-}
-
-pub(crate) struct BindGroupLayoutMetadata {
-    pub(crate) descriptor_counts: Vec<u32>,
-    pub(crate) update_after_bind: bool,
-    pub(crate) debug_name: Option<String>,
-}
-
-pub(crate) struct BindGroupMetadata {
-    pub(crate) debug_name: Option<String>,
-}
-
-pub(crate) struct SemaphoreMetadata {
-    pub(crate) debug_name: Option<String>,
-}
 
 // AIDEV-NOTE: Custom error types for better device creation error reporting
 #[derive(Error, Debug)]
@@ -955,6 +923,7 @@ impl Renderer for VulkanRenderer {
                         allocation: None,
                         format: create_desc.format.into(),
                         sampler: None,
+                        image: *image,
                         debug_name: Some(format!("swapchain_image_{}", idx)),
                         swapchain_image: true,
                     }
@@ -1009,11 +978,10 @@ impl Drop for DeviceShared {
                 metadata.shader_modules.iter().for_each(|module| {
                     self.device.destroy_shader_module(*module, None);
                 });
-                // Note: We need to reconstruct pipeline and pipeline_layout from handle
+                // Use stored pipeline_layout and reconstruct pipeline from handle
                 use ash::vk::Handle as VkHandle;
                 let pipeline = vk::Pipeline::from_raw(*handle_raw);
-                let pipeline_layout = vk::PipelineLayout::from_raw(*handle_raw); // TODO: Fix this - need proper reconstruction
-                self.device.destroy_pipeline_layout(pipeline_layout, None);
+                self.device.destroy_pipeline_layout(metadata.pipeline_layout, None);
                 self.device.destroy_pipeline(pipeline, None);
             });
 
@@ -1031,9 +999,8 @@ impl Drop for DeviceShared {
                     if let Some(sampler) = metadata.sampler {
                         self.device.destroy_sampler(sampler, None);
                     }
-                    // Note: Need to reconstruct image handle from metadata or change key strategy
-                    // For now, we skip image destruction as it's complex with the current approach
-                    // TODO: Implement proper image destruction
+                    // Use stored image handle for proper destruction
+                    self.device.destroy_image(metadata.image, None);
                 }
             });
 
@@ -1044,12 +1011,9 @@ impl Drop for DeviceShared {
             });
 
             self.resources.bind_groups.iter().for_each(|entry| {
-                let (handle_raw, _metadata) = entry.pair();
-                use ash::vk::Handle as VkHandle;
-                // Note: We use primary handle for descriptor_set, but need pool too
-                // TODO: Fix this - need proper reconstruction
-                let descriptor_pool = vk::DescriptorPool::from_raw(*handle_raw);
-                self.device.destroy_descriptor_pool(descriptor_pool, None);
+                let (_handle_raw, metadata) = entry.pair();
+                // Use stored descriptor_pool handle for proper destruction
+                self.device.destroy_descriptor_pool(metadata.descriptor_pool, None);
             });
 
             self.resources.semaphores.iter().for_each(|entry| {

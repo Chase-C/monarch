@@ -1,8 +1,13 @@
 use ash::vk;
 use ash::vk::Handle as VkHandle;
 
-use super::types::VkBarrierDependency;
 use crate::types;
+
+pub(crate) struct VkBarrierDependency {
+    pub(crate) stage_mask: vk::PipelineStageFlags2,
+    pub(crate) access_mask: vk::AccessFlags2,
+    pub(crate) image_layout: vk::ImageLayout,
+}
 
 impl From<vk::Extent2D> for types::Extent2D<u32> {
     fn from(extent: vk::Extent2D) -> Self {

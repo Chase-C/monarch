@@ -12,7 +12,7 @@ use super::{
     dispatcher::{DispatcherShared, VulkanDispatchFrame},
     pass_renderer::VulkanPassRenderer,
     swapchain::{SwapchainImage, SwapchainShared},
-    types::VkBarrierDependency,
+    conversion::VkBarrierDependency,
 };
 
 pub struct VulkanFrame {
@@ -275,7 +275,6 @@ impl Frame for VulkanFrame {
         let mut buffer_barriers = Vec::new();
         let mut image_barriers = Vec::new();
 
-        // Resources are now accessed directly without locks
 
         for barrier_desc in barrier_descs {
             match barrier_desc.barrier_type {

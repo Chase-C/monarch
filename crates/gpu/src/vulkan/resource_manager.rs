@@ -111,7 +111,7 @@ impl ResourceManager for VulkanResourceManager {
 
         self.device.resources.bind_group_layouts.insert(
             handle.data(),
-            super::renderer::BindGroupLayoutMetadata {
+            super::metadata::BindGroupLayoutMetadata {
                 descriptor_counts,
                 update_after_bind,
                 debug_name: None, // TODO: Add debug_name field to types::BindGroupLayoutDesc
@@ -271,7 +271,8 @@ impl ResourceManager for VulkanResourceManager {
         let handle = types::Handle::new([descriptor_set.as_raw(), descriptor_pool.as_raw()]);
         self.device.resources.bind_groups.insert(
             (handle.data() as [u64; 2])[0], // Use primary handle (descriptor_set) as key
-            super::renderer::BindGroupMetadata {
+            super::metadata::BindGroupMetadata {
+                descriptor_pool,
                 debug_name: None, // TODO: Add debug_name field to BindGroupDesc
             }
         );
@@ -346,7 +347,7 @@ impl ResourceManager for VulkanResourceManager {
         let handle = types::Handle::new(buffer.as_raw());
         self.device.resources.buffers.insert(
             handle.data(),
-            super::renderer::BufferMetadata {
+            super::metadata::BufferMetadata {
                 allocation: Some(allocation),
                 size,
                 debug_name: buffer_desc.debug_name.clone(),
@@ -446,10 +447,11 @@ impl ResourceManager for VulkanResourceManager {
         // Store metadata (including sampler) in DashMap
         self.device.resources.textures.insert(
             (handle.data() as [u64; 2])[0], // Use primary handle (image_view) as key
-            super::renderer::TextureMetadata {
+            super::metadata::TextureMetadata {
                 allocation: Some(allocation),
                 format: texture_desc.format.into(),
                 sampler,
+                image,
                 debug_name: texture_desc.debug_name.clone(),
                 swapchain_image: false,
             }
@@ -473,7 +475,7 @@ impl ResourceManager for VulkanResourceManager {
         let handle = types::Handle::new(semaphore.as_raw());
         self.device.resources.semaphores.insert(
             handle.data(),
-            super::renderer::SemaphoreMetadata {
+            super::metadata::SemaphoreMetadata {
                 debug_name: semaphore_desc.debug_name.clone(),
             }
         );
@@ -776,7 +778,6 @@ impl VulkanResourceManager {
                 .expect("Unable to create graphics pipeline")
         };
 
-        // No longer need to drop resources guard since we don't use locks
 
         let graphic_pipeline = graphics_pipelines[0];
 
@@ -784,8 +785,9 @@ impl VulkanResourceManager {
         let handle = types::Handle::new([graphic_pipeline.as_raw(), pipeline_layout.as_raw()]);
         self.device.resources.shaders.insert(
             (handle.data() as [u64; 2])[0], // Use primary handle (pipeline) as key
-            super::renderer::ShaderMetadata {
+            super::metadata::ShaderMetadata {
                 shader_modules: vec![vertex_shader_module, fragment_shader_module],
+                pipeline_layout,
                 debug_name: Some(format!("Graphics Pipeline: {} + {}", vertex_shader.entry_point, fragment_shader.entry_point)),
             }
         );
@@ -823,7 +825,6 @@ impl VulkanResourceManager {
                 .map_err(|e| format!("Unable to create compute pipeline: {:?}", e))?
         };
 
-        // No longer need to drop resources guard since we don't use locks
 
         let compute_pipeline = compute_pipelines[0];
 
@@ -831,8 +832,9 @@ impl VulkanResourceManager {
         let handle = types::Handle::new([compute_pipeline.as_raw(), pipeline_layout.as_raw()]);
         self.device.resources.shaders.insert(
             (handle.data() as [u64; 2])[0], // Use primary handle (pipeline) as key
-            super::renderer::ShaderMetadata {
+            super::metadata::ShaderMetadata {
                 shader_modules: vec![compute_shader_module],
+                pipeline_layout,
                 debug_name: None, // TODO: Add debug name parameter to compute pipeline
             }
         );
@@ -1055,7 +1057,6 @@ impl VulkanResourceManager {
                 .map_err(|e| format!("Unable to create mesh shader pipeline: {:?}", e))?
         };
 
-        // No longer need to drop resources guard since we don't use locks
 
         let graphic_pipeline = graphics_pipelines[0];
 
@@ -1063,8 +1064,9 @@ impl VulkanResourceManager {
         let handle = types::Handle::new([graphic_pipeline.as_raw(), pipeline_layout.as_raw()]);
         self.device.resources.shaders.insert(
             (handle.data() as [u64; 2])[0], // Use primary handle (pipeline) as key
-            super::renderer::ShaderMetadata {
+            super::metadata::ShaderMetadata {
                 shader_modules,
+                pipeline_layout,
                 debug_name: None, // TODO: Add debug name parameter to mesh pipeline
             }
         );
