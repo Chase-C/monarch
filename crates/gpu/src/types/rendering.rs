@@ -37,6 +37,36 @@ pub enum ImageFormat {
     D32FloatS8Uint,
 }
 
+impl ImageFormat {
+    /// Returns the image aspects supported by this format
+    /// 
+    /// This is used to determine which attachment types can be used with a format:
+    /// - Depth-only formats should not be used as stencil attachments
+    /// - Color formats should not be used as depth attachments
+    pub const fn aspects(&self) -> ImageAspect {
+        match self {
+            // Depth-only formats
+            Self::D32Float => ImageAspect::Depth,
+            // Depth + stencil formats  
+            Self::D24UnormS8Uint | Self::D32FloatS8Uint => {
+                ImageAspect::Depth.union(ImageAspect::Stencil)
+            },
+            // All other formats are color formats
+            _ => ImageAspect::Color,
+        }
+    }
+    
+    /// Returns true if this format contains depth data
+    pub const fn has_depth(&self) -> bool {
+        self.aspects().intersects(ImageAspect::Depth)
+    }
+    
+    /// Returns true if this format contains stencil data
+    pub const fn has_stencil(&self) -> bool {
+        self.aspects().intersects(ImageAspect::Stencil)
+    }
+}
+
 /// Bitflags for selecting which aspects of an image to operate on
 /// 
 /// Used in barriers and subresource operations to specify whether

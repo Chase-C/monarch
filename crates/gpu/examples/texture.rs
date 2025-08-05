@@ -135,7 +135,6 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                         monarch_gpu::DispatcherDesc::default()
                             .capabilities(monarch_gpu::DispatchCapabilities::Graphics
                                 | monarch_gpu::DispatchCapabilities::Present)
-                            .priority(monarch_gpu::Priority::Medium)
                     ])
                     .extensions(monarch_gpu::DeviceExtensions::default()))
                 .expect("Failed to create device");
@@ -302,22 +301,11 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     .texture(texture)
                     .buffer(staging)
                     .regions(vec![monarch_gpu::TextureCopyRegion::default()
-                        .buffer_offset(0)
-                        .buffer_row_length(0)
-                        .buffer_image_height(0)
-                        .image_subresource(monarch_gpu::ImageSubresourceLayers::default()
-                            .aspect_mask(monarch_gpu::ImageAspect::Color)
-                            .mip_level(0)
-                            .layer_range(monarch_gpu::Range { first: 0, length: 1 }))
+                        .image_subresource(monarch_gpu::ImageSubresourceLayers::default())
                         .image_extent(monarch_gpu::Extent3D {
                             width: image_width,
                             height: image_height,
                             depth: 1,
-                        })
-                        .image_offset(monarch_gpu::Extent3D {
-                            width: 0,
-                            height: 0,
-                            depth: 0,
                         })
                     ]))
                 .expect("Failed to upload texture");
