@@ -21,7 +21,8 @@
       "Bash(git checkout:*)",
       "Bash(rg:*)",
       "Bash(git push:*)",
-      "Bash(cargo check:*)"
+      "Bash(cargo check:*)",
+      "Bash(gh pr view:*)"
     ],
     "deny": []
   }
