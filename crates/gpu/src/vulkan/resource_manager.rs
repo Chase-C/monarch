@@ -399,7 +399,7 @@ impl ResourceManager for VulkanResourceManager {
             .view_type(view_type)
             .format(texture_desc.format.into())
             .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask: vk::ImageAspectFlags::COLOR,
+                aspect_mask: texture_desc.format.aspects().into(),
                 base_mip_level: 0,
                 level_count: texture_desc.mip_levels,
                 base_array_layer: 0,
