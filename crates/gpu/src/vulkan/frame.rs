@@ -216,7 +216,13 @@ impl Frame for VulkanFrame {
             (vec![], vec![])
         };
 
-        let signal_semaphores = [*render_finished];
+        // AIDEV-NOTE: Only signal render_finished semaphore when there's a swapchain (fixes VUID-vkQueueSubmit-pSignalSemaphores-00067)
+        // Non-swapchain frames (like texture upload) don't need to signal rendering completion for presentation
+        let signal_semaphores = if self.shared.swapchain_opt.is_some() {
+            vec![*render_finished]
+        } else {
+            vec![]
+        };
 
         unsafe {
             self.shared
