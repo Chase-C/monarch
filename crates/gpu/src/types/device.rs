@@ -8,7 +8,7 @@ use crate::types::{
 };
 
 /// Information about a physical graphics device discovered during enumeration.
-/// 
+///
 /// This struct contains all the necessary information to identify and evaluate
 /// a graphics device for use in rendering. It's returned by `enumerate_devices()`
 /// and used to select which device to create a logical device from.
@@ -40,7 +40,7 @@ pub struct DeviceDetails {
 }
 
 /// Bitflags representing the types of work a dispatcher can handle.
-/// 
+///
 /// Dispatchers are command execution units that can be configured to handle
 /// different types of GPU work. These flags determine what operations a
 /// dispatcher can perform and are combined using bitwise OR operations.
@@ -73,7 +73,7 @@ impl Ord for DispatchCapabilities {
 }
 
 /// Configuration for creating a command dispatcher.
-/// 
+///
 /// Dispatchers are responsible for executing GPU commands and must be configured
 /// with the types of work they will handle and their execution priority.
 /// Multiple dispatchers can be created with different capabilities to optimize
@@ -101,7 +101,7 @@ pub enum ExtensionPreference {
 }
 
 /// Configuration for optional renderer extensions during device creation.
-/// 
+///
 /// Extensions can be configured with different preference levels:
 /// - `Disabled`: Do not enable the extension
 /// - `Optional`: Try to enable if available, continue without it if not
@@ -122,7 +122,7 @@ impl Default for DeviceExtensions {
 }
 
 /// Runtime capabilities indicating which optional extensions are actually enabled.
-/// 
+///
 /// This structure is populated during device creation based on hardware availability
 /// and the requested extensions configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,7 +132,7 @@ pub struct DeviceCapabilities {
 }
 
 /// Configuration for creating a logical graphics device.
-/// 
+///
 /// This struct consolidates all parameters needed for device creation,
 /// providing a cleaner API with sensible defaults. The device creation process
 /// will establish command queues based on the dispatcher descriptors and enable
@@ -162,7 +162,7 @@ impl Default for DeviceCreateDesc {
 }
 
 /// Configuration for initializing the graphics renderer.
-/// 
+///
 /// This struct contains the essential parameters needed to create the graphics
 /// API instance (e.g., Vulkan instance). It's used during the initial setup
 /// phase before device enumeration and creation.

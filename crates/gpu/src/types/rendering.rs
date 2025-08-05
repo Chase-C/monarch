@@ -6,7 +6,7 @@ use crate::types::{
 };
 
 /// Pixel formats for textures and render targets
-/// 
+///
 /// Defines the memory layout and interpretation of pixel data.
 /// SRGB variants provide automatic gamma correction for color-accurate rendering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -39,7 +39,7 @@ pub enum ImageFormat {
 
 impl ImageFormat {
     /// Returns the image aspects supported by this format
-    /// 
+    ///
     /// This is used to determine which attachment types can be used with a format:
     /// - Depth-only formats should not be used as stencil attachments
     /// - Color formats should not be used as depth attachments
@@ -47,7 +47,7 @@ impl ImageFormat {
         match self {
             // Depth-only formats
             Self::D32Float => ImageAspect::Depth,
-            // Depth + stencil formats  
+            // Depth + stencil formats
             Self::D24UnormS8Uint | Self::D32FloatS8Uint => {
                 ImageAspect::Depth.union(ImageAspect::Stencil)
             },
@@ -55,12 +55,12 @@ impl ImageFormat {
             _ => ImageAspect::Color,
         }
     }
-    
+
     /// Returns true if this format contains depth data
     pub const fn has_depth(&self) -> bool {
         self.aspects().intersects(ImageAspect::Depth)
     }
-    
+
     /// Returns true if this format contains stencil data
     pub const fn has_stencil(&self) -> bool {
         self.aspects().intersects(ImageAspect::Stencil)
@@ -68,7 +68,7 @@ impl ImageFormat {
 }
 
 /// Bitflags for selecting which aspects of an image to operate on
-/// 
+///
 /// Used in barriers and subresource operations to specify whether
 /// to affect color data, depth data, stencil data, or metadata.
 bitflags! {
@@ -86,7 +86,7 @@ bitflags! {
 }
 
 /// Bitflags for texture usage patterns
-/// 
+///
 /// Determines how a texture can be used throughout its lifetime.
 /// Must be specified at creation time to enable proper memory allocation and layout optimization.
 bitflags! {
@@ -114,7 +114,7 @@ bitflags! {
 }
 
 /// Bitflags for buffer usage patterns
-/// 
+///
 /// Specifies how a buffer will be used, enabling driver optimizations.
 /// Multiple usage types can be combined when a buffer serves multiple purposes.
 bitflags! {
@@ -138,7 +138,7 @@ bitflags! {
 }
 
 /// Memory layout states for textures during rendering operations
-/// 
+///
 /// Textures must transition between layouts for optimal access patterns.
 /// The GPU automatically handles layout transitions during render passes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -152,7 +152,7 @@ pub enum TextureLayout {
 }
 
 /// Operations to perform when loading attachment data at render pass start
-/// 
+///
 /// Controls how existing data in render targets is handled when beginning rendering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LoadOp {
@@ -165,7 +165,7 @@ pub enum LoadOp {
 }
 
 /// Operations to perform when storing attachment data at render pass end
-/// 
+///
 /// Controls whether rendered data is preserved after the render pass completes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StoreOp {
@@ -176,7 +176,7 @@ pub enum StoreOp {
 }
 
 /// Texture sampling filter modes for minification and magnification
-/// 
+///
 /// Controls how texel values are interpolated when sampling between pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Filter {
@@ -187,7 +187,7 @@ pub enum Filter {
 }
 
 /// Texture coordinate wrapping modes for UV coordinates outside [0,1]
-/// 
+///
 /// Defines how texture sampling behaves when coordinates exceed the texture bounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WrapMode {
@@ -204,7 +204,7 @@ pub enum WrapMode {
 }
 
 /// Vertex input data frequency for vertex attributes
-/// 
+///
 /// Determines how vertex data advances through the vertex buffer during rendering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum InputRate {
@@ -215,7 +215,7 @@ pub enum InputRate {
 }
 
 /// Primitive assembly topology for vertex data interpretation
-/// 
+///
 /// Defines how vertex indices are grouped to form geometric primitives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PrimitiveTopology {
@@ -234,7 +234,7 @@ pub enum PrimitiveTopology {
 }
 
 /// Front-facing triangle winding order for backface culling
-/// 
+///
 /// Determines which triangle winding order is considered front-facing
 /// for culling and two-sided lighting calculations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -246,7 +246,7 @@ pub enum FrontFace {
 }
 
 /// Polygon rasterization mode for triangle rendering
-/// 
+///
 /// Controls how triangles are rasterized - as filled polygons, wireframe edges, or points.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PolygonMode {
@@ -259,7 +259,7 @@ pub enum PolygonMode {
 }
 
 /// Depth and stencil comparison operations for testing
-/// 
+///
 /// Defines how incoming values are compared against existing buffer values.
 /// Used in depth testing, stencil testing, and sampler shadow comparisons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -283,7 +283,7 @@ pub enum CompareOp {
 }
 
 /// Stencil buffer update operations when stencil test passes or fails
-/// 
+///
 /// Defines how stencil buffer values are modified based on test results.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum StencilOp {
@@ -306,7 +306,7 @@ pub enum StencilOp {
 }
 
 /// Color blending factors for alpha blending calculations
-/// 
+///
 /// Determines how source and destination colors are weighted in the blend equation.
 /// Used to achieve transparency, additive blending, and other effects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -352,7 +352,7 @@ pub enum BlendFactor {
 }
 
 /// Color blending operations for combining source and destination colors
-/// 
+///
 /// Defines the mathematical operation applied to weighted source and destination values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BlendOp {
@@ -369,7 +369,7 @@ pub enum BlendOp {
 }
 
 /// Logical pixel operations for bitwise framebuffer operations
-/// 
+///
 /// Performs bitwise logical operations between source and destination pixels.
 /// Alternative to alpha blending for specialized effects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -409,7 +409,7 @@ pub enum LogicOp {
 }
 
 /// Configuration for a color render target in a render pass
-/// 
+///
 /// Specifies how to handle loading and storing color data when rendering
 /// to a texture attachment. Used with render passes to control data flow.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
@@ -444,7 +444,7 @@ impl Default for ColorTarget {
 }
 
 /// Configuration for a depth/stencil render target in a render pass
-/// 
+///
 /// Manages depth testing and stencil operations for 3D rendering.
 /// Separate load/store operations for depth and stencil data allow fine-grained control.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
@@ -483,7 +483,7 @@ impl Default for DepthTarget {
 }
 
 /// Configuration for a render subpass within a render pass
-/// 
+///
 /// Defines which attachments a subpass reads from and writes to.
 /// Enables advanced rendering techniques like deferred shading by allowing
 /// multiple subpasses to share attachment data efficiently.
@@ -513,7 +513,7 @@ impl Default for SubpassDesc {
 }
 
 /// Viewport transformation configuration for screen space mapping
-/// 
+///
 /// Defines how normalized device coordinates (-1 to 1) are mapped to screen pixels.
 /// The depth range controls Z-buffer precision distribution.
 #[derive(Debug, Clone, Copy, PartialEq, monarch_builder_macro::ChainableBuilder)]
@@ -527,7 +527,7 @@ pub struct Viewport {
 }
 
 /// Configuration for rendering area and draw parameters
-/// 
+///
 /// Specifies the region and constraints for draw operations.
 /// Used to optimize rendering by limiting work to specific screen regions.
 #[derive(Debug, Clone, Copy, PartialEq, monarch_builder_macro::ChainableBuilder)]
@@ -554,7 +554,7 @@ impl Default for DrawArea {
 }
 
 /// Configuration for a render pass execution
-/// 
+///
 /// Defines the complete rendering setup including draw area, color targets,
 /// and optional depth buffer. Used with `begin_rendering()` to start a render pass.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]

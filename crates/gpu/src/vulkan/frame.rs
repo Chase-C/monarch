@@ -123,9 +123,9 @@ impl Frame for VulkanFrame {
                 // Look up format from metadata to determine if stencil is needed
                 if let Some(metadata) = self.shared.dispatcher.device.resources.textures.get(&handle.data()[0]) {
                     let format: crate::types::ImageFormat = metadata.format.into();
-                    
+
                     rendering_info = rendering_info.depth_attachment(attachment_info);
-                    
+
                     // Only set stencil attachment if the format actually has stencil components
                     if format.has_stencil() {
                         rendering_info = rendering_info.stencil_attachment(attachment_info);

@@ -499,7 +499,7 @@ impl Renderer for VulkanRenderer {
         create_desc: DeviceCreateDesc,
     ) -> Result<DeviceResources<Self::A>, Box<dyn Error>> {
         let DeviceCreateDesc { device_id, dispatcher_descs, extensions } = create_desc;
-        
+
         let physical_devices = unsafe {
             self.renderer
                 .instance
@@ -630,7 +630,7 @@ impl Renderer for VulkanRenderer {
             swapchain::NAME.as_ptr(),
             synchronization2::NAME.as_ptr(),
         ];
-        
+
         // AIDEV-NOTE: First validate required extensions - these must be available
         Self::validate_device_extensions(&self.renderer.instance, *physical_device, &required_extensions)
             .map_err(|e| Box::new(e) as Box<dyn Error>)?;
@@ -641,7 +641,7 @@ impl Renderer for VulkanRenderer {
                 .enumerate_device_extension_properties(*physical_device)
                 .map_err(|source| DeviceCreationError::ExtensionEnumeration { source })?
         };
-        
+
         let available_extension_names: Vec<String> = available_extensions
             .iter()
             .map(|ext| {
@@ -650,12 +650,12 @@ impl Renderer for VulkanRenderer {
                     .to_string()
             })
             .collect();
-        
+
         // Check mesh shader availability and update enable flag
         let mesh_shader_name = unsafe { CStr::from_ptr(mesh_shader::NAME.as_ptr()) }
             .to_string_lossy()
             .to_string();
-        
+
         // Handle mesh shader extension based on preference
         let mesh_shader_available = available_extension_names.contains(&mesh_shader_name);
         let enable_mesh_shaders = match extensions.mesh_shaders {
@@ -680,7 +680,7 @@ impl Renderer for VulkanRenderer {
                 }
             },
         };
-        
+
         // Build final extension list
         let mut device_extension_names_raw = required_extensions;
         if enable_mesh_shaders {
@@ -714,7 +714,7 @@ impl Renderer for VulkanRenderer {
             .push_next(&mut dynamic_rendering_feature)
             .push_next(&mut synchronization2_feature)
             .push_next(&mut buffer_device_address_feature);
-        
+
         // Only add mesh shader features if the extension is enabled
         if enable_mesh_shaders {
             device_create_info = device_create_info.push_next(&mut mesh_shader_features);
@@ -803,7 +803,7 @@ impl Renderer for VulkanRenderer {
 
                         let image_acquired_handle = Handle::new(VkHandle::as_raw(image_acquired));
                         let render_finished_handle = Handle::new(VkHandle::as_raw(render_finished));
-                        
+
                         // Store metadata for semaphores
                         device_shared.resources.semaphores.insert(
                             image_acquired_handle.data(),
@@ -947,7 +947,7 @@ impl Renderer for VulkanRenderer {
 
                 // Create handle with image_view as primary, image as secondary
                 let image_handle = Handle::new([VkHandle::as_raw(image_view), VkHandle::as_raw(*image)]);
-                
+
                 // Store metadata in DashMap
                 resource_manager.device.resources.textures.insert(
                     (image_handle.data() as [u64; 2])[0], // Use primary handle (image_view) as key

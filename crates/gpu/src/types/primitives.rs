@@ -25,7 +25,7 @@ pub enum DeviceType {
 }
 
 /// Command queue execution priority for GPU operations
-/// 
+///
 /// Maps to Vulkan queue priorities with specific float values:
 /// - High: 0.8, Medium: 0.5, Low: 0.2
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -51,7 +51,7 @@ impl Priority {
 // Basic geometric primitives
 
 /// Represents a contiguous range with a starting point and length
-/// 
+///
 /// Commonly used for specifying array layer ranges in textures and
 /// other indexed resource operations.
 #[derive(Debug, Clone, Copy, PartialOrd, Ord, PartialEq, Eq, Hash)]
@@ -63,7 +63,7 @@ pub struct Range<T> {
 }
 
 /// Two-dimensional size specification for images, surfaces, and viewports
-/// 
+///
 /// Used extensively for swapchain dimensions, texture sizes, and render target extents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Extent2D<T> {
@@ -74,7 +74,7 @@ pub struct Extent2D<T> {
 }
 
 /// Two-dimensional position offset for rectangular regions
-/// 
+///
 /// Used in combination with Extent2D to define positioned rectangles
 /// for viewports, scissor regions, and image operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -86,7 +86,7 @@ pub struct Offset2D<T> {
 }
 
 /// Three-dimensional size specification for volumes and 3D textures
-/// 
+///
 /// Also used as a 3D offset when all dimensions represent positions
 /// rather than sizes (e.g., texture copy operations).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -100,7 +100,7 @@ pub struct Extent3D<T> {
 }
 
 /// Two-dimensional rectangle defined by position and size
-/// 
+///
 /// Generic over offset and extent types to support different coordinate systems
 /// (e.g., integer pixels vs. normalized coordinates). Used for viewport bounds,
 /// scissor rectangles, and rendering regions.
@@ -113,7 +113,7 @@ pub struct Rect2D<O, E> {
 }
 
 /// RGBA color representation with generic component type
-/// 
+///
 /// Commonly used with f32 for clear colors and normalized color values,
 /// or with integer types for pixel data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

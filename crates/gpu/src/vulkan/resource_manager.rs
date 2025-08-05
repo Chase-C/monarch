@@ -104,11 +104,11 @@ impl ResourceManager for VulkanResourceManager {
 
         // NEW: Store metadata in DashMap, return handle with embedded data
         let handle = types::Handle::new(descriptor_set_layout.as_raw());
-        
+
         // Compute descriptor counts for each binding
         let descriptor_counts = bindings.iter().map(|binding| binding.descriptor_count).collect();
         let update_after_bind = layout_desc.variable_binding.is_some();
-        
+
         self.device.resources.bind_group_layouts.insert(
             handle.data(),
             super::renderer::BindGroupLayoutMetadata {
@@ -275,7 +275,7 @@ impl ResourceManager for VulkanResourceManager {
                 debug_name: None, // TODO: Add debug_name field to BindGroupDesc
             }
         );
-        
+
         Ok(handle)
     }
 
@@ -341,7 +341,7 @@ impl ResourceManager for VulkanResourceManager {
         };
 
         let size = allocation.size() as u64;
-        
+
         // NEW: Store metadata in DashMap, return handle with embedded data
         let handle = types::Handle::new(buffer.as_raw());
         self.device.resources.buffers.insert(
@@ -442,7 +442,7 @@ impl ResourceManager for VulkanResourceManager {
 
         // NEW: Create handle with image_view as primary, image as secondary
         let handle = types::Handle::new([image_view.as_raw(), image.as_raw()]);
-        
+
         // Store metadata (including sampler) in DashMap
         self.device.resources.textures.insert(
             (handle.data() as [u64; 2])[0], // Use primary handle (image_view) as key
@@ -477,7 +477,7 @@ impl ResourceManager for VulkanResourceManager {
                 debug_name: semaphore_desc.debug_name.clone(),
             }
         );
-        
+
         Ok(handle)
     }
 
@@ -748,7 +748,7 @@ impl VulkanResourceManager {
         if let Some(depth_stencil_format) = graphics_state.depth_stencil_format {
             rendering_create_info = rendering_create_info
                 .depth_attachment_format(depth_stencil_format.into());
-            
+
             // Only set stencil attachment format if the format actually has stencil components
             if depth_stencil_format.has_stencil() {
                 rendering_create_info = rendering_create_info
@@ -779,7 +779,7 @@ impl VulkanResourceManager {
         // No longer need to drop resources guard since we don't use locks
 
         let graphic_pipeline = graphics_pipelines[0];
-        
+
         // Create handle with pipeline as primary, pipeline_layout as secondary
         let handle = types::Handle::new([graphic_pipeline.as_raw(), pipeline_layout.as_raw()]);
         self.device.resources.shaders.insert(
@@ -826,7 +826,7 @@ impl VulkanResourceManager {
         // No longer need to drop resources guard since we don't use locks
 
         let compute_pipeline = compute_pipelines[0];
-        
+
         // Create handle with pipeline as primary, pipeline_layout as secondary
         let handle = types::Handle::new([compute_pipeline.as_raw(), pipeline_layout.as_raw()]);
         self.device.resources.shaders.insert(
@@ -1058,7 +1058,7 @@ impl VulkanResourceManager {
         // No longer need to drop resources guard since we don't use locks
 
         let graphic_pipeline = graphics_pipelines[0];
-        
+
         // Create handle with pipeline as primary, pipeline_layout as secondary
         let handle = types::Handle::new([graphic_pipeline.as_raw(), pipeline_layout.as_raw()]);
         self.device.resources.shaders.insert(

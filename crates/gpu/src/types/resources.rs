@@ -1,13 +1,13 @@
 use std::marker::PhantomData;
 
 use crate::types::{
-    primitives::{Range, Extent3D}, 
+    primitives::{Range, Extent3D},
     MemoryLocation,
     rendering::{ImageFormat, ImageUsage, BufferUsage, Filter, WrapMode, CompareOp, ImageAspect},
 };
 
 /// Strongly-typed handle for GPU resources providing zero-cost access.
-/// 
+///
 /// Handles store backend-specific data directly, eliminating indirection.
 /// Size varies by resource type for optimal memory usage.
 #[repr(transparent)]
@@ -26,7 +26,7 @@ impl<T: Resource> Handle<T> {
             _phantom: PhantomData,
         }
     }
-    
+
     #[inline(always)]
     pub fn data(&self) -> T::HandleData {
         self.data
@@ -37,8 +37,8 @@ impl<T: Resource> Handle<T> {
 impl<T: Resource> Copy for Handle<T> {}
 
 impl<T: Resource> Clone for Handle<T> {
-    fn clone(&self) -> Self { 
-        *self 
+    fn clone(&self) -> Self {
+        *self
     }
 }
 
@@ -50,8 +50,8 @@ impl<T: Resource> std::fmt::Debug for Handle<T> {
     }
 }
 
-impl<T: Resource> std::hash::Hash for Handle<T> 
-where 
+impl<T: Resource> std::hash::Hash for Handle<T>
+where
     T::HandleData: std::hash::Hash,
 {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
@@ -59,8 +59,8 @@ where
     }
 }
 
-impl<T: Resource> PartialEq for Handle<T> 
-where 
+impl<T: Resource> PartialEq for Handle<T>
+where
     T::HandleData: PartialEq,
 {
     fn eq(&self, other: &Self) -> bool {
@@ -68,13 +68,13 @@ where
     }
 }
 
-impl<T: Resource> Eq for Handle<T> 
-where 
+impl<T: Resource> Eq for Handle<T>
+where
     T::HandleData: Eq,
 {}
 
-impl<T: Resource> Default for Handle<T> 
-where 
+impl<T: Resource> Default for Handle<T>
+where
     T::HandleData: Default,
 {
     fn default() -> Self {
@@ -158,7 +158,7 @@ impl Resource for RenderPassLayout {
 }
 
 /// Union type for GPU resources that require dedicated memory allocation.
-/// 
+///
 /// Used internally by the resource manager to track memory-backed resources
 /// for cleanup and memory management operations.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -168,7 +168,7 @@ pub enum MemoryResource {
 }
 
 /// Configuration for texture sampling behavior.
-/// 
+///
 /// Defines how the GPU samples textures during rendering, including filtering,
 /// coordinate wrapping, and optional depth comparison for shadow mapping.
 /// Uses chainable builder pattern for ergonomic configuration.
@@ -203,7 +203,7 @@ impl Default for SamplerDesc {
 }
 
 /// Configuration for creating GPU textures.
-/// 
+///
 /// Defines all properties needed to allocate GPU texture memory and create
 /// the underlying image resource. Supports 2D and 3D textures with mipmapping.
 /// Uses chainable builder pattern for ergonomic configuration.
@@ -238,7 +238,7 @@ impl Default for TextureDesc {
 }
 
 /// Configuration for creating GPU buffers.
-/// 
+///
 /// Defines all properties needed to allocate GPU buffer memory including size,
 /// usage patterns, and memory location strategy. Supports vertex data, uniforms,
 /// staging buffers, and compute storage. Uses chainable builder pattern.
@@ -268,7 +268,7 @@ impl Default for BufferDesc {
 }
 
 /// Configuration for creating GPU synchronization semaphores.
-/// 
+///
 /// Timeline semaphores provide fine-grained synchronization between GPU operations
 /// and CPU-GPU coordination with incrementing counter values.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
@@ -281,7 +281,7 @@ pub struct SemaphoreDesc {
 }
 
 /// Specification for texture subresource layers in copy operations.
-/// 
+///
 /// Defines which part of a texture to access during transfer operations,
 /// including specific mipmap levels and array layers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, monarch_builder_macro::ChainableBuilder)]
@@ -295,7 +295,7 @@ pub struct ImageSubresourceLayers {
 }
 
 /// Region specification for buffer-to-texture copy operations.
-/// 
+///
 /// Defines a rectangular region within a texture and corresponding buffer layout
 /// for efficient data transfer operations like texture uploads.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
@@ -315,7 +315,7 @@ pub struct TextureCopyRegion {
 }
 
 /// Configuration for uploading data from a staging buffer to a texture.
-/// 
+///
 /// Describes a complete texture upload operation including source buffer,
 /// target texture, and one or more copy regions for partial uploads or
 /// mipmap level population.

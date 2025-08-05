@@ -63,7 +63,7 @@ pub trait Resource {
 
 ```rust
 /// Strongly-typed handle for GPU resources providing zero-cost access.
-/// 
+///
 /// Handles store backend-specific data directly, eliminating indirection.
 /// Size varies by resource type for optimal memory usage.
 #[repr(transparent)]
@@ -82,7 +82,7 @@ impl<T: Resource> Handle<T> {
             _phantom: PhantomData,
         }
     }
-    
+
     #[inline(always)]
     pub fn data(&self) -> T::HandleData {
         self.data
@@ -220,7 +220,7 @@ let image_view: vk::ImageView = texture_handle.into();  // Primary object
 let image: vk::Image = texture_handle.into();           // Secondary object
 
 let shader_handle: Handle<Shader> = /* ... */;
-let pipeline: vk::Pipeline = shader_handle.into();        // Primary object  
+let pipeline: vk::Pipeline = shader_handle.into();        // Primary object
 let layout: vk::PipelineLayout = shader_handle.into();   // Secondary object
 ```
 
@@ -360,7 +360,7 @@ fn create_texture(
     // Create Vulkan image and image view (unchanged logic)
     let image = unsafe { self.device.device.create_image(&image_create_info, None)? };
     let image_view = unsafe { self.device.device.create_image_view(&image_view_create_info, None)? };
-    
+
     // Create sampler if specified (unchanged logic)
     let sampler = texture_desc.sampler.as_ref().map(|desc| {
         // ... sampler creation logic
@@ -368,7 +368,7 @@ fn create_texture(
 
     // NEW: Create handle with image_view as primary, image as secondary
     let handle = types::Handle::new([image_view.as_raw(), image.as_raw()]);
-    
+
     // Store metadata (including sampler) in DashMap
     self.device.resources.textures.insert(
         handle.data()[0], // Use primary handle (image_view) as key
@@ -408,19 +408,19 @@ let buffer = resources.buffers.get(buffer_handle.key).unwrap();
 unsafe { device.cmd_bind_vertex_buffers(cmd, 0, &[buffer.buffer], &[0]) };
 
 // NEW - Direct handle access using conversions
-unsafe { 
+unsafe {
     device.cmd_bind_vertex_buffers(
-        cmd, 
-        0, 
-        &[buffer_handle.into()], 
+        cmd,
+        0,
+        &[buffer_handle.into()],
         &[0]
-    ) 
+    )
 };
 ```
 
 Key changes:
 - `begin_rendering()` - Use `texture_handle.into()` for attachments
-- `barrier()` - Use `texture_handle.into()` for image barriers  
+- `barrier()` - Use `texture_handle.into()` for image barriers
 - `copy_buffer_to_texture()` - Use `.into()` for both buffer and texture handles
 - `bind_*()` methods - Use `.into()` conversions throughout
 
@@ -436,8 +436,8 @@ device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, shader.pipeline);
 
 // NEW
 device.cmd_bind_pipeline(
-    cmd, 
-    vk::PipelineBindPoint::GRAPHICS, 
+    cmd,
+    vk::PipelineBindPoint::GRAPHICS,
     draw_desc.shader.into()
 );
 ```
@@ -454,7 +454,7 @@ fn create_bind_group(
     bind_group_desc: &types::BindGroupDesc,
 ) -> Result<types::Handle<types::BindGroup>, Box<dyn Error>> {
     // ... descriptor pool creation (unchanged)
-    
+
     // NEW: Look up samplers from texture metadata when creating image infos
     for binding in bind_group_desc.bindings.iter() {
         match binding {
@@ -463,7 +463,7 @@ fn create_bind_group(
                     .get(&texture_handle.data()[0])  // Use primary handle as key
                     .and_then(|meta| meta.sampler)
                     .unwrap_or(vk::Sampler::null());
-                
+
                 image_infos.push(vk::DescriptorImageInfo {
                     sampler,
                     image_view: texture_handle.into(),
@@ -473,7 +473,7 @@ fn create_bind_group(
             // ... other binding types
         }
     }
-    
+
     // Create handle with descriptor_set as primary, pool as secondary
     let handle = types::Handle::new([descriptor_set.as_raw(), descriptor_pool.as_raw()]);
     Ok(handle)
@@ -501,7 +501,7 @@ impl VulkanResourceManager {
             }
         }
     }
-    
+
     pub fn destroy_texture(&mut self, handle: Handle<Texture>) {
         if let Some((_, metadata)) = self.device.resources.textures.remove(&handle.data()[0]) {
             // Destroy sampler if present
@@ -522,7 +522,7 @@ impl VulkanResourceManager {
             }
         }
     }
-    
+
     // Similar methods for other resource types...
 }
 ```
@@ -543,7 +543,7 @@ impl Drop for DeviceShared {
                 self.device.destroy_buffer(vk::Buffer::from_raw(*handle_raw), None);
             }
         });
-        
+
         self.resources.textures.iter().for_each(|entry| {
             let (handle_raw, metadata) = entry.pair();
             if !metadata.swapchain_image {
@@ -553,7 +553,7 @@ impl Drop for DeviceShared {
                 }
             }
         });
-        
+
         // ... etc
     }
 }
@@ -612,7 +612,7 @@ impl VulkanResourceManager {
 
 - [x] **Phase 1: Core handle architecture (Tasks 1-4)** ✅ **COMPLETED**
   - [x] Task 1: Define Resource trait with HandleData in types/resources.rs
-  - [x] Task 2: Refactor Handle<T> structure in types/resources.rs  
+  - [x] Task 2: Refactor Handle<T> structure in types/resources.rs
   - [x] Task 3: Implement HandleData for each resource type
   - [x] Task 4: Add Vulkan-specific conversions in vulkan/conversions.rs
 - [x] **Phase 2: Storage replacement (Tasks 5-6)** ✅ **COMPLETED**
@@ -660,7 +660,7 @@ impl VulkanResourceManager {
 - **New Resource Trait**: Implemented `Resource` trait with flexible `HandleData` associated type
 - **Zero-Cost Handles**: Replaced 16-byte uniform handles with type-specific sizes:
   - `Handle<Buffer>`: **8 bytes** (was 16 bytes) - 50% reduction
-  - `Handle<Semaphore>`: **8 bytes** (was 16 bytes) - 50% reduction  
+  - `Handle<Semaphore>`: **8 bytes** (was 16 bytes) - 50% reduction
   - `Handle<BindGroupLayout>`: **8 bytes** (was 16 bytes) - 50% reduction
   - `Handle<Texture>`: **16 bytes** (unchanged) - stores [image_view, image]
   - `Handle<BindGroup>`: **16 bytes** (unchanged) - stores [descriptor_set, descriptor_pool]
