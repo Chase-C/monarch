@@ -606,10 +606,8 @@ impl Frame for VulkanFrame {
 
         Ok(())
     }
-}
 
-impl VulkanFrame {
-    pub fn allocate_temp_buffer(
+    fn allocate_temp_buffer(
         &mut self,
         size: u32,
         alignment: u32,
@@ -674,45 +672,5 @@ impl VulkanFrame {
                 data: mapped_slab,
             })
         })
-    }
-
-    pub fn upload_to_buffer_temp(
-        &mut self,
-        data: &[u8],
-        dst_buffer: types::Handle<types::Buffer>,
-        dst_offset: u64,
-    ) -> Result<(), Box<dyn Error>> {
-        // Allocate temp buffer for the data
-        let temp_buffer = self.allocate_temp_buffer(data.len() as u32, 16)?;
-        
-        // Copy data to temp buffer
-        unsafe {
-            std::ptr::copy_nonoverlapping(
-                data.as_ptr(),
-                temp_buffer.data.ptr,
-                data.len(),
-            );
-        }
-
-        // Record copy command
-        let vk_src_buffer: vk::Buffer = temp_buffer.buffer.into();
-        let vk_dst_buffer: vk::Buffer = dst_buffer.into();
-        
-        let copy_region = vk::BufferCopy {
-            src_offset: temp_buffer.offset as u64,
-            dst_offset,
-            size: data.len() as u64,
-        };
-
-        unsafe {
-            self.shared.dispatcher.device.device.cmd_copy_buffer(
-                self.shared.dispatch_frame.command_buffer,
-                vk_src_buffer,
-                vk_dst_buffer,
-                &[copy_region],
-            );
-        }
-
-        Ok(())
     }
 }
