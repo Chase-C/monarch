@@ -26,7 +26,7 @@ pub(crate) struct FrameShared {
     pub(crate) queue: vk::Queue,
     pub(crate) signal_semaphores: RwLock<Vec<vk::Semaphore>>,
     pub(crate) wait_semaphores: RwLock<Vec<vk::Semaphore>>,
-    pub(crate) temp_allocator: RwLock<temp_allocator::TempAllocator>,
+    pub(crate) temp_allocator: RwLock<Option<temp_allocator::TempAllocator>>,
     pub(crate) swapchain_opt: Option<SwapchainFrame>,
 }
 
@@ -260,17 +260,11 @@ impl Frame for VulkanFrame {
         frames.push_back(self.shared.dispatch_frame);
 
         // Return the TempAllocator to the pool after resetting it
-        let mut temp_allocator = self.shared.temp_allocator.write().unwrap();
-        temp_allocator.reset();
-        // We need to take ownership to return it to the pool, so we'll swap it with a dummy
-        let allocator_to_return = std::mem::replace(
-            &mut *temp_allocator,
-            temp_allocator::TempAllocator::new(self.shared.dispatcher.temp_allocator_block_size)
-        );
-        drop(temp_allocator); // Release the lock before acquiring the pool lock
-        
-        let mut pool = self.shared.dispatcher.temp_allocator_pool.write().unwrap();
-        pool.push(allocator_to_return);
+        if let Some(mut allocator) = self.shared.temp_allocator.write().unwrap().take() {
+            allocator.reset();
+            let mut pool = self.shared.dispatcher.temp_allocator_pool.write().unwrap();
+            pool.push(allocator);
+        }
 
         Ok(())
     }
@@ -610,11 +604,14 @@ impl Frame for VulkanFrame {
     fn allocate_temp_buffer(
         &mut self,
         size: u32,
-        alignment: u32,
     ) -> Result<temp_allocator::TempBuffer, Box<dyn Error>> {
-        let mut temp_allocator = self.shared.temp_allocator.write().unwrap();
+        let mut temp_allocator_opt = self.shared.temp_allocator.write().unwrap();
+        let temp_allocator = temp_allocator_opt.as_mut()
+            .ok_or("TempAllocator already consumed during frame submission")?;
         
-        temp_allocator.allocate(size, alignment, || {
+        // Use standard buffer alignment (256 bytes) consistent with main allocator
+        const DEFAULT_ALIGNMENT: u32 = 256;
+        temp_allocator.allocate(size, DEFAULT_ALIGNMENT, || {
             // Create a new memory block when needed
             let buffer_create_info = vk::BufferCreateInfo::default()
                 .size(self.shared.dispatcher.temp_allocator_block_size as u64)

@@ -514,10 +514,11 @@ pub trait Frame {
     /// only needed during the current frame. The buffer is automatically
     /// recycled when the frame is submitted.
     ///
+    /// Uses the same minimum alignment as the main allocator for consistency.
+    ///
     /// # Arguments
     ///
     /// * `size` - Size of the allocation in bytes
-    /// * `alignment` - Required alignment for the allocation
     ///
     /// # Returns
     ///
@@ -525,7 +526,6 @@ pub trait Frame {
     fn allocate_temp_buffer(
         &mut self,
         size: u32,
-        alignment: u32,
     ) -> Result<crate::temp_allocator::TempBuffer, Box<dyn Error>>;
 }
 
