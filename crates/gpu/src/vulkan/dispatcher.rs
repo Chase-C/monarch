@@ -127,7 +127,7 @@ impl Dispatcher for VulkanDispatcher {
                 queue: self.shared.queue,
                 signal_semaphores: RwLock::new(Vec::new()),
                 wait_semaphores: RwLock::new(Vec::new()),
-                temp_allocator: RwLock::new(Some(temp_allocator)),
+                temp_allocator: RwLock::new(temp_allocator),
                 swapchain_opt,
             }),
         })
