@@ -28,7 +28,8 @@ pub(crate) struct DispatcherShared {
     pub(crate) queue: vk::Queue,
     pub(crate) family_index: u32,
     pub(crate) queue_index: u32,
-    pub(crate) temp_allocator: temp_allocator::TempAllocator,
+    pub(crate) temp_allocator_pool: RwLock<Vec<temp_allocator::TempAllocator>>,
+    pub(crate) temp_allocator_block_size: u32,
     pub(crate) frames: RwLock<VecDeque<VulkanDispatchFrame>>,
 }
 
@@ -73,6 +74,17 @@ impl Dispatcher for VulkanDispatcher {
             device.begin_command_buffer(frame.command_buffer, &vk::CommandBufferBeginInfo::default())?;
         }
 
+        // Acquire a TempAllocator from the pool or create a new one
+        let temp_allocator = {
+            let mut pool = self.shared.temp_allocator_pool.write().unwrap();
+            if let Some(mut allocator) = pool.pop() {
+                allocator.reset();
+                allocator
+            } else {
+                temp_allocator::TempAllocator::new(self.shared.temp_allocator_block_size)
+            }
+        };
+
         let swapchain_opt = desc
             .swapchain
             .map(|swapchain| -> Result<SwapchainFrame, Box<dyn Error>> {
@@ -115,6 +127,7 @@ impl Dispatcher for VulkanDispatcher {
                 queue: self.shared.queue,
                 signal_semaphores: RwLock::new(Vec::new()),
                 wait_semaphores: RwLock::new(Vec::new()),
+                temp_allocator: RwLock::new(temp_allocator),
                 swapchain_opt,
             }),
         })

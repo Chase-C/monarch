@@ -22,8 +22,7 @@ use thiserror::Error;
 
 use crate::{
     Api, DeviceResources, Renderer,
-    allocate::{Allocator, allocator::AllocatorCreateDesc, allocation::Allocation},
-    temp_allocator::TempAllocator,
+    allocate::{Allocator, allocator::AllocatorCreateDesc},
     types::*,
 };
 
@@ -807,12 +806,8 @@ impl Renderer for VulkanRenderer {
                         queue,
                         family_index: slot.queue_family,
                         queue_index: slot.queue_index,
-                        temp_allocator: TempAllocator {
-                            blocks: Vec::new(),
-                            unused: Vec::new(),
-                            block_size: 64 * 1024 * 1024, // 64MB blocks
-                            byte_offset: 0,
-                        },
+                        temp_allocator_pool: RwLock::new(Vec::new()),
+                        temp_allocator_block_size: 16 * 1024 * 1024, // 16MB blocks
                         frames: RwLock::new(frames),
                     }),
                 })

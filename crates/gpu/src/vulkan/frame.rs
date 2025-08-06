@@ -1,11 +1,11 @@
-use ash::vk;
+use ash::{vk, vk::Handle as VkHandle};
 
 use std::{
     error::Error,
     sync::{Arc, RwLock},
 };
 
-use crate::{Api, Frame, types};
+use crate::{Api, Frame, types, temp_allocator, allocate};
 
 use super::{
     VulkanApi,
@@ -13,6 +13,7 @@ use super::{
     pass_renderer::VulkanPassRenderer,
     swapchain::{SwapchainImage, SwapchainShared},
     conversion::VkBarrierDependency,
+    metadata::BufferMetadata,
 };
 
 pub struct VulkanFrame {
@@ -25,6 +26,7 @@ pub(crate) struct FrameShared {
     pub(crate) queue: vk::Queue,
     pub(crate) signal_semaphores: RwLock<Vec<vk::Semaphore>>,
     pub(crate) wait_semaphores: RwLock<Vec<vk::Semaphore>>,
+    pub(crate) temp_allocator: RwLock<temp_allocator::TempAllocator>,
     pub(crate) swapchain_opt: Option<SwapchainFrame>,
 }
 
@@ -253,8 +255,22 @@ impl Frame for VulkanFrame {
             swap.swapchain.push_image(swap.swapchain_image).unwrap();
         });
 
+        // Return the frame to the pool
         let mut frames = self.shared.dispatcher.frames.write().unwrap();
         frames.push_back(self.shared.dispatch_frame);
+
+        // Return the TempAllocator to the pool after resetting it
+        let mut temp_allocator = self.shared.temp_allocator.write().unwrap();
+        temp_allocator.reset();
+        // We need to take ownership to return it to the pool, so we'll swap it with a dummy
+        let allocator_to_return = std::mem::replace(
+            &mut *temp_allocator,
+            temp_allocator::TempAllocator::new(self.shared.dispatcher.temp_allocator_block_size)
+        );
+        drop(temp_allocator); // Release the lock before acquiring the pool lock
+        
+        let mut pool = self.shared.dispatcher.temp_allocator_pool.write().unwrap();
+        pool.push(allocator_to_return);
 
         Ok(())
     }
@@ -586,6 +602,115 @@ impl Frame for VulkanFrame {
                 .device
                 .device
                 .cmd_pipeline_barrier2(self.shared.dispatch_frame.command_buffer, &dependency_info);
+        }
+
+        Ok(())
+    }
+}
+
+impl VulkanFrame {
+    pub fn allocate_temp_buffer(
+        &mut self,
+        size: u32,
+        alignment: u32,
+    ) -> Result<temp_allocator::TempBuffer, Box<dyn Error>> {
+        let mut temp_allocator = self.shared.temp_allocator.write().unwrap();
+        
+        temp_allocator.allocate(size, alignment, || {
+            // Create a new memory block when needed
+            let buffer_create_info = vk::BufferCreateInfo::default()
+                .size(self.shared.dispatcher.temp_allocator_block_size as u64)
+                .usage(
+                    vk::BufferUsageFlags::TRANSFER_SRC |
+                    vk::BufferUsageFlags::STORAGE_BUFFER |
+                    vk::BufferUsageFlags::UNIFORM_BUFFER |
+                    vk::BufferUsageFlags::VERTEX_BUFFER |
+                    vk::BufferUsageFlags::INDEX_BUFFER
+                )
+                .sharing_mode(vk::SharingMode::EXCLUSIVE);
+
+            let buffer = unsafe { 
+                self.shared.dispatcher.device.device.create_buffer(&buffer_create_info, None)? 
+            };
+
+            let mut allocator = self.shared.dispatcher.allocator.write().unwrap();
+            let allocation = allocator.allocate(allocate::AllocationCreateDesc {
+                name: "Temp Buffer Block",
+                location: allocate::MemoryLocation::CpuToGpu,
+                layout: allocate::MemoryLayout::Linear,
+                scheme: allocate::AllocationScheme::ManagedBuffer(buffer),
+            })?;
+
+            unsafe {
+                self.shared.dispatcher.device.device.bind_buffer_memory(
+                    buffer,
+                    allocation.memory().device_memory,
+                    allocation.offset() as _,
+                )?
+            };
+
+            // Store buffer metadata
+            let handle = types::Handle::new(buffer.as_raw());
+            self.shared.dispatcher.device.resources.buffers.insert(
+                handle.data(),
+                BufferMetadata {
+                    allocation: Some(allocation),
+                    size: self.shared.dispatcher.temp_allocator_block_size as u64,
+                    debug_name: Some("Temp Buffer Block".to_string()),
+                }
+            );
+
+            // Get mapped pointer for the buffer
+            let buffer_metadata = self.shared.dispatcher.device.resources.buffers
+                .get(&handle.data())
+                .ok_or("Unable to find temp buffer after creation")?;
+            
+            let mapped_slab = buffer_metadata.allocation.as_ref()
+                .and_then(|alloc| alloc.mapped_slab())
+                .ok_or("Temp buffer is not mappable")?;
+
+            Ok(temp_allocator::MemoryBlock {
+                buffer: handle,
+                data: mapped_slab,
+            })
+        })
+    }
+
+    pub fn upload_to_buffer_temp(
+        &mut self,
+        data: &[u8],
+        dst_buffer: types::Handle<types::Buffer>,
+        dst_offset: u64,
+    ) -> Result<(), Box<dyn Error>> {
+        // Allocate temp buffer for the data
+        let temp_buffer = self.allocate_temp_buffer(data.len() as u32, 16)?;
+        
+        // Copy data to temp buffer
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                data.as_ptr(),
+                temp_buffer.data.ptr,
+                data.len(),
+            );
+        }
+
+        // Record copy command
+        let vk_src_buffer: vk::Buffer = temp_buffer.buffer.into();
+        let vk_dst_buffer: vk::Buffer = dst_buffer.into();
+        
+        let copy_region = vk::BufferCopy {
+            src_offset: temp_buffer.offset as u64,
+            dst_offset,
+            size: data.len() as u64,
+        };
+
+        unsafe {
+            self.shared.dispatcher.device.device.cmd_copy_buffer(
+                self.shared.dispatch_frame.command_buffer,
+                vk_src_buffer,
+                vk_dst_buffer,
+                &[copy_region],
+            );
         }
 
         Ok(())
