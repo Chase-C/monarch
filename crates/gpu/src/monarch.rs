@@ -507,6 +507,26 @@ pub trait Frame {
         &mut self,
         upload_desc: &types::TextureUploadDesc,
     ) -> Result<(), Box<dyn Error>>;
+
+    /// Allocate a temporary buffer for per-frame data.
+    ///
+    /// This provides zero-cost bump allocation for temporary data that is
+    /// only needed during the current frame. The buffer is automatically
+    /// recycled when the frame is submitted.
+    ///
+    /// Uses the same minimum alignment as the main allocator for consistency.
+    ///
+    /// # Arguments
+    ///
+    /// * `size` - Size of the allocation in bytes
+    ///
+    /// # Returns
+    ///
+    /// A temporary buffer handle with mapped memory access
+    fn allocate_temp_buffer(
+        &mut self,
+        size: u32,
+    ) -> Result<crate::temp_allocator::TempBuffer, Box<dyn Error>>;
 }
 
 /// Records draw commands within a render pass.

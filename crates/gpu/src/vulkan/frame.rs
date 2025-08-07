@@ -5,7 +5,7 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use crate::{Api, Frame, types};
+use crate::{Api, Frame, types, temp_allocator};
 
 use super::{
     VulkanApi,
@@ -25,6 +25,7 @@ pub(crate) struct FrameShared {
     pub(crate) queue: vk::Queue,
     pub(crate) signal_semaphores: RwLock<Vec<vk::Semaphore>>,
     pub(crate) wait_semaphores: RwLock<Vec<vk::Semaphore>>,
+    pub(crate) temp_allocator: RwLock<temp_allocator::TempAllocator>,
     pub(crate) swapchain_opt: Option<SwapchainFrame>,
 }
 
@@ -253,8 +254,26 @@ impl Frame for VulkanFrame {
             swap.swapchain.push_image(swap.swapchain_image).unwrap();
         });
 
+        // Return the frame to the pool
         let mut frames = self.shared.dispatcher.frames.write().unwrap();
         frames.push_back(self.shared.dispatch_frame);
+
+        // Return the TempAllocator to the pool after resetting it
+        let mut temp_allocator = self.shared.temp_allocator.write().unwrap();
+        temp_allocator.reset();
+        // We need to take ownership to return it to the pool, so we'll swap it with a dummy
+        let allocator_to_return = std::mem::replace(
+            &mut *temp_allocator,
+            temp_allocator::TempAllocator::empty(
+                self.shared.dispatcher.temp_allocator_block_size,
+                self.shared.dispatcher.device.clone(),
+                self.shared.dispatcher.allocator.clone(),
+            )
+        );
+        drop(temp_allocator); // Release the lock before acquiring the pool lock
+        
+        let mut pool = self.shared.dispatcher.temp_allocator_pool.write().unwrap();
+        pool.push(allocator_to_return);
 
         Ok(())
     }
@@ -589,5 +608,13 @@ impl Frame for VulkanFrame {
         }
 
         Ok(())
+    }
+
+    fn allocate_temp_buffer(
+        &mut self,
+        size: u32,
+    ) -> Result<temp_allocator::TempBuffer, Box<dyn Error>> {
+        let mut temp_allocator = self.shared.temp_allocator.write().unwrap();
+        temp_allocator.allocate(size)
     }
 }
