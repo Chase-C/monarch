@@ -81,7 +81,11 @@ impl Dispatcher for VulkanDispatcher {
                 allocator.reset();
                 allocator
             } else {
-                temp_allocator::TempAllocator::new(self.shared.temp_allocator_block_size)
+                temp_allocator::TempAllocator::new(
+                    self.shared.temp_allocator_block_size,
+                    self.shared.device.clone(),
+                    self.shared.allocator.clone(),
+                )?
             }
         };
 

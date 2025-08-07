@@ -1,11 +1,11 @@
-use ash::{vk, vk::Handle as VkHandle};
+use ash::vk;
 
 use std::{
     error::Error,
     sync::{Arc, RwLock},
 };
 
-use crate::{Api, Frame, types, temp_allocator, allocate};
+use crate::{Api, Frame, types, temp_allocator};
 
 use super::{
     VulkanApi,
@@ -13,7 +13,6 @@ use super::{
     pass_renderer::VulkanPassRenderer,
     swapchain::{SwapchainImage, SwapchainShared},
     conversion::VkBarrierDependency,
-    metadata::BufferMetadata,
 };
 
 pub struct VulkanFrame {
@@ -265,7 +264,11 @@ impl Frame for VulkanFrame {
         // We need to take ownership to return it to the pool, so we'll swap it with a dummy
         let allocator_to_return = std::mem::replace(
             &mut *temp_allocator,
-            temp_allocator::TempAllocator::new(self.shared.dispatcher.temp_allocator_block_size)
+            temp_allocator::TempAllocator::empty(
+                self.shared.dispatcher.temp_allocator_block_size,
+                self.shared.dispatcher.device.clone(),
+                self.shared.dispatcher.allocator.clone(),
+            )
         );
         drop(temp_allocator); // Release the lock before acquiring the pool lock
         
@@ -612,66 +615,6 @@ impl Frame for VulkanFrame {
         size: u32,
     ) -> Result<temp_allocator::TempBuffer, Box<dyn Error>> {
         let mut temp_allocator = self.shared.temp_allocator.write().unwrap();
-        
-        // Use standard buffer alignment (256 bytes) consistent with main allocator
-        const DEFAULT_ALIGNMENT: u32 = 256;
-        temp_allocator.allocate(size, DEFAULT_ALIGNMENT, || {
-            // Create a new memory block when needed
-            let buffer_create_info = vk::BufferCreateInfo::default()
-                .size(self.shared.dispatcher.temp_allocator_block_size as u64)
-                .usage(
-                    vk::BufferUsageFlags::TRANSFER_SRC |
-                    vk::BufferUsageFlags::STORAGE_BUFFER |
-                    vk::BufferUsageFlags::UNIFORM_BUFFER |
-                    vk::BufferUsageFlags::VERTEX_BUFFER |
-                    vk::BufferUsageFlags::INDEX_BUFFER
-                )
-                .sharing_mode(vk::SharingMode::EXCLUSIVE);
-
-            let buffer = unsafe { 
-                self.shared.dispatcher.device.device.create_buffer(&buffer_create_info, None)? 
-            };
-
-            let mut allocator = self.shared.dispatcher.allocator.write().unwrap();
-            let allocation = allocator.allocate(allocate::AllocationCreateDesc {
-                name: "Temp Buffer Block",
-                location: allocate::MemoryLocation::CpuToGpu,
-                layout: allocate::MemoryLayout::Linear,
-                scheme: allocate::AllocationScheme::ManagedBuffer(buffer),
-            })?;
-
-            unsafe {
-                self.shared.dispatcher.device.device.bind_buffer_memory(
-                    buffer,
-                    allocation.memory().device_memory,
-                    allocation.offset() as _,
-                )?
-            };
-
-            // Store buffer metadata
-            let handle = types::Handle::new(buffer.as_raw());
-            self.shared.dispatcher.device.resources.buffers.insert(
-                handle.data(),
-                BufferMetadata {
-                    allocation: Some(allocation),
-                    size: self.shared.dispatcher.temp_allocator_block_size as u64,
-                    debug_name: Some("Temp Buffer Block".to_string()),
-                }
-            );
-
-            // Get mapped pointer for the buffer
-            let buffer_metadata = self.shared.dispatcher.device.resources.buffers
-                .get(&handle.data())
-                .ok_or("Unable to find temp buffer after creation")?;
-            
-            let mapped_slab = buffer_metadata.allocation.as_ref()
-                .and_then(|alloc| alloc.mapped_slab())
-                .ok_or("Temp buffer is not mappable")?;
-
-            Ok(temp_allocator::MemoryBlock {
-                buffer: handle,
-                data: mapped_slab,
-            })
-        })
+        temp_allocator.allocate(size)
     }
 }
