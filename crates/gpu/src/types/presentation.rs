@@ -95,7 +95,7 @@ impl<A: Api> SwapchainCreateDesc<A> {
 /// Configuration for starting a new frame of rendering.
 ///
 /// Used with `Dispatcher::begin_frame()` to acquire the next swapchain image
-/// and prepare for recording rendering commands.
+/// and prepare for recording commands.
 #[derive(monarch_builder_macro::ChainableBuilder)]
 pub struct BeginFrameDesc<T: Swapchain> {
     /// Swapchain to acquire the next image from for rendering.

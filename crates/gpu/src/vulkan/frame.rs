@@ -264,14 +264,13 @@ impl Frame for VulkanFrame {
         // We need to take ownership to return it to the pool, so we'll swap it with a dummy
         let allocator_to_return = std::mem::replace(
             &mut *temp_allocator,
-            temp_allocator::TempAllocator::empty(
-                self.shared.dispatcher.temp_allocator_block_size,
+            temp_allocator::TempAllocator::dummy(
                 self.shared.dispatcher.device.clone(),
                 self.shared.dispatcher.allocator.clone(),
             )
         );
+
         drop(temp_allocator); // Release the lock before acquiring the pool lock
-        
         let mut pool = self.shared.dispatcher.temp_allocator_pool.write().unwrap();
         pool.push(allocator_to_return);
 

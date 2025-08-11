@@ -59,26 +59,72 @@ impl TempAllocator {
             )
         };
         temp_allocator.alignment = mem_reqs.alignment as u32;
-        
         temp_allocator.blocks.push(initial_block);
         
         Ok(temp_allocator)
     }
     
     /// Creates an empty TempAllocator without initial blocks for use as dummy/replacement
-    pub(crate) fn empty(
-        block_size: u32,
+    pub(crate) fn dummy(
         device: Arc<DeviceShared>,
         allocator: Arc<std::sync::RwLock<Allocator<VulkanAllocator>>>,
     ) -> Self {
         Self {
             blocks: Vec::new(),
             unused: Vec::new(),
-            block_size,
+            block_size: 256,
             byte_offset: 0,
             alignment: 256, // Default alignment, will be determined when first block is created
             device,
             allocator,
+        }
+    }
+
+    pub(crate) fn allocate(
+        &mut self,
+        size: u32,
+    ) -> Result<TempBuffer, Box<dyn Error>> {
+        if size > self.block_size {
+            return Err(format!("Requested size {} exceeds block size {}", size, self.block_size).into());
+        }
+
+        let align_mask = self.alignment - 1;
+        let mut offset = (self.byte_offset + align_mask) & !align_mask;
+        let aligned_end = offset + size;
+
+        // Check if we need a new block
+        if self.blocks.is_empty() || aligned_end > self.block_size {
+            // Try to reuse an unused block first
+            if let Some(block) = self.unused.pop() {
+                self.blocks.push(block);
+            } else {
+                // Create a new block
+                let new_block = self.create_memory_block()?;
+                self.blocks.push(new_block);
+            }
+
+            offset = 0;
+            self.byte_offset = size;
+        } else {
+            self.byte_offset = aligned_end;
+        }
+
+        let current_block = self.blocks.last().ok_or("No available memory block")?;
+        Ok(TempBuffer {
+            buffer: current_block.buffer,
+            data: MappedAllocation {
+                ptr: unsafe { current_block.data.ptr.add(offset as _) },
+                size: size as _,
+            },
+            offset,
+        })
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.byte_offset = 0;
+        // Move all blocks except potentially the first to unused
+        if self.blocks.len() > 1 {
+            self.unused.extend(self.blocks.drain(1..));
         }
     }
     
@@ -133,68 +179,5 @@ impl TempAllocator {
             buffer: handle,
             data: mapped_slab,
         })
-    }
-
-    pub(crate) fn allocate(
-        &mut self,
-        size: u32,
-    ) -> Result<TempBuffer, Box<dyn Error>> {
-        if size > self.block_size {
-            return Err(format!("Requested size {} exceeds block size {}", size, self.block_size).into());
-        }
-
-        let align_mask = self.alignment - 1;
-        let mut offset = (self.byte_offset + align_mask) & !align_mask;
-        let mut aligned_end = offset + size;
-
-        // Check if we need a new block
-        if self.blocks.is_empty() || aligned_end > self.block_size {
-            // Try to reuse an unused block first
-            if let Some(block) = self.unused.pop() {
-                self.blocks.push(block);
-            } else {
-                // Create a new block
-                let new_block = self.create_memory_block()?;
-                
-                // If this is the first block and alignment hasn't been determined yet, determine it now
-                if self.alignment == 256 && self.blocks.is_empty() {
-                    let mem_reqs = unsafe { 
-                        self.device.device.get_buffer_memory_requirements(
-                            ash::vk::Buffer::from_raw(new_block.buffer.data())
-                        )
-                    };
-                    self.alignment = mem_reqs.alignment as u32;
-                    // Recalculate alignment with the correct value
-                    let align_mask = self.alignment - 1;
-                    offset = (self.byte_offset + align_mask) & !align_mask;
-                    aligned_end = offset + size;
-                }
-                
-                self.blocks.push(new_block);
-            }
-
-            offset = 0;
-            self.byte_offset = size;
-        } else {
-            self.byte_offset = aligned_end;
-        }
-
-        let current_block = self.blocks.last().ok_or("No available memory block")?;
-        Ok(TempBuffer {
-            buffer: current_block.buffer,
-            data: MappedAllocation {
-                ptr: unsafe { current_block.data.ptr.add(offset as _) },
-                size: size as _,
-            },
-            offset,
-        })
-    }
-
-    pub(crate) fn reset(&mut self) {
-        self.byte_offset = 0;
-        // Move all blocks except potentially the first to unused
-        if self.blocks.len() > 1 {
-            self.unused.extend(self.blocks.drain(1..));
-        }
     }
 }

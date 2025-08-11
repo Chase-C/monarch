@@ -265,6 +265,16 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .begin_frame(monarch_gpu::BeginFrameDesc::default())
                 .expect("Failed to begin frame");
 
+            /*
+            let staging = frame
+                .allocate_temp_buffer(image_size as _)
+                .expect("Failed to create staging buffer");
+
+            resource_manager
+                .copy_slice_to_buffer(staging, &image_data)
+                .expect("Failed to copy slice to buffer");
+            */
+
             // AIDEV-NOTE: Add initial layout transition before upload (fixes VUID-vkCmdDraw-None-09600)
             // Image starts in UNDEFINED layout and needs to transition to TRANSFER_DST_OPTIMAL for upload
             frame
