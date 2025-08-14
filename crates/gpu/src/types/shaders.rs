@@ -9,6 +9,20 @@ use crate::types::{
     resources::{Handle, BindGroupLayout},
 };
 
+/// Type of pipeline that defines the overall structure and capabilities.
+///
+/// Each pipeline type has different shader stage requirements and
+/// rendering capabilities for different use cases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PipelineType {
+    /// Traditional graphics pipeline with vertex and fragment shaders
+    Graphics,
+    /// Compute pipeline for general-purpose parallel processing
+    Compute,
+    /// Modern mesh pipeline with programmable primitive generation
+    Mesh,
+}
+
 /// Types of resources that can be bound to shaders through bind groups.
 ///
 /// Each binding type corresponds to different GPU resources like buffers, textures,
@@ -59,62 +73,141 @@ bitflags! {
     }
 }
 
-/// Complete description of a shader program and its associated pipeline state.
+/// Complete description of a pipeline and its associated state.
 ///
-/// Defines the shader code, resource bindings, and rendering configuration
-/// needed to create a complete GPU pipeline for rendering or computation.
-#[derive(Debug, Clone, PartialEq)]
-pub enum ShaderDesc {
-    /// Traditional graphics pipeline with vertex and fragment shaders.
-    /// Used for standard 3D rendering, 2D graphics, and post-processing.
-    Graphics {
-        /// Optional name for debugging and profiling
-        debug_name: Option<String>,
-        /// Vertex shader for geometry processing and transformation
-        vertex_shader: ShaderEntry,
-        /// Fragment shader for per-pixel color and effects
-        fragment_shader: ShaderEntry,
-        /// Resource layouts that shaders can access (textures, buffers, etc.)
-        bind_groups: Vec<Handle<BindGroupLayout>>,
-        /// Rendering state (blending, depth testing, culling, etc.)
-        graphics_state: GraphicsStateDesc,
-    },
-    /// Compute pipeline for general-purpose parallel processing.
-    /// Used for particle systems, post-processing, and data transformation.
-    Compute {
-        /// Optional name for debugging and profiling
-        debug_name: Option<String>,
-        /// Compute shader for parallel processing operations
-        compute_shader: ShaderEntry,
-        /// Resource layouts that compute shader can access
-        bind_groups: Vec<Handle<BindGroupLayout>>,
-    },
-    /// Modern mesh pipeline with programmable primitive generation.
-    /// Allows dynamic geometry creation and more flexible rendering.
-    Mesh {
-        /// Optional name for debugging and profiling
-        debug_name: Option<String>,
-        /// Optional task shader for workgroup generation and culling
-        task_shader: Option<ShaderEntry>,
-        /// Mesh shader for primitive and vertex generation
-        mesh_shader: ShaderEntry,
-        /// Fragment shader for per-pixel processing
-        fragment_shader: ShaderEntry,
-        /// Resource layouts accessible to all mesh pipeline stages
-        bind_groups: Vec<Handle<BindGroupLayout>>,
-        /// Rendering state configuration
-        graphics_state: GraphicsStateDesc,
-    },
+/// Unified descriptor that can represent graphics, compute, or mesh pipelines
+/// with their shader stages, resource bindings, and rendering configuration.
+#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+pub struct PipelineDesc {
+    /// Optional name for debugging and profiling
+    #[builder(into)]
+    pub debug_name: Option<String>,
+    /// Type of pipeline (Graphics, Compute, or Mesh)
+    pub pipeline_type: PipelineType,
+    /// All shader stages for this pipeline
+    #[builder(into)]
+    pub stages: Vec<ShaderEntry>,
+    /// Resource layouts that shaders can access (textures, buffers, etc.)
+    #[builder(into)]
+    pub bind_groups: Vec<Handle<BindGroupLayout>>,
+    /// Rendering state (only used for Graphics and Mesh pipelines)
+    #[builder(into)]
+    pub graphics_state: Option<GraphicsStateDesc>,
 }
 
-impl Default for ShaderDesc {
+impl Default for PipelineDesc {
     fn default() -> Self {
-        Self::Graphics {
+        Self {
             debug_name: None,
-            vertex_shader: ShaderEntry::default(),
-            fragment_shader: ShaderEntry::default(),
+            pipeline_type: PipelineType::Graphics,
+            stages: Vec::new(),
             bind_groups: Vec::new(),
-            graphics_state: GraphicsStateDesc::default(),
+            graphics_state: None,
+        }
+    }
+}
+
+impl PipelineDesc {
+    /// Validates that the pipeline stages match the pipeline type requirements.
+    ///
+    /// Returns an error if the stage combination is invalid for the pipeline type.
+    pub fn validate(&self) -> Result<(), String> {
+        let stages: std::collections::HashSet<ShaderStage> = self.stages.iter()
+            .map(|stage| stage.stage)
+            .collect();
+
+        match self.pipeline_type {
+            PipelineType::Graphics => {
+                if !stages.contains(&ShaderStage::Vertex) {
+                    return Err("Graphics pipeline must have a vertex shader".to_string());
+                }
+                if !stages.contains(&ShaderStage::Fragment) {
+                    return Err("Graphics pipeline must have a fragment shader".to_string());
+                }
+                if stages.contains(&ShaderStage::Compute) {
+                    return Err("Graphics pipeline cannot have compute shaders".to_string());
+                }
+                if stages.contains(&ShaderStage::Mesh) || stages.contains(&ShaderStage::Task) {
+                    return Err("Graphics pipeline cannot have mesh or task shaders".to_string());
+                }
+                if self.graphics_state.is_none() {
+                    return Err("Graphics pipeline must have graphics state".to_string());
+                }
+            }
+            PipelineType::Compute => {
+                if stages.len() != 1 || !stages.contains(&ShaderStage::Compute) {
+                    return Err("Compute pipeline must have exactly one compute shader".to_string());
+                }
+                if self.graphics_state.is_some() {
+                    return Err("Compute pipeline cannot have graphics state".to_string());
+                }
+            }
+            PipelineType::Mesh => {
+                if !stages.contains(&ShaderStage::Mesh) {
+                    return Err("Mesh pipeline must have a mesh shader".to_string());
+                }
+                if !stages.contains(&ShaderStage::Fragment) {
+                    return Err("Mesh pipeline must have a fragment shader".to_string());
+                }
+                if stages.contains(&ShaderStage::Vertex) {
+                    return Err("Mesh pipeline cannot have vertex shaders".to_string());
+                }
+                if stages.contains(&ShaderStage::Compute) {
+                    return Err("Mesh pipeline cannot have compute shaders".to_string());
+                }
+                if self.graphics_state.is_none() {
+                    return Err("Mesh pipeline must have graphics state".to_string());
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Creates a new graphics pipeline descriptor with the given vertex and fragment shaders.
+    pub fn graphics(
+        vertex_shader: ShaderEntry,
+        fragment_shader: ShaderEntry,
+    ) -> Self {
+        Self {
+            debug_name: None,
+            pipeline_type: PipelineType::Graphics,
+            stages: vec![vertex_shader, fragment_shader],
+            bind_groups: Vec::new(),
+            graphics_state: Some(GraphicsStateDesc::default()),
+        }
+    }
+
+    /// Creates a new compute pipeline descriptor with the given compute shader.
+    pub fn compute(
+        compute_shader: ShaderEntry,
+    ) -> Self {
+        Self {
+            debug_name: None,
+            pipeline_type: PipelineType::Compute,
+            stages: vec![compute_shader],
+            bind_groups: Vec::new(),
+            graphics_state: None,
+        }
+    }
+
+    /// Creates a new mesh pipeline descriptor with the given shaders.
+    pub fn mesh(
+        mesh_shader: ShaderEntry,
+        fragment_shader: ShaderEntry,
+        task_shader: Option<ShaderEntry>,
+    ) -> Self {
+        let mut stages = vec![mesh_shader, fragment_shader];
+        if let Some(task) = task_shader {
+            stages.push(task);
+        }
+        
+        Self {
+            debug_name: None,
+            pipeline_type: PipelineType::Mesh,
+            stages,
+            bind_groups: Vec::new(),
+            graphics_state: Some(GraphicsStateDesc::default()),
         }
     }
 }
@@ -126,10 +219,13 @@ impl Default for ShaderDesc {
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct GraphicsStateDesc {
     /// Depth buffer testing configuration (z-buffering)
+    #[builder(into)]
     pub depth_test: Option<DepthTest>,
     /// Stencil buffer testing for complex masking operations
+    #[builder(into)]
     pub stencil_test: Option<StencilTest>,
     /// Color blending configuration for transparency and effects
+    #[builder(into)]
     pub blend_state: Option<BlendState>,
     /// How vertices are assembled into primitives (triangles, lines, points)
     pub primitive_topology: PrimitiveTopology,
@@ -148,6 +244,7 @@ pub struct GraphicsStateDesc {
     #[builder(into)]
     pub color_formats: Vec<ImageFormat>,
     /// Depth/stencil buffer format (None disables depth testing)
+    #[builder(into)]
     pub depth_stencil_format: Option<ImageFormat>,
 }
 
@@ -169,12 +266,14 @@ impl Default for GraphicsStateDesc {
     }
 }
 
-/// Individual shader stage entry point and bytecode.
+/// Individual shader entry point and bytecode.
 ///
-/// Contains the compiled SPIR-V bytecode and entry function name
-/// for a single shader stage (vertex, fragment, compute, etc.).
+/// Contains the compiled SPIR-V bytecode, entry function name,
+/// and stage information for a single pipeline stage.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct ShaderEntry {
+    /// Which pipeline stage this shader represents
+    pub stage: ShaderStage,
     /// Compiled SPIR-V shader bytecode (from .spv files)
     #[builder(into)]
     pub byte_code: Vec<u8>,
@@ -186,6 +285,7 @@ pub struct ShaderEntry {
 impl Default for ShaderEntry {
     fn default() -> Self {
         Self {
+            stage: ShaderStage::Vertex,
             byte_code: Vec::new(),
             entry_point: "main".to_string(),
         }

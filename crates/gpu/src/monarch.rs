@@ -268,21 +268,21 @@ pub trait ResourceManager {
         group_desc: &types::BindGroupDesc,
     ) -> Result<types::Handle<types::BindGroup>, Box<dyn Error>>;
 
-    /// Create a shader program from vertex and fragment stages.
+    /// Create a pipeline object from vertex and fragment stages.
     ///
     /// Shaders are compiled GPU programs that process vertices and fragments.
     /// The shader description includes SPIR-V bytecode and graphics state.
     ///
     /// # Arguments
     ///
-    /// * `shader_desc` - Shader configuration including bytecode and state
+    /// * `pipeline_desc` - Pipeline configuration including bytecode and state
     ///
     /// # Returns
     ///
-    /// Handle to the created shader
-    fn create_shader(
+    /// Handle to the created pipeline
+    fn create_pipeline(
         &mut self,
-        shader_desc: &types::ShaderDesc,
+        pipeline_desc: &types::PipelineDesc,
     ) -> Result<types::Handle<types::Shader>, Box<dyn Error>>;
 
     /// Create a GPU buffer for storing data.
@@ -551,6 +551,23 @@ pub trait PassRenderer {
     /// Success or error if draw recording fails
     fn draw(
         &self,
-        draw_desc: &types::DrawDesc,
+        draw_desc: &types::GraphicsDrawDesc,
+    ) -> Result<(), Box<dyn Error>>;
+
+    /// Record a draw command for a mesh pipeline.
+    ///
+    /// This records a draw call that renders geometry using the specified
+    /// shader, vertex data, and other rendering state.
+    ///
+    /// # Arguments
+    ///
+    /// * `draw_desc` - Description of what and how to draw
+    ///
+    /// # Returns
+    ///
+    /// Success or error if draw recording fails
+    fn draw_mesh(
+        &self,
+        draw_desc: &types::MeshDrawDesc,
     ) -> Result<(), Box<dyn Error>>;
 }

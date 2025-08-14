@@ -1,6 +1,6 @@
 use crate::types::{
     primitives::{Range, DispatcherTag},
-    rendering::{ImageAspect},
+    rendering::ImageAspect,
     resources::{Handle, Shader, Buffer, BindGroup, Texture, Semaphore, BindGroupLayout},
     shaders::BindingType,
 };
@@ -62,47 +62,64 @@ pub struct BindGroupDesc {
     pub bindings: Vec<Binding>,
 }
 
-/// Draw command descriptor for rendering operations.
-///
-/// Specifies how to draw geometry, including shaders, vertex data, and resource bindings.
-/// Graphics variant draws traditional geometry while Mesh variant uses mesh shaders.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum DrawDesc {
-    Graphics {
-        /// Graphics shader pipeline for vertex and fragment processing
-        shader: Handle<Shader>,
-        /// Number of triangles to render (vertices = triangles * 3)
-        triangles: u32,
-        /// Starting offset in vertex buffer (in vertices, not bytes)
-        vertex_offset: u32,
-        /// Starting offset in index buffer (in indices, not bytes)
-        index_offset: u32,
-        /// Optional vertex buffer containing geometry data
-        vertex_buffer: Option<Handle<Buffer>>,
-        /// Optional index buffer for indexed rendering
-        index_buffer: Option<Handle<Buffer>>,
-        /// Resource bind groups for textures, uniforms, and other shader resources
-        bind_groups: Vec<Handle<BindGroup>>,
-    },
-    Mesh {
-        /// Mesh shader pipeline for task and mesh shader execution
-        shader: Handle<Shader>,
-        /// Number of workgroups to dispatch in [x, y, z] dimensions
-        workgroups: [u32; 3],
-        /// Resource bind groups for shader data access
-        bind_groups: Vec<Handle<BindGroup>>,
-    },
+/// Complete draw command description for graphics rendering pipeline.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
+pub struct GraphicsDrawDesc {
+    /// Graphics shader pipeline for shader execution
+    pub shader: Handle<Shader>,
+    /// Number of triangles to render (vertices = triangles * 3)
+    pub triangles: u32,
+    /// Starting offset in vertex buffer (in vertices, not bytes)
+    pub vertex_offset: u32,
+    /// Starting offset in index buffer (in indices, not bytes)
+    pub index_offset: u32,
+    /// Optional vertex buffer containing geometry data
+    #[builder(into)]
+    pub vertex_buffer: Option<Handle<Buffer>>,
+    /// Optional index buffer for indexed rendering
+    #[builder(into)]
+    pub index_buffer: Option<Handle<Buffer>>,
+    /// Resource bind groups for shader data access
+    #[builder(into)]
+    pub bind_groups: Vec<Handle<BindGroup>>,
 }
 
-impl Default for DrawDesc {
-    fn default() -> Self {
-        Self::Graphics {
-            shader: Handle::default(),
+/// Complete draw command description for mesh rendering pipeline.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
+pub struct MeshDrawDesc {
+    /// Mesh shader pipeline for task and mesh shader execution
+    pub shader: Handle<Shader>,
+    /// Number of workgroups to dispatch in [x, y, z] dimensions
+    #[builder(into)]
+    pub workgroups: [u32; 3],
+    /// Resource bind groups for shader data access
+    #[builder(into)]
+    pub bind_groups: Vec<Handle<BindGroup>>,
+}
+
+impl GraphicsDrawDesc {
+    pub fn new(
+        shader: Handle<Shader>,
+    ) -> Self {
+        Self {
+            shader,
             triangles: 0,
             vertex_offset: 0,
             index_offset: 0,
             vertex_buffer: None,
             index_buffer: None,
+            bind_groups: Vec::new(),
+        }
+    }
+}
+
+impl MeshDrawDesc {
+    pub fn new(
+        shader: Handle<Shader>,
+    ) -> Self {
+        Self {
+            shader,
+            workgroups: [1, 1, 1],
             bind_groups: Vec::new(),
         }
     }
@@ -137,7 +154,7 @@ impl Default for ComputeDispatchDesc {
 ///
 /// Defines which mip levels and array layers of an image are affected by
 /// synchronization barriers or layout transitions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, monarch_builder_macro::ChainableBuilder)]
 pub struct ImageSubresourceRange {
     /// Which aspects of the image (color, depth, stencil) are included
     pub aspect_mask: ImageAspect,
@@ -145,6 +162,38 @@ pub struct ImageSubresourceRange {
     pub mip_range: Option<Range<usize>>,
     /// Range of array layers (None = all layers)
     pub layer_range: Option<Range<usize>>,
+}
+
+/// Configuration for buffer memory barriers.
+///
+/// Defines buffer-specific memory barrier parameters for GPU synchronization.
+/// Provides chainable builder pattern for ergonomic configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
+pub struct BufferBarrier {
+    /// Target buffer for the barrier
+    pub buffer: Handle<Buffer>,
+    /// Optional byte range within the buffer (None = entire buffer)
+    pub range: Option<Range<usize>>,
+    /// Source queue/dispatcher for ownership transfer
+    pub src_dispatcher: Option<DispatcherTag>,
+    /// Destination queue/dispatcher for ownership transfer
+    pub dst_dispatcher: Option<DispatcherTag>,
+}
+
+/// Configuration for image memory barriers.
+///
+/// Defines image-specific memory barrier parameters for GPU synchronization.
+/// Provides chainable builder pattern for ergonomic configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
+pub struct ImageBarrier {
+    /// Target texture for the barrier
+    pub texture: Handle<Texture>,
+    /// Which parts of the image are affected
+    pub subresource_range: ImageSubresourceRange,
+    /// Source queue/dispatcher for ownership transfer
+    pub src_dispatcher: Option<DispatcherTag>,
+    /// Destination queue/dispatcher for ownership transfer
+    pub dst_dispatcher: Option<DispatcherTag>,
 }
 
 /// Type of memory barrier for GPU synchronization.
@@ -155,26 +204,10 @@ pub struct ImageSubresourceRange {
 pub enum BarrierType {
     /// Global memory barrier affecting all resources
     Global,
-    Buffer {
-        /// Target buffer for the barrier
-        buffer: Handle<Buffer>,
-        /// Optional byte range within the buffer (None = entire buffer)
-        range: Option<Range<usize>>,
-        /// Source queue/dispatcher for ownership transfer
-        src_dispatcher: Option<DispatcherTag>,
-        /// Destination queue/dispatcher for ownership transfer
-        dst_dispatcher: Option<DispatcherTag>,
-    },
-    Image {
-        /// Target texture for the barrier
-        texture: Handle<Texture>,
-        /// Which parts of the image are affected
-        subresource_range: ImageSubresourceRange,
-        /// Source queue/dispatcher for ownership transfer
-        src_dispatcher: Option<DispatcherTag>,
-        /// Destination queue/dispatcher for ownership transfer
-        dst_dispatcher: Option<DispatcherTag>,
-    },
+    /// Buffer-specific memory barrier
+    Buffer(BufferBarrier),
+    /// Image-specific memory barrier
+    Image(ImageBarrier),
 }
 
 /// Complete barrier descriptor for GPU synchronization.
@@ -186,10 +219,13 @@ pub struct BarrierDesc {
     /// Type and scope of the memory barrier
     pub barrier_type: BarrierType,
     /// Pipeline stage that must complete before the barrier
+    #[builder(into)]
     pub src_dependency: Option<BarrierDependency>,
     /// Pipeline stage that waits for the barrier to complete
+    #[builder(into)]
     pub dst_dependency: Option<BarrierDependency>,
     /// Optional semaphore for cross-queue synchronization
+    #[builder(into)]
     pub semaphore: Option<Handle<Semaphore>>,
 }
 
@@ -257,18 +293,34 @@ pub enum BarrierDependency {
     General,
 }
 
+impl Default for BufferBarrier {
+    fn default() -> Self {
+        Self {
+            buffer: Handle::default(),
+            range: None,
+            src_dispatcher: None,
+            dst_dispatcher: None,
+        }
+    }
+}
+
+impl Default for ImageBarrier {
+    fn default() -> Self {
+        Self {
+            texture: Handle::default(),
+            subresource_range: ImageSubresourceRange::default(),
+            src_dispatcher: None,
+            dst_dispatcher: None,
+        }
+    }
+}
+
 impl Default for ImageSubresourceRange {
     fn default() -> Self {
         Self {
             aspect_mask: ImageAspect::Color,
-            mip_range: Some(Range {
-                first: 0,
-                length: 1,
-            }),
-            layer_range: Some(Range {
-                first: 0,
-                length: 1,
-            }),
+            mip_range: None,
+            layer_range: None,
         }
     }
 }

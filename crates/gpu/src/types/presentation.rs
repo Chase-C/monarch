@@ -54,6 +54,7 @@ pub struct SurfaceDetails {
 ///
 /// Defines all parameters needed to create a swapchain compatible with the target surface,
 /// including format, size, and presentation behavior. Used with `Renderer::create_swapchain()`.
+#[derive(monarch_builder_macro::ChainableBuilder)]
 pub struct SwapchainCreateDesc<A: Api> {
     /// Resource manager for handling swapchain image allocation and cleanup.
     pub resource_manager: A::ResourceManager,
@@ -71,6 +72,24 @@ pub struct SwapchainCreateDesc<A: Api> {
     pub extent: Extent2D<u32>,
     /// Previous swapchain to replace, enabling efficient recreation.
     pub old_swapchain: Option<A::Swapchain>,
+}
+
+impl<A: Api> SwapchainCreateDesc<A> {
+    pub fn new(
+        resource_manager: A::ResourceManager,
+        surface: A::Surface,
+    ) -> Self {
+        Self {
+            resource_manager,
+            surface,
+            format: ImageFormat::B8G8R8A8SRGB,
+            usage: ImageUsage::Color,
+            present_mode: PresentMode::Fifo,
+            image_count: 2,
+            extent: Extent2D { width: 640, height: 480 },
+            old_swapchain: None,
+        }
+    }
 }
 
 /// Configuration for starting a new frame of rendering.

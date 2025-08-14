@@ -39,12 +39,12 @@ pub struct DeviceDetails {
     pub surface_details: Option<SurfaceDetails>,
 }
 
-/// Bitflags representing the types of work a dispatcher can handle.
-///
-/// Dispatchers are command execution units that can be configured to handle
-/// different types of GPU work. These flags determine what operations a
-/// dispatcher can perform and are combined using bitwise OR operations.
 bitflags! {
+    /// Bitflags representing the types of work a dispatcher can handle.
+    ///
+    /// Dispatchers are command execution units that can be configured to handle
+    /// different types of GPU work. These flags determine what operations a
+    /// dispatcher can perform and are combined using bitwise OR operations.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub struct DispatchCapabilities: u32 {
         /// No capabilities - placeholder value.
@@ -86,6 +86,15 @@ pub struct DispatcherDesc {
     /// Execution priority for this dispatcher's work.
     /// Higher priority dispatchers may get preference during scheduling.
     pub priority: Priority,
+}
+
+impl Default for DispatcherDesc {
+    fn default() -> Self {
+        Self {
+            capabilities: DispatchCapabilities::None,
+            priority: Priority::Medium,
+        }
+    }
 }
 
 // Extension configuration
@@ -131,6 +140,14 @@ pub struct DeviceCapabilities {
     pub mesh_shaders: bool,
 }
 
+impl Default for DeviceCapabilities {
+    fn default() -> Self {
+        Self {
+            mesh_shaders: false,
+        }
+    }
+}
+
 /// Configuration for creating a logical graphics device.
 ///
 /// This struct consolidates all parameters needed for device creation,
@@ -166,7 +183,7 @@ impl Default for DeviceCreateDesc {
 /// This struct contains the essential parameters needed to create the graphics
 /// API instance (e.g., Vulkan instance). It's used during the initial setup
 /// phase before device enumeration and creation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, monarch_builder_macro::ChainableBuilder)]
 pub struct RendererCreateDesc<'a> {
     /// Name of the application using the renderer.
     /// Used for driver optimizations and debugging information.
@@ -182,19 +199,13 @@ pub struct RendererCreateDesc<'a> {
     pub enable_validation: bool,
 }
 
-impl Default for DispatcherDesc {
+impl<'a> Default for RendererCreateDesc<'a> {
     fn default() -> Self {
         Self {
-            capabilities: DispatchCapabilities::None,
-            priority: Priority::Medium,
-        }
-    }
-}
-
-impl Default for DeviceCapabilities {
-    fn default() -> Self {
-        Self {
-            mesh_shaders: false,
+            application_name: "Monarch Application",
+            application_version: 1,
+            raw_display_handle: None,
+            enable_validation: true,
         }
     }
 }

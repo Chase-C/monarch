@@ -5,7 +5,7 @@ pub mod memory_block;
 pub mod sub_allocator;
 pub mod types;
 
-mod small_float;
+pub mod small_float;
 
 pub use allocator::Allocator;
 pub use types::*;

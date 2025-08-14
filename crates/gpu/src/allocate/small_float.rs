@@ -12,7 +12,7 @@
 //!
 //! # Examples
 //! ```
-//! use crate::allocate::small_float::SmallFloat;
+//! use monarch_gpu::allocate::small_float::SmallFloat;
 //!
 //! // Convert size to small float for binning
 //! let float_up = SmallFloat::from_uint_round_up(1024);
@@ -84,7 +84,7 @@ impl SmallFloat {
     ///
     /// # Examples
     /// ```
-    /// # use crate::allocate::small_float::SmallFloat;
+    /// # use monarch_gpu::allocate::small_float::SmallFloat;
     /// let float = SmallFloat::from_uint_round_up(1024);
     /// assert!(float.to_uint() >= 1024);
     /// ```
@@ -121,7 +121,7 @@ impl SmallFloat {
     ///
     /// # Examples
     /// ```
-    /// # use crate::allocate::small_float::SmallFloat;
+    /// # use monarch_gpu::allocate::small_float::SmallFloat;
     /// let float = SmallFloat::from_uint_round_down(1024);
     /// assert!(float.to_uint() <= 1024);
     /// ```
@@ -146,7 +146,7 @@ impl SmallFloat {
     ///
     /// # Examples
     /// ```
-    /// # use crate::allocate::small_float::SmallFloat;
+    /// # use monarch_gpu::allocate::small_float::SmallFloat;
     /// let original_size = 1024;
     /// let float = SmallFloat::from_uint_round_down(original_size);
     /// let recovered_size = float.to_uint();

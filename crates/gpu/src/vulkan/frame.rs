@@ -296,7 +296,7 @@ impl Frame for VulkanFrame {
 
 
         for barrier_desc in barrier_descs {
-            match barrier_desc.barrier_type {
+            match &barrier_desc.barrier_type {
                 types::BarrierType::Global => {
                     let mut barrier = vk::MemoryBarrier2::default();
                     barrier_desc.src_dependency.map(|dependency| {
@@ -315,12 +315,11 @@ impl Frame for VulkanFrame {
 
                     memory_barriers.push(barrier);
                 },
-                types::BarrierType::Buffer {
-                    buffer,
-                    range,
-                    src_dispatcher,
-                    dst_dispatcher,
-                } => {
+                types::BarrierType::Buffer(barrier_info) => {
+                    let buffer = barrier_info.buffer;
+                    let range = barrier_info.range;
+                    let src_dispatcher = barrier_info.src_dispatcher;
+                    let dst_dispatcher = barrier_info.dst_dispatcher;
                     let vk_buffer: vk::Buffer = buffer.into();
                     let mut barrier = vk::BufferMemoryBarrier2::default().buffer(vk_buffer);
 
@@ -370,12 +369,11 @@ impl Frame for VulkanFrame {
 
                     buffer_barriers.push(barrier);
                 },
-                types::BarrierType::Image {
-                    texture,
-                    subresource_range,
-                    src_dispatcher,
-                    dst_dispatcher,
-                } => {
+                types::BarrierType::Image(barrier_info) => {
+                    let texture = barrier_info.texture;
+                    let subresource_range = barrier_info.subresource_range;
+                    let src_dispatcher = barrier_info.src_dispatcher;
+                    let dst_dispatcher = barrier_info.dst_dispatcher;
                     let vk_image: vk::Image = texture.into();
                     let mut barrier = vk::ImageMemoryBarrier2::default()
                         .image(vk_image)

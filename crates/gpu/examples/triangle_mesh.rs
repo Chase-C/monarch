@@ -34,13 +34,12 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .with_resizable(false);
 
             let window = event_loop.create_window(window_attrs).unwrap();
-            let renderer = A::initialize(monarch_gpu::RendererCreateDesc {
-                application_name: title,
-                application_version: 1,
-                raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
-                enable_validation: true,
-            })
-            .expect("Failed to initialize Vulkan renderer");
+            let renderer = A::initialize(
+                monarch_gpu::RendererCreateDesc::default()
+                    .application_name(title)
+                    .application_version(1)
+                    .raw_display_handle(Some(window.display_handle().unwrap().as_raw())))
+                .expect("Failed to initialize Vulkan renderer");
 
             let surface = renderer.create_surface(&window).expect("Failed to create surface");
             let device_details = renderer
@@ -69,35 +68,27 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             info!("Mesh shaders are available and enabled on this device");
 
             let swapchain = renderer
-                .create_swapchain(monarch_gpu::SwapchainCreateDesc {
-                    resource_manager: resource_manager.clone(),
-                    surface: surface.clone(),
-                    format: monarch_gpu::ImageFormat::B8G8R8A8SRGB,
-                    usage: monarch_gpu::ImageUsage::Color,
-                    present_mode: monarch_gpu::PresentMode::Fifo,
-                    image_count: 4,
-                    extent: monarch_gpu::Extent2D {
-                        width: 720,
-                        height: 480,
-                    },
-                    old_swapchain: None,
-                })
+                .create_swapchain(monarch_gpu::SwapchainCreateDesc::new(resource_manager.clone(), surface.clone())
+                    .image_count(4)
+                    .extent(monarch_gpu::Extent2D { width: 720, height: 480 }))
                 .expect("Failed to create swapchain");
 
             let shader = resource_manager
-                .create_shader(&monarch_gpu::ShaderDesc::Mesh {
-                    debug_name: Some("triangle_mesh".to_string()),
-                    task_shader: None, // No task shader for this simple example
-                    mesh_shader: monarch_gpu::ShaderEntry::default()
-                        .byte_code(include_bytes!("shaders/bin/triangle_mesh.mesh.spv"))
-                        .entry_point("main"),
-                    fragment_shader: monarch_gpu::ShaderEntry::default()
-                        .byte_code(include_bytes!("shaders/bin/triangle_mesh.frag.spv"))
-                        .entry_point("main"),
-                    bind_groups: Vec::new(),
-                    graphics_state: monarch_gpu::GraphicsStateDesc::default()
-                        .color_formats(vec![swapchain.image_format()]),
-                })
+                .create_pipeline(&monarch_gpu::PipelineDesc::default()
+                    .debug_name("triangle_mesh".to_string())
+                    .pipeline_type(monarch_gpu::PipelineType::Mesh)
+                    .stages(vec![
+                        monarch_gpu::ShaderEntry::default()
+                            .stage(monarch_gpu::ShaderStage::Mesh)
+                            .byte_code(include_bytes!("shaders/bin/triangle_mesh.mesh.spv")),
+                        monarch_gpu::ShaderEntry::default()
+                            .stage(monarch_gpu::ShaderStage::Fragment)
+                            .byte_code(include_bytes!("shaders/bin/triangle_mesh.frag.spv")),
+                        // No task shader for this simple example
+                    ])
+                    .bind_groups(Vec::new())
+                    .graphics_state(monarch_gpu::GraphicsStateDesc::default()
+                        .color_formats(vec![swapchain.image_format()])))
                 .expect("Failed to create mesh shader");
 
             self.state = Some(AppState::<A> {
@@ -142,11 +133,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
                 // Draw using mesh shader - one workgroup generates one triangle
                 pass_renderer
-                    .draw(&monarch_gpu::DrawDesc::Mesh {
-                        shader: state.shader,
-                        workgroups: [1, 1, 1], // One workgroup generates our triangle
-                        bind_groups: Vec::new(),
-                    })
+                    .draw_mesh(&monarch_gpu::MeshDrawDesc::new(state.shader)
+                        .workgroups([1, 1, 1])) // One workgroup generates our triangle
                     .expect("Failed to draw with mesh shader");
 
                 frame.end_rendering(pass_renderer).expect("Failed to end rendering");

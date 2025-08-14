@@ -34,13 +34,12 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .with_resizable(false);
 
             let window = event_loop.create_window(window_attrs).unwrap();
-            let renderer = A::initialize(monarch_gpu::RendererCreateDesc {
-                application_name: title,
-                application_version: 1,
-                raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
-                enable_validation: true,
-            })
-            .expect("Failed to initialize Vulkan renderer");
+            let renderer = A::initialize(
+                monarch_gpu::RendererCreateDesc::default()
+                    .application_name(title)
+                    .application_version(1)
+                    .raw_display_handle(Some(window.display_handle().unwrap().as_raw())))
+                .expect("Failed to initialize Vulkan renderer");
 
             let surface = renderer.create_surface(&window).expect("Failed to create surface");
             let device_details = renderer
@@ -58,42 +57,31 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                         monarch_gpu::DispatcherDesc::default()
                             .capabilities(monarch_gpu::DispatchCapabilities::Graphics
                                 | monarch_gpu::DispatchCapabilities::Present)
-                            .priority(monarch_gpu::Priority::Medium)
-                    ])
-                    .extensions(monarch_gpu::DeviceExtensions::default()))
+                    ]))
                 .expect("Failed to create device");
 
             let dispatcher = dispatchers.into_iter().next().unwrap();
 
             let swapchain = renderer
-                .create_swapchain(monarch_gpu::SwapchainCreateDesc {
-                    resource_manager: resource_manager.clone(),
-                    surface: surface.clone(),
-                    format: monarch_gpu::ImageFormat::B8G8R8A8SRGB,
-                    usage: monarch_gpu::ImageUsage::Color,
-                    present_mode: monarch_gpu::PresentMode::Fifo,
-                    image_count: 4,
-                    extent: monarch_gpu::Extent2D {
-                        width: 720,
-                        height: 480,
-                    },
-                    old_swapchain: None,
-                })
+                .create_swapchain(monarch_gpu::SwapchainCreateDesc::new(resource_manager.clone(), surface.clone())
+                    .image_count(4)
+                    .extent(monarch_gpu::Extent2D { width: 720, height: 480 }))
                 .expect("Failed to create swapchain");
 
             let shader = resource_manager
-                .create_shader(&monarch_gpu::ShaderDesc::Graphics {
-                    debug_name: Some("triangle".to_string()),
-                    vertex_shader: monarch_gpu::ShaderEntry::default()
-                        .byte_code(include_bytes!("shaders/bin/triangle.vert.spv"))
-                        .entry_point("main"),
-                    fragment_shader: monarch_gpu::ShaderEntry::default()
-                        .byte_code(include_bytes!("shaders/bin/triangle.frag.spv"))
-                        .entry_point("main"),
-                    bind_groups: Vec::new(),
-                    graphics_state: monarch_gpu::GraphicsStateDesc::default()
-                        .color_formats(vec![swapchain.image_format()]),
-                })
+                .create_pipeline(&monarch_gpu::PipelineDesc::default()
+                    .debug_name("triangle")
+                    .pipeline_type(monarch_gpu::PipelineType::Graphics)
+                    .stages(vec![
+                        monarch_gpu::ShaderEntry::default()
+                            .stage(monarch_gpu::ShaderStage::Vertex)
+                            .byte_code(include_bytes!("shaders/bin/triangle.vert.spv")),
+                        monarch_gpu::ShaderEntry::default()
+                            .stage(monarch_gpu::ShaderStage::Fragment)
+                            .byte_code(include_bytes!("shaders/bin/triangle.frag.spv")),
+                    ])
+                    .graphics_state(monarch_gpu::GraphicsStateDesc::default()
+                        .color_formats(vec![swapchain.image_format()])))
                 .expect("Failed to create shader");
 
             self.state = Some(AppState::<A> {
@@ -137,15 +125,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     .expect("Failed to begin rendering");
 
                 pass_renderer
-                    .draw(&monarch_gpu::DrawDesc::Graphics {
-                        shader: state.shader,
-                        triangles: 1,
-                        vertex_offset: 0,
-                        index_offset: 0,
-                        vertex_buffer: None,
-                        index_buffer: None,
-                        bind_groups: Vec::new(),
-                    })
+                    .draw(&monarch_gpu::GraphicsDrawDesc::new(state.shader).triangles(1))
                     .expect("Failed to draw");
 
                 frame.end_rendering(pass_renderer).expect("Failed to end rendering");
