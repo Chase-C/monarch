@@ -67,11 +67,11 @@ impl ImageFormat {
     }
 }
 
-/// Bitflags for selecting which aspects of an image to operate on
-///
-/// Used in barriers and subresource operations to specify whether
-/// to affect color data, depth data, stencil data, or metadata.
 bitflags! {
+    /// Bitflags for selecting which aspects of an image to operate on
+    ///
+    /// Used in barriers and subresource operations to specify whether
+    /// to affect color data, depth data, stencil data, or metadata.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct ImageAspect: u32 {
         /// Color data (RGBA channels)
@@ -85,11 +85,11 @@ bitflags! {
     }
 }
 
-/// Bitflags for texture usage patterns
-///
-/// Determines how a texture can be used throughout its lifetime.
-/// Must be specified at creation time to enable proper memory allocation and layout optimization.
 bitflags! {
+    /// Bitflags for texture usage patterns
+    ///
+    /// Determines how a texture can be used throughout its lifetime.
+    /// Must be specified at creation time to enable proper memory allocation and layout optimization.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct ImageUsage: u32 {
         /// No usage specified
@@ -113,11 +113,11 @@ bitflags! {
     }
 }
 
-/// Bitflags for buffer usage patterns
-///
-/// Specifies how a buffer will be used, enabling driver optimizations.
-/// Multiple usage types can be combined when a buffer serves multiple purposes.
 bitflags! {
+    /// Bitflags for buffer usage patterns
+    ///
+    /// Specifies how a buffer will be used, enabling driver optimizations.
+    /// Multiple usage types can be combined when a buffer serves multiple purposes.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct BufferUsage: u32 {
         /// No usage specified

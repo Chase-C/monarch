@@ -24,7 +24,7 @@
 //! # Examples
 //!
 //! ```
-//! use crate::allocate::sub_allocator::offset_allocator::OffsetAllocator;
+//! use monarch_gpu::allocate::sub_allocator::offset_allocator::OffsetAllocator;
 //!
 //! let mut allocator = OffsetAllocator::new(1024 * 1024, 1000)
 //!     .expect("Failed to create allocator");
@@ -512,7 +512,7 @@ impl OffsetAllocator {
     ///
     /// # Examples
     /// ```
-    /// # use crate::allocate::sub_allocator::offset_allocator::OffsetAllocator;
+    /// # use monarch_gpu::allocate::sub_allocator::offset_allocator::OffsetAllocator;
     /// let allocator = OffsetAllocator::new(1024 * 1024, 1000)
     ///     .expect("Failed to create allocator");
     /// ```
@@ -581,7 +581,7 @@ impl OffsetAllocator {
     ///
     /// # Examples
     /// ```
-    /// # use crate::allocate::sub_allocator::offset_allocator::OffsetAllocator;
+    /// # use monarch_gpu::allocate::sub_allocator::offset_allocator::OffsetAllocator;
     /// let mut allocator = OffsetAllocator::new(1024, 100).unwrap();
     /// let allocation = allocator.allocate(64).expect("Allocation failed");
     /// println!("Allocated {} bytes at offset {}", allocation.size(), allocation.offset());
@@ -669,7 +669,7 @@ impl OffsetAllocator {
     ///
     /// # Examples
     /// ```
-    /// # use crate::allocate::sub_allocator::offset_allocator::OffsetAllocator;
+    /// # use monarch_gpu::allocate::sub_allocator::offset_allocator::OffsetAllocator;
     /// let mut allocator = OffsetAllocator::new(1024, 100).unwrap();
     /// let allocation = allocator.allocate(64).unwrap();
     /// allocator.free(allocation); // Memory is now available for reuse

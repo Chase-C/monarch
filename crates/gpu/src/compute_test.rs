@@ -30,24 +30,29 @@ mod tests {
             0x38, 0x00, 0x01, 0x00,
         ];
 
-        let shader_desc = ShaderDesc::Compute {
-            debug_name: Some("test_compute".to_string()),
-            compute_shader: ShaderEntry {
-                byte_code: compute_shader_bytecode,
-                entry_point: "main".to_string(),
-            },
-            bind_groups: vec![],
-        };
+        let shader_desc = PipelineDesc::default()
+            .debug_name("test_compute".to_string())
+            .pipeline_type(PipelineType::Compute)
+            .stages(vec![
+                PipelineStageEntry::default()
+                    .stage(ShaderStage::Compute)
+                    .byte_code(compute_shader_bytecode)
+                    .entry_point("main"),
+            ])
+            .bind_groups(vec![])
+            .graphics_state(None);
 
         // This test validates that the compute shader API works without crashes
         // In a real test environment, we would create a full resource manager
         // For now, this demonstrates the API structure is correct
-        assert!(matches!(shader_desc, ShaderDesc::Compute { .. }));
+        assert_eq!(shader_desc.pipeline_type, PipelineType::Compute);
+        assert_eq!(shader_desc.stages.len(), 1);
+        assert_eq!(shader_desc.stages[0].stage, ShaderStage::Compute);
     }
 
     #[test]
     fn test_compute_dispatch_desc() {
-        let shader_handle = Handle::new(slotmap::DefaultKey::default());
+        let shader_handle = Handle::new([0, 0]);
 
         let dispatch_desc = ComputeDispatchDesc {
             shader: shader_handle,

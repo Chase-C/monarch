@@ -110,14 +110,12 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .with_resizable(false);
 
             let window = event_loop.create_window(window_attrs).unwrap();
-
-            let renderer = A::initialize(monarch_gpu::RendererCreateDesc {
-                application_name: title,
-                application_version: 1,
-                raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
-                enable_validation: true,
-            })
-            .expect("Failed to initialize Vulkan renderer");
+            let renderer = A::initialize(
+                monarch_gpu::RendererCreateDesc::default()
+                    .application_name(title)
+                    .application_version(1)
+                    .raw_display_handle(Some(window.display_handle().unwrap().as_raw())))
+                .expect("Failed to initialize Vulkan renderer");
 
             let surface = renderer.create_surface(&window).expect("Failed to create surface");
             let device_details = renderer
@@ -142,19 +140,9 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let dispatcher = dispatchers.into_iter().next().unwrap();
 
             let swapchain = renderer
-                .create_swapchain(monarch_gpu::SwapchainCreateDesc {
-                    resource_manager: resource_manager.clone(),
-                    surface: surface.clone(),
-                    format: monarch_gpu::ImageFormat::B8G8R8A8SRGB,
-                    usage: monarch_gpu::ImageUsage::Color,
-                    present_mode: monarch_gpu::PresentMode::Fifo,
-                    image_count: 4,
-                    extent: monarch_gpu::Extent2D {
-                        width: 720,
-                        height: 480,
-                    },
-                    old_swapchain: None,
-                })
+                .create_swapchain(monarch_gpu::SwapchainCreateDesc::new(resource_manager.clone(), surface.clone())
+                    .image_count(4)
+                    .extent(monarch_gpu::Extent2D { width: 720, height: 480 }))
                 .expect("Failed to create swapchain");
 
             let texture_bind_group_layout = resource_manager
@@ -176,22 +164,25 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .expect("Failed to create uniform bind group layout");
 
             let shader = resource_manager
-                .create_shader(&monarch_gpu::ShaderDesc::Graphics {
-                    debug_name: Some("texture".to_string()),
-                    vertex_shader: monarch_gpu::ShaderEntry::default()
-                        .byte_code(include_bytes!("shaders/bin/texture.vert.spv"))
-                        .entry_point("main"),
-                    fragment_shader: monarch_gpu::ShaderEntry::default()
-                        .byte_code(include_bytes!("shaders/bin/texture.frag.spv"))
-                        .entry_point("main"),
-                    bind_groups: vec![texture_bind_group_layout, uniform_bind_group_layout],
-                    graphics_state: monarch_gpu::GraphicsStateDesc {
-                        color_formats: vec![swapchain.image_format()],
-                        depth_stencil_format: Some(monarch_gpu::ImageFormat::D32Float),
-                        depth_test: Some(monarch_gpu::DepthTest::default()
+                .create_pipeline(&monarch_gpu::PipelineDesc::default()
+                    .debug_name("texture".to_string())
+                    .pipeline_type(monarch_gpu::PipelineType::Graphics)
+                    .stages(vec![
+                        monarch_gpu::ShaderEntry::default()
+                            .stage(monarch_gpu::ShaderStage::Vertex)
+                            .byte_code(include_bytes!("shaders/bin/texture.vert.spv")),
+                        monarch_gpu::ShaderEntry::default()
+                            .stage(monarch_gpu::ShaderStage::Fragment)
+                            .byte_code(include_bytes!("shaders/bin/texture.frag.spv")),
+                    ])
+                    .bind_groups(vec![texture_bind_group_layout, uniform_bind_group_layout])
+                    .graphics_state(monarch_gpu::GraphicsStateDesc::default()
+                        .color_formats(vec![swapchain.image_format()])
+                        .depth_stencil_format(monarch_gpu::ImageFormat::D32Float)
+                        .depth_test(monarch_gpu::DepthTest::default()
                             .compare(monarch_gpu::CompareOp::Less)
-                            .write(true)),
-                        buffer_bindings: vec![monarch_gpu::BufferBinding::default()
+                            .write(true))
+                        .buffer_bindings(vec![monarch_gpu::BufferBinding::default()
                             .stride(std::mem::size_of::<Vertex>() as _)
                             .input_rate(monarch_gpu::InputRate::Vertex)
                             .attributes(vec![
@@ -202,9 +193,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                                     .offset(offset_of!(Vertex, uv) as u32)
                                     .format(monarch_gpu::ImageFormat::R32G32Float),
                             ])],
-                        ..Default::default()
-                    },
-                })
+                        )))
                 .expect("Failed to create shader");
 
             let cube_verts = make_cube(0.5); // AIDEV-NOTE: Increased size from 0.5 to 1.8 for visibility in clip space coordinates (-0.9 to 0.9)
@@ -279,21 +268,13 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             // AIDEV-NOTE: Add initial layout transition before upload (fixes VUID-vkCmdDraw-None-09600)
             // Image starts in UNDEFINED layout and needs to transition to TRANSFER_DST_OPTIMAL for upload
             frame
-                .insert_barriers(&[monarch_gpu::BarrierDesc {
-                    barrier_type: monarch_gpu::BarrierType::Image {
-                        texture,
-                        subresource_range: monarch_gpu::ImageSubresourceRange {
-                            aspect_mask: monarch_gpu::ImageAspect::Color,
-                            mip_range: None,
-                            layer_range: None,
-                        },
-                        src_dispatcher: None,
-                        dst_dispatcher: None,
-                    },
-                    src_dependency: None, // Initial transition from UNDEFINED
-                    dst_dependency: Some(monarch_gpu::BarrierDependency::WriteTransfer),
-                    semaphore: None,
-                }])
+                .insert_barriers(&[monarch_gpu::BarrierDesc::default()
+                    .barrier_type(monarch_gpu::BarrierType::Image(
+                        monarch_gpu::ImageBarrier::default()
+                            .texture(texture)
+                            .subresource_range(monarch_gpu::ImageSubresourceRange::default())))
+                    .dst_dependency(monarch_gpu::BarrierDependency::WriteTransfer)
+                ])
                 .expect("Failed to insert initial barriers");
 
             frame
@@ -311,21 +292,14 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .expect("Failed to upload texture");
 
             frame
-                .insert_barriers(&[monarch_gpu::BarrierDesc {
-                    barrier_type: monarch_gpu::BarrierType::Image {
-                        texture,
-                        subresource_range: monarch_gpu::ImageSubresourceRange {
-                            aspect_mask: monarch_gpu::ImageAspect::Color,
-                            mip_range: None,
-                            layer_range: None,
-                        },
-                        src_dispatcher: None,
-                        dst_dispatcher: None,
-                    },
-                    src_dependency: Some(monarch_gpu::BarrierDependency::WriteTransfer),
-                    dst_dependency: Some(monarch_gpu::BarrierDependency::ReadFragmentShaderSampledImageOrTexelUniform),
-                    semaphore: None,
-                }])
+                .insert_barriers(&[monarch_gpu::BarrierDesc::default()
+                    .barrier_type(monarch_gpu::BarrierType::Image(
+                        monarch_gpu::ImageBarrier::default()
+                            .texture(texture)
+                            .subresource_range(monarch_gpu::ImageSubresourceRange::default())))
+                    .src_dependency(monarch_gpu::BarrierDependency::WriteTransfer)
+                    .dst_dependency(monarch_gpu::BarrierDependency::ReadFragmentShaderSampledImageOrTexelUniform)
+                ])
                 .expect("Failed to insert barriers");
 
             frame.submit().expect("Failed to submit frame");
@@ -407,15 +381,13 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     .expect("Failed to begin rendering");
 
                 pass_renderer
-                    .draw(&monarch_gpu::DrawDesc::Graphics {
-                        shader: state.shader,
-                        triangles: 12,
-                        vertex_offset: 0,
-                        index_offset: 0,
-                        vertex_buffer: Some(state.vertex_buffer),
-                        index_buffer: None,
-                        bind_groups: vec![state.bind_group, state.uniform_bind_group],
-                    })
+                    .draw(&monarch_gpu::GraphicsDrawDesc::new(state.shader)
+                        .triangles(12)
+                        .vertex_buffer(state.vertex_buffer)
+                        .bind_groups(vec![
+                            state.bind_group,
+                            state.uniform_bind_group,
+                        ]))
                     .expect("Failed to draw");
 
                 frame.end_rendering(pass_renderer).expect("Failed to end rendering");
