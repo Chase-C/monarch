@@ -9,9 +9,15 @@ members = [
   "crates/core",
   "crates/gpu",
   "crates/builder-macro",
+  "crates/gpu/vertex-format-traits",
+  "crates/gpu/vertex-format-macro",
+  "crates/gpu/mesh",
 ]
 
 [workspace.dependencies]
 monarch-core = { path = "./crates/core" }
 monarch-gpu = { path = "./crates/gpu" }
 monarch-builder-macro = { path = "./crates/builder-macro" }
+monarch-vertex-format-traits = { path = "./crates/gpu/vertex-format-traits" }
+monarch-vertex-format-macro = { path = "./crates/gpu/vertex-format-macro" }
+monarch-mesh = { path = "./crates/gpu/mesh" }
