@@ -1,4 +1,4 @@
-use crate::vertex_format::VertexFormat;
+use crate::traits::VertexFormat;
 use crate::desc::{MeshDesc, MeshIndices};
 use std::marker::PhantomData;
 

@@ -1,6 +1,6 @@
-use crate::vertex_format::VertexFormat;
-use crate::desc::{MeshDesc, MeshIndices, MeshUsage, IndexType};
-use monarch_gpu::{Handle, Buffer, types::BufferUsage};
+use crate::traits::VertexFormat;
+use crate::desc::{MeshIndices, MeshUsage, IndexType};
+use monarch_gpu::{Handle, Buffer};
 use std::marker::PhantomData;
 
 /// Type-safe mesh resource containing vertex and optional index data.

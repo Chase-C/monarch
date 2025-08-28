@@ -1203,28 +1203,20 @@ dependencies = [
  "glam",
  "monarch-builder-macro",
  "monarch-gpu",
- "monarch-vertex-format-macro",
- "monarch-vertex-format-traits",
+ "monarch-mesh-macros",
  "thiserror",
 ]
 
 [[package]]
-name = "monarch-vertex-format-macro"
+name = "monarch-mesh-macros"
 version = "0.1.0"
 dependencies = [
  "monarch-gpu",
- "monarch-vertex-format-traits",
+ "monarch-mesh",
  "proc-macro2",
  "quote",
  "syn 2.0.97",
  "trybuild",
-]
-
-[[package]]
-name = "monarch-vertex-format-traits"
-version = "0.1.0"
-dependencies = [
- "monarch-gpu",
 ]
 
 [[package]]

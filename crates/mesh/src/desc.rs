@@ -1,4 +1,4 @@
-use crate::vertex_format::VertexFormat;
+use crate::traits::VertexFormat;
 use monarch_gpu::types::rendering::PrimitiveTopology;
 
 /// Builder-style descriptor for creating mesh resources.

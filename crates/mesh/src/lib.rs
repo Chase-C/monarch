@@ -17,10 +17,10 @@
 //! ## Basic Usage
 //! 
 //! ```rust,no_run
-//! use monarch_mesh::{VertexFormat, MeshDesc, MeshBuilder};
+//! use monarch_mesh::{VertexFormat, MeshDesc};
 //! 
 //! // Define your vertex format
-//! #[derive(VertexFormat)]
+//! #[derive(VertexFormat, Copy, Clone)]
 //! struct Vertex {
 //!     #[vertex(location = 0)]
 //!     position: [f32; 3],
@@ -38,51 +38,19 @@
 //!         Vertex { position: [1.0, -1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [1.0, 1.0] },
 //!         Vertex { position: [0.0, 1.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.5, 0.0] },
 //!     ]);
-//! 
-//! // Or use the builder for procedural generation
-//! let cube_mesh = MeshBuilder::<Vertex>::new()
-//!     .vertices(generate_cube_vertices())
-//!     .indices(generate_cube_indices())
-//!     .build();
-//! ```
-//! 
-//! ## Integration with monarch-gpu
-//! 
-//! The mesh system integrates seamlessly with monarch-gpu's resource management:
-//! 
-//! ```rust,no_run
-//! // Create mesh on GPU (placeholder - not yet implemented)
-//! // let mesh_handle = resource_manager.create_mesh(&mesh_desc)?;
-//! 
-//! // Use in rendering (placeholder - not yet implemented)  
-//! // frame.draw_mesh(&MeshDrawDesc::new(mesh_handle, shader))?;
 //! ```
 
-pub mod vertex_format;
+// Core mesh functionality
 pub mod mesh;
 pub mod desc;
 pub mod builder;
+pub mod traits;
 
 // Re-export main types for convenience
-pub use vertex_format::{VertexFormat, VertexAttribute};
-pub use mesh::{Mesh, StaticMesh, DynamicMesh, StreamingMesh, MeshError};
+pub use mesh::Mesh;
 pub use desc::{MeshDesc, MeshIndices, MeshUsage, IndexType};
 pub use builder::MeshBuilder;
+pub use traits::{VertexFormat, VertexAttribute};
 
-// AIDEV-NOTE: Re-export the derive macro from the vertex-format-macro crate
-pub use monarch_vertex_format_macro::VertexFormat;
-
-// AIDEV-NOTE: Also re-export at top level for convenience
-pub use vertex_format::VertexFormatDerive;
-
-#[doc(hidden)]
-fn generate_cube_vertices() -> Vec<[f32; 3]> {
-    // AIDEV-NOTE: Placeholder for documentation example
-    vec![]
-}
-
-#[doc(hidden)]  
-fn generate_cube_indices() -> Vec<u32> {
-    // AIDEV-NOTE: Placeholder for documentation example
-    vec![]
-}
+// Re-export the derive macro from our nested crate
+pub use monarch_mesh_macros::VertexFormat;
