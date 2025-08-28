@@ -249,21 +249,16 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     .mip_levels(1))
                 .expect("Failed to create depth texture");
 
-            let staging = resource_manager
-                .create_buffer(&monarch_gpu::BufferDesc::default()
-                    .debug_name("Staging Buffer")
-                    .size(image_size as _)
-                    .usage(monarch_gpu::BufferUsage::TransferSrc)
-                    .location(monarch_gpu::MemoryLocation::CpuToGpu))
-                .expect("Failed to create staging buffer");
-
-            resource_manager
-                .copy_slice_to_buffer(staging, &image_data)
-                .expect("Failed to copy slice to buffer");
-
             let mut frame = dispatcher
                 .begin_frame(monarch_gpu::BeginFrameDesc::default())
                 .expect("Failed to begin frame");
+
+            let mut staging = frame
+                .allocate_temp_buffer(image_size as _)
+                .expect("Failed to create staging buffer");
+
+            presser::copy_from_slice_to_offset(&image_data, &mut staging.data, 0)
+                .expect("Failed to copy data to staging buffer");
 
             // AIDEV-NOTE: Add initial layout transition before upload (fixes VUID-vkCmdDraw-None-09600)
             // Image starts in UNDEFINED layout and needs to transition to TRANSFER_DST_OPTIMAL for upload
@@ -280,8 +275,9 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             frame
                 .upload_texture(&monarch_gpu::TextureUploadDesc::default()
                     .texture(texture)
-                    .buffer(staging)
+                    .buffer(staging.buffer)
                     .regions(vec![monarch_gpu::TextureCopyRegion::default()
+                        .buffer_offset(staging.offset as _)
                         .image_subresource(monarch_gpu::ImageSubresourceLayers::default())
                         .image_extent(monarch_gpu::Extent3D {
                             width: image_width,
