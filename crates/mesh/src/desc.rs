@@ -37,6 +37,26 @@ impl<V: VertexFormat> Default for MeshDesc<V> {
     }
 }
 
+impl<V: VertexFormat> MeshDesc<V> {
+    /// Set indices with automatic optimization between 16-bit and 32-bit formats.
+    /// 
+    /// This method will automatically choose 16-bit indices if all values fit,
+    /// otherwise it will use 32-bit indices for memory efficiency.
+    pub fn indices_optimized(mut self, indices: Vec<u32>) -> Self {
+        if indices.is_empty() {
+            self.indices = None;
+        } else if indices.iter().all(|&i| i <= u16::MAX as u32) {
+            // Use 16-bit indices if possible for memory efficiency
+            self.indices = Some(MeshIndices::U16(
+                indices.into_iter().map(|i| i as u16).collect()
+            ));
+        } else {
+            self.indices = Some(MeshIndices::U32(indices));
+        }
+        self
+    }
+}
+
 /// Index data for indexed meshes supporting 16-bit or 32-bit indices.
 ///
 /// The GPU will use these indices to reference vertices, reducing memory usage

@@ -43,13 +43,11 @@
 // Core mesh functionality
 pub mod mesh;
 pub mod desc;
-pub mod builder;
 pub mod traits;
 
 // Re-export main types for convenience
 pub use mesh::Mesh;
 pub use desc::{MeshDesc, MeshIndices, MeshUsage, IndexType};
-pub use builder::MeshBuilder;
 pub use traits::{VertexFormat, VertexAttribute};
 
 // Re-export the derive macro from our nested crate

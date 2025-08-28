@@ -1,4 +1,4 @@
-use monarch_mesh::{VertexFormat, MeshDesc, MeshBuilder, MeshUsage};
+use monarch_mesh::{VertexFormat, MeshDesc, MeshUsage};
 use monarch_gpu::types::rendering::PrimitiveTopology;
 
 /// Example vertex format for a simple colored mesh
@@ -34,16 +34,15 @@ fn main() {
         quad.vertices.len(), 
         quad.indices.as_ref().map(|i| i.len()).unwrap_or(0));
     
-    // Example 3: Using MeshBuilder
-    let builder_mesh = MeshBuilder::<ColoredVertex>::new()
+    // Example 3: Using MeshDesc builder pattern
+    let builder_mesh = MeshDesc::<ColoredVertex>::default()
         .vertices(vec![
             ColoredVertex { position: [0.0, 1.0, 0.0], color: [1.0, 0.0, 0.0, 1.0] },
             ColoredVertex { position: [-1.0, -1.0, 0.0], color: [0.0, 1.0, 0.0, 1.0] },
             ColoredVertex { position: [1.0, -1.0, 0.0], color: [0.0, 0.0, 1.0, 1.0] },
-        ])
-        .build();
+        ]);
     
-    println!("Built mesh using MeshBuilder with {} vertices", builder_mesh.vertices.len());
+    println!("Built mesh using MeshDesc builder with {} vertices", builder_mesh.vertices.len());
     
     // Display vertex format information
     println!("\nColoredVertex format:");
