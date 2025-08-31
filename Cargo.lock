@@ -1197,6 +1197,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "monarch-mesh"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "monarch-builder-macro",
+ "monarch-gpu",
+ "monarch-mesh-macros",
+ "thiserror",
+]
+
+[[package]]
+name = "monarch-mesh-macros"
+version = "0.1.0"
+dependencies = [
+ "monarch-gpu",
+ "monarch-mesh",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.97",
+ "trybuild",
+]
+
+[[package]]
 name = "ndk"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
