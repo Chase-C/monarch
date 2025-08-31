@@ -12,17 +12,11 @@ pub struct Mesh<V: VertexFormat> {
     /// Handle to the vertex buffer on the GPU
     pub vertex_buffer: Handle<Buffer>,
     
-    /// Optional handle to the index buffer
-    pub index_buffer: Option<Handle<Buffer>>,
+    /// Optional index data for indexed meshes
+    pub indices: Option<IndexData>,
     
     /// Number of vertices in the mesh
     pub vertex_count: u32,
-    
-    /// Number of indices (if indexed mesh)
-    pub index_count: Option<u32>,
-    
-    /// Index type for indexed meshes
-    pub index_type: Option<IndexType>,
     
     /// Usage pattern for update optimization
     pub usage: MeshUsage,
@@ -32,6 +26,35 @@ pub struct Mesh<V: VertexFormat> {
     
     /// Phantom data to enforce vertex format at compile time
     _phantom: PhantomData<V>,
+}
+
+/// Index data for indexed meshes
+#[derive(Debug, Clone)]
+pub struct IndexData {
+    /// Handle to the index buffer on the GPU
+    pub buffer: Handle<Buffer>,
+
+    /// Number of indices in the buffer
+    pub count: u32,
+
+    /// Index type (U16 or U32)
+    pub index_type: IndexType,
+}
+
+impl IndexData {
+    /// Create new index data
+    pub fn new(buffer: Handle<Buffer>, count: u32, index_type: IndexType) -> Self {
+        Self {
+            buffer,
+            count,
+            index_type,
+        }
+    }
+    
+    /// Get the number of primitives this index buffer represents (assuming triangles)
+    pub fn primitive_count(&self) -> u32 {
+        self.count / 3
+    }
 }
 
 impl<V: VertexFormat> Mesh<V> {
@@ -47,17 +70,19 @@ impl<V: VertexFormat> Mesh<V> {
         usage: MeshUsage,
         debug_name: Option<String>,
     ) -> Self {
-        let (index_count, index_type) = match indices {
-            Some(indices) => (Some(indices.len() as u32), Some(indices.index_type())),
-            None => (None, None),
+        let index_data = match (index_buffer, indices) {
+            (Some(buffer), Some(indices)) => Some(IndexData::new(
+                buffer,
+                indices.len() as u32,
+                indices.index_type(),
+            )),
+            _ => None,
         };
         
         Self {
             vertex_buffer,
-            index_buffer,
+            indices: index_data,
             vertex_count,
-            index_count,
-            index_type,
             usage,
             debug_name,
             _phantom: PhantomData,
@@ -66,14 +91,14 @@ impl<V: VertexFormat> Mesh<V> {
     
     /// Returns true if this is an indexed mesh
     pub fn is_indexed(&self) -> bool {
-        self.index_buffer.is_some()
+        self.indices.is_some()
     }
     
     /// Get the number of primitives this mesh will render
     pub fn primitive_count(&self) -> u32 {
-        match self.index_count {
-            Some(indices) => indices / 3, // Assuming triangles
-            None => self.vertex_count / 3,
+        match &self.indices {
+            Some(index_data) => index_data.primitive_count(),
+            None => self.vertex_count / 3, // Assuming triangles
         }
     }
     

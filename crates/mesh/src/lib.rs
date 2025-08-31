@@ -46,7 +46,7 @@ pub mod desc;
 pub mod traits;
 
 // Re-export main types for convenience
-pub use mesh::Mesh;
+pub use mesh::{Mesh, IndexData};
 pub use desc::{MeshDesc, MeshIndices, MeshUsage, IndexType};
 pub use traits::{VertexFormat, VertexAttribute};
 

@@ -6,10 +6,12 @@ Monarch is a high-performance game development platform built in Rust, designed 
 
 ## Project Context
 
-Monarch is a Rust game development platform with (currently) three main components:
+Monarch is a Rust game development platform with (currently) five main components:
 - **monarch-core**: Task system with sequential/parallel composition macros and event loop
 - **monarch-gpu**: Vulkan-based graphics API with resource management and rendering
 - **monarch-builder-macro**: Procedural macro for generating ash-style chainable builder patterns
+- **monarch-mesh**: High-level mesh abstraction for monarch-gpu
+- **monarch-mesh-macros**: Procedural macros for mesh and vertex format generation
 
 ### File Structure
 
@@ -25,12 +27,19 @@ monarch/
 │   │   ├── src/         # Core library implementation
 │   │   ├── examples/    # Usage examples
 │   │   └── tests/       # Integration tests
-│   └── gpu/             # Graphics abstraction layer
-│       ├── src/         # GPU abstraction implementation
-│       ├── examples/    # Rendering examples
-│       │   ├── assets/  # Example assets
-│       │   └── shaders/ # GLSL shader sources
-│       └── tests/       # Graphics tests
+│   ├── gpu/             # Graphics abstraction layer
+│   │   ├── src/         # GPU abstraction implementation
+│   │   ├── examples/    # Rendering examples
+│   │   │   ├── assets/  # Example assets
+│   │   │   └── shaders/ # GLSL shader sources
+│   │   └── tests/       # Graphics tests
+│   └── mesh/            # High-level mesh abstraction
+│       ├── src/         # Mesh library implementation
+│       ├── examples/    # Mesh usage examples
+│       ├── tests/       # Mesh tests
+│       └── macros/      # Mesh procedural macros
+│           ├── src/     # Macro implementation
+│           └── tests/   # Macro tests
 ├── tasks/               # Task management system
 │   ├── task_<id>_*.md   # Task description files
 │   └── completed/       # Completed tasks
@@ -48,6 +57,7 @@ cargo build
 # Build a specific crate
 cargo build -p monarch-core
 cargo build -p monarch-gpu
+cargo build -p monarch-mesh
 
 # Run tests
 cargo test
