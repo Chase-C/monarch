@@ -47,7 +47,7 @@ Monarch GPU is a modern, safe, and performant graphics abstraction layer built i
 **Modern Graphics API Leveraging**
 - Built on Vulkan 1.3 with modern features (dynamic rendering, sync2)
 - Explicit synchronization model for maximum performance
-- Frame-based command recording with proper resource barriers
+- Span-based command recording with proper resource barriers
 
 ### Current Capabilities
 
@@ -184,10 +184,10 @@ pub struct Handle<T> {
 - Type safety prevents resource misuse
 - Generational safety catches use-after-free
 
-**3. Frame-Centric Command Model**
+**3. Span-Centric Command Model**
 ```rust
 // Monarch GPU: Concise, declarative rendering
-let frame = dispatcher.begin_frame(desc)?;
+let span = dispatcher.begin_span(desc)?;
 let pass_renderer = frame.begin_rendering(pass_desc)?;
 pass_renderer.draw(&draw_desc)?;
 frame.submit()?;
@@ -441,7 +441,7 @@ frame.submit()?;
 **Regression Testing**
 - Automated performance testing on representative workloads
 - Memory usage regression detection
-- Frame time consistency measurement
+- Span time consistency measurement
 - GPU utilization efficiency tracking
 
 

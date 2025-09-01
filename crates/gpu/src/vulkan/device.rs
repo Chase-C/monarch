@@ -17,7 +17,7 @@ use crate::{
 
 use super::{
     allocate::VulkanAllocator,
-    dispatcher::{ DispatcherShared, SyncObjects, VulkanDispatchFrame, VulkanDispatcher },
+    dispatcher::{ DispatcherShared, SyncObjects, VulkanDispatchSpan, VulkanDispatcher },
     renderer::RendererShared,
     resource_manager::{ VulkanResourceManager, VulkanResources },
     VulkanApi,
@@ -92,7 +92,7 @@ impl<L: DispatcherList> Device<L> for VulkanDevice<L> {
                     let image_acquired  = Handle::new(resource_writer.semaphores.insert(image_acquired));
                     let render_finished = Handle::new(resource_writer.semaphores.insert(render_finished));
 
-                    Ok(VulkanDispatchFrame {
+                    Ok(VulkanDispatchSpan {
                         command_pool,
                         command_buffer,
                         //secondary_buffers: Vec::new(),

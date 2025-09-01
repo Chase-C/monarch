@@ -12,7 +12,7 @@
  * - [`Renderer`]: Handles device enumeration, surface creation, and high-level resource management
  * - [`ResourceManager`]: Creates and manages GPU resources (buffers, textures, shaders, etc.)
  * - [`Dispatcher`]: Manages command submission and frame synchronization
- * - [`Frame`]: Represents a single frame of rendering commands
+ * - [`Span`]: Represents a single span of rendering commands
  * - [`PassRenderer`]: Handles draw calls within a render pass
  *
  * ## Usage Example
@@ -33,7 +33,7 @@
  * let device_resources = renderer.create_device(device_id, dispatcher_descs)?;
  *
  * // Begin frame and render
- * let frame = dispatcher.begin_frame(desc)?;
+ * let span = dispatcher.begin_span(desc)?;
  * let pass_renderer = frame.begin_rendering(pass_desc)?;
  * pass_renderer.draw(&draw_desc)?;
  * frame.end_rendering(pass_renderer)?;
@@ -59,7 +59,7 @@ use crate::types;
 /// - `ResourceManager`: Creates GPU resources like buffers and textures
 /// - `Swapchain`: Manages the presentation buffer chain
 /// - `Dispatcher`: Submits commands and manages frame synchronization
-/// - `Frame`: Single frame of rendering commands
+/// - `Span`: Single span of rendering commands
 /// - `PassRenderer`: Records draw commands within a render pass
 pub trait Api {
     type Renderer: Renderer<A = Self>;
@@ -68,7 +68,7 @@ pub trait Api {
     type ResourceManager: ResourceManager<A = Self> + Clone;
     type Swapchain: Swapchain<A = Self> + Clone;
     type Dispatcher: Dispatcher<A = Self> + Clone;
-    type Frame: Frame<A = Self>;
+    type Span: Span<A = Self>;
     type PassRenderer: PassRenderer<A = Self>;
 
     /// Initialize the graphics API and create a renderer instance.
@@ -381,15 +381,15 @@ pub trait Dispatcher {
     ///
     /// # Arguments
     ///
-    /// * `desc` - Frame description, optionally including swapchain
+    /// * `desc` - Span description, optionally including swapchain
     ///
     /// # Returns
     ///
     /// A frame object for recording commands
-    fn begin_frame(
+    fn begin_span(
         &self,
-        desc: types::BeginFrameDesc<<Self::A as Api>::Swapchain>,
-    ) -> Result<<Self::A as Api>::Frame, Box<dyn Error>>;
+        desc: types::BeginSpanDesc<<Self::A as Api>::Swapchain>,
+    ) -> Result<<Self::A as Api>::Span, Box<dyn Error>>;
 
     /// Get the unique tag identifying this dispatcher.
     ///
@@ -399,12 +399,12 @@ pub trait Dispatcher {
     fn tag(&self) -> types::DispatcherTag;
 }
 
-/// Represents a single frame of GPU commands.
+/// Represents a single span of GPU commands.
 ///
-/// Frames encapsulate all GPU work for a single frame of rendering.
+/// Spans encapsulate all GPU work for a single span of rendering.
 /// They handle render pass management, resource barriers, and final
 /// command submission.
-pub trait Frame {
+pub trait Span {
     type A: Api;
 
     /// Begin a render pass for recording draw commands.

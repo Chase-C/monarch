@@ -11,7 +11,7 @@ use crate::{Api, Dispatcher, allocate, temp_allocator, types};
 use super::{
     VulkanApi,
     allocate::VulkanAllocator,
-    frame::{FrameShared, SwapchainFrame, VulkanFrame},
+    span::{SpanShared, SwapchainSpan, VulkanSpan},
     renderer::DeviceShared,
 };
 
@@ -30,11 +30,11 @@ pub(crate) struct DispatcherShared {
     pub(crate) queue_index: u32,
     pub(crate) temp_allocator_pool: RwLock<Vec<temp_allocator::TempAllocator>>,
     pub(crate) temp_allocator_block_size: u32,
-    pub(crate) frames: RwLock<VecDeque<VulkanDispatchFrame>>,
+    pub(crate) spans: RwLock<VecDeque<VulkanDispatchSpan>>,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct VulkanDispatchFrame {
+pub(crate) struct VulkanDispatchSpan {
     pub(crate) command_pool: vk::CommandPool,
     pub(crate) command_buffer: vk::CommandBuffer,
     //pub(crate) secondary_buffers: Vec<vk::CommandBuffer>,
@@ -51,27 +51,27 @@ pub(crate) struct SyncObjects {
 impl Dispatcher for VulkanDispatcher {
     type A = VulkanApi;
 
-    fn begin_frame(
+    fn begin_span(
         &self,
-        desc: types::BeginFrameDesc<<Self::A as Api>::Swapchain>,
-    ) -> Result<<Self::A as Api>::Frame, Box<dyn Error>> {
+        desc: types::BeginSpanDesc<<Self::A as Api>::Swapchain>,
+    ) -> Result<<Self::A as Api>::Span, Box<dyn Error>> {
         let device = &self.shared.device.device;
-        let frame = self
+        let span = self
             .shared
-            .frames
+            .spans
             .write()
             .unwrap()
             .pop_front()
-            .ok_or("No available frames")?;
+            .ok_or("No available spans")?;
 
         unsafe {
-            device.wait_for_fences(&[frame.sync_objects.in_flight_fence], true, std::u64::MAX)?;
-            device.reset_fences(&[frame.sync_objects.in_flight_fence])?;
-            device.reset_command_pool(frame.command_pool, vk::CommandPoolResetFlags::RELEASE_RESOURCES)?;
+            device.wait_for_fences(&[span.sync_objects.in_flight_fence], true, std::u64::MAX)?;
+            device.reset_fences(&[span.sync_objects.in_flight_fence])?;
+            device.reset_command_pool(span.command_pool, vk::CommandPoolResetFlags::RELEASE_RESOURCES)?;
         }
 
         unsafe {
-            device.begin_command_buffer(frame.command_buffer, &vk::CommandBufferBeginInfo::default())?;
+            device.begin_command_buffer(span.command_buffer, &vk::CommandBufferBeginInfo::default())?;
         }
 
         // Acquire a TempAllocator from the pool or create a new one
@@ -91,8 +91,8 @@ impl Dispatcher for VulkanDispatcher {
 
         let swapchain_opt = desc
             .swapchain
-            .map(|swapchain| -> Result<SwapchainFrame, Box<dyn Error>> {
-                let acquire_semaphore: vk::Semaphore = frame.sync_objects.image_acquired.into();
+            .map(|swapchain| -> Result<SwapchainSpan, Box<dyn Error>> {
+                let acquire_semaphore: vk::Semaphore = span.sync_objects.image_acquired.into();
                 let swapchain_image = swapchain.shared.pop_next_image(&acquire_semaphore)?;
 
                 let image_memory_barrier = vk::ImageMemoryBarrier2::default()
@@ -114,20 +114,20 @@ impl Dispatcher for VulkanDispatcher {
                 let dependency_info = vk::DependencyInfo::default().image_memory_barriers(&barriers);
 
                 unsafe {
-                    device.cmd_pipeline_barrier2(frame.command_buffer, &dependency_info);
+                    device.cmd_pipeline_barrier2(span.command_buffer, &dependency_info);
                 }
 
-                Ok(SwapchainFrame {
+                Ok(SwapchainSpan {
                     swapchain: swapchain.shared.clone(),
                     swapchain_image,
                 })
             })
             .transpose()?;
 
-        Ok(VulkanFrame {
-            shared: Arc::new(FrameShared {
+        Ok(VulkanSpan {
+            shared: Arc::new(SpanShared {
                 dispatcher: self.shared.clone(),
-                dispatch_frame: frame,
+                dispatch_span: span,
                 queue: self.shared.queue,
                 signal_semaphores: RwLock::new(Vec::new()),
                 wait_semaphores: RwLock::new(Vec::new()),
@@ -148,12 +148,12 @@ impl Drop for DispatcherShared {
             debug!("Dropping Vulkan dispatcher");
             self.device.device.device_wait_idle().unwrap();
 
-            let frames = self.frames.write().unwrap();
-            frames.iter().for_each(|frame| {
-                self.device.device.destroy_command_pool(frame.command_pool, None);
+            let spans = self.spans.write().unwrap();
+            spans.iter().for_each(|span| {
+                self.device.device.destroy_command_pool(span.command_pool, None);
                 self.device
                     .device
-                    .destroy_fence(frame.sync_objects.in_flight_fence, None);
+                    .destroy_fence(span.sync_objects.in_flight_fence, None);
             });
         }
     }

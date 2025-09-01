@@ -5,36 +5,36 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use crate::{Api, Frame, types, temp_allocator};
+use crate::{Api, Span, types, temp_allocator};
 
 use super::{
     VulkanApi,
-    dispatcher::{DispatcherShared, VulkanDispatchFrame},
+    dispatcher::{DispatcherShared, VulkanDispatchSpan},
     pass_renderer::VulkanPassRenderer,
     swapchain::{SwapchainImage, SwapchainShared},
     conversion::VkBarrierDependency,
 };
 
-pub struct VulkanFrame {
-    pub(crate) shared: Arc<FrameShared>,
+pub struct VulkanSpan {
+    pub(crate) shared: Arc<SpanShared>,
 }
 
-pub(crate) struct FrameShared {
+pub(crate) struct SpanShared {
     pub(crate) dispatcher: Arc<DispatcherShared>,
-    pub(crate) dispatch_frame: VulkanDispatchFrame,
+    pub(crate) dispatch_span: VulkanDispatchSpan,
     pub(crate) queue: vk::Queue,
     pub(crate) signal_semaphores: RwLock<Vec<vk::Semaphore>>,
     pub(crate) wait_semaphores: RwLock<Vec<vk::Semaphore>>,
     pub(crate) temp_allocator: RwLock<temp_allocator::TempAllocator>,
-    pub(crate) swapchain_opt: Option<SwapchainFrame>,
+    pub(crate) swapchain_opt: Option<SwapchainSpan>,
 }
 
-pub(crate) struct SwapchainFrame {
+pub(crate) struct SwapchainSpan {
     pub(crate) swapchain: Arc<SwapchainShared>,
     pub(crate) swapchain_image: SwapchainImage,
 }
 
-impl Frame for VulkanFrame {
+impl Span for VulkanSpan {
     type A = VulkanApi;
 
     fn begin_rendering(
@@ -139,13 +139,13 @@ impl Frame for VulkanFrame {
         }
 
         unsafe {
-            device.cmd_begin_rendering(self.shared.dispatch_frame.command_buffer, &rendering_info);
-            device.cmd_set_viewport(self.shared.dispatch_frame.command_buffer, 0, &[viewport]);
-            device.cmd_set_scissor(self.shared.dispatch_frame.command_buffer, 0, &[scissor]);
+            device.cmd_begin_rendering(self.shared.dispatch_span.command_buffer, &rendering_info);
+            device.cmd_set_viewport(self.shared.dispatch_span.command_buffer, 0, &[viewport]);
+            device.cmd_set_scissor(self.shared.dispatch_span.command_buffer, 0, &[scissor]);
         }
 
         Ok(VulkanPassRenderer {
-            frame: self.shared.clone(),
+            span: self.shared.clone(),
         })
     }
 
@@ -158,7 +158,7 @@ impl Frame for VulkanFrame {
                 .dispatcher
                 .device
                 .device
-                .cmd_end_rendering(self.shared.dispatch_frame.command_buffer);
+                .cmd_end_rendering(self.shared.dispatch_span.command_buffer);
         }
 
         Ok(())
@@ -189,16 +189,16 @@ impl Frame for VulkanFrame {
                     .dispatcher
                     .device
                     .device
-                    .cmd_pipeline_barrier2(self.shared.dispatch_frame.command_buffer, &dependency_info);
+                    .cmd_pipeline_barrier2(self.shared.dispatch_span.command_buffer, &dependency_info);
             }
         });
 
-        let render_finished: vk::Semaphore = self.shared.dispatch_frame.sync_objects.render_finished.into();
+        let render_finished: vk::Semaphore = self.shared.dispatch_span.sync_objects.render_finished.into();
 
         // AIDEV-NOTE: Only wait for image_acquired semaphore when there's a swapchain (fixes VUID-vkQueueSubmit-pWaitSemaphores-03238)
         // The semaphore is only signaled by acquire_next_image when swapchain is present
         let (wait_semaphores, wait_mask) = if self.shared.swapchain_opt.is_some() {
-            let image_acquired: vk::Semaphore = self.shared.dispatch_frame.sync_objects.image_acquired.into();
+            let image_acquired: vk::Semaphore = self.shared.dispatch_span.sync_objects.image_acquired.into();
             (
                 vec![image_acquired],
                 vec![vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT],
@@ -220,8 +220,8 @@ impl Frame for VulkanFrame {
                 .dispatcher
                 .device
                 .device
-                .end_command_buffer(self.shared.dispatch_frame.command_buffer)?;
-            let command_buffers = [self.shared.dispatch_frame.command_buffer];
+                .end_command_buffer(self.shared.dispatch_span.command_buffer)?;
+            let command_buffers = [self.shared.dispatch_span.command_buffer];
             let submit_info = vk::SubmitInfo::default()
                 .wait_semaphores(&wait_semaphores)
                 .wait_dst_stage_mask(&wait_mask)
@@ -231,7 +231,7 @@ impl Frame for VulkanFrame {
             self.shared.dispatcher.device.device.queue_submit(
                 self.shared.queue,
                 &[submit_info],
-                self.shared.dispatch_frame.sync_objects.in_flight_fence,
+                self.shared.dispatch_span.sync_objects.in_flight_fence,
             )?;
         }
 
@@ -254,9 +254,9 @@ impl Frame for VulkanFrame {
             swap.swapchain.push_image(swap.swapchain_image).unwrap();
         });
 
-        // Return the frame to the pool
-        let mut frames = self.shared.dispatcher.frames.write().unwrap();
-        frames.push_back(self.shared.dispatch_frame);
+        // Return the span to the pool
+        let mut spans = self.shared.dispatcher.spans.write().unwrap();
+        spans.push_back(self.shared.dispatch_span);
 
         // Return the TempAllocator to the pool after resetting it
         let mut temp_allocator = self.shared.temp_allocator.write().unwrap();
@@ -438,7 +438,7 @@ impl Frame for VulkanFrame {
                 .dispatcher
                 .device
                 .device
-                .cmd_pipeline_barrier2(self.shared.dispatch_frame.command_buffer, &dependency_info);
+                .cmd_pipeline_barrier2(self.shared.dispatch_span.command_buffer, &dependency_info);
         }
 
         Ok(())
@@ -509,7 +509,7 @@ impl Frame for VulkanFrame {
                 .dispatcher
                 .device
                 .device
-                .cmd_pipeline_barrier2(self.shared.dispatch_frame.command_buffer, &dependency_info);
+                .cmd_pipeline_barrier2(self.shared.dispatch_span.command_buffer, &dependency_info);
         }
 
         let copy_regions = upload_desc
@@ -546,7 +546,7 @@ impl Frame for VulkanFrame {
                 .dispatcher
                 .device
                 .device
-                .cmd_copy_buffer_to_image2(self.shared.dispatch_frame.command_buffer, &copy_buffer_to_image_info);
+                .cmd_copy_buffer_to_image2(self.shared.dispatch_span.command_buffer, &copy_buffer_to_image_info);
         }
 
         Ok(())
@@ -560,7 +560,7 @@ impl Frame for VulkanFrame {
 
         unsafe {
             self.shared.dispatcher.device.device.cmd_bind_pipeline(
-                self.shared.dispatch_frame.command_buffer,
+                self.shared.dispatch_span.command_buffer,
                 vk::PipelineBindPoint::COMPUTE,
                 vk_pipeline,
             );
@@ -571,7 +571,7 @@ impl Frame for VulkanFrame {
                 let pipeline_layout: vk::PipelineLayout = desc.shader.into();
 
                 self.shared.dispatcher.device.device.cmd_bind_descriptor_sets(
-                    self.shared.dispatch_frame.command_buffer,
+                    self.shared.dispatch_span.command_buffer,
                     vk::PipelineBindPoint::COMPUTE,
                     pipeline_layout,
                     set_index as u32,
@@ -581,7 +581,7 @@ impl Frame for VulkanFrame {
             }
 
             self.shared.dispatcher.device.device.cmd_dispatch(
-                self.shared.dispatch_frame.command_buffer,
+                self.shared.dispatch_span.command_buffer,
                 desc.workgroups[0],
                 desc.workgroups[1],
                 desc.workgroups[2],
@@ -601,7 +601,7 @@ impl Frame for VulkanFrame {
                 .dispatcher
                 .device
                 .device
-                .cmd_pipeline_barrier2(self.shared.dispatch_frame.command_buffer, &dependency_info);
+                .cmd_pipeline_barrier2(self.shared.dispatch_span.command_buffer, &dependency_info);
         }
 
         Ok(())

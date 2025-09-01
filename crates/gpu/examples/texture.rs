@@ -249,11 +249,11 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     .mip_levels(1))
                 .expect("Failed to create depth texture");
 
-            let mut frame = dispatcher
-                .begin_frame(monarch_gpu::BeginFrameDesc::default())
-                .expect("Failed to begin frame");
+            let mut span = dispatcher
+                .begin_span(monarch_gpu::BeginSpanDesc::default())
+                .expect("Failed to begin span");
 
-            let mut staging = frame
+            let mut staging = span
                 .allocate_temp_buffer(image_size as _)
                 .expect("Failed to create staging buffer");
 
@@ -262,7 +262,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             // AIDEV-NOTE: Add initial layout transition before upload (fixes VUID-vkCmdDraw-None-09600)
             // Image starts in UNDEFINED layout and needs to transition to TRANSFER_DST_OPTIMAL for upload
-            frame
+            span
                 .insert_barriers(&[monarch_gpu::BarrierDesc::default()
                     .barrier_type(monarch_gpu::BarrierType::Image(
                         monarch_gpu::ImageBarrier::default()
@@ -272,7 +272,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 ])
                 .expect("Failed to insert initial barriers");
 
-            frame
+            span
                 .upload_texture(&monarch_gpu::TextureUploadDesc::default()
                     .texture(texture)
                     .buffer(staging.buffer)
@@ -287,7 +287,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     ]))
                 .expect("Failed to upload texture");
 
-            frame
+            span
                 .insert_barriers(&[monarch_gpu::BarrierDesc::default()
                     .barrier_type(monarch_gpu::BarrierType::Image(
                         monarch_gpu::ImageBarrier::default()
@@ -298,7 +298,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 ])
                 .expect("Failed to insert barriers");
 
-            frame.submit().expect("Failed to submit frame");
+            span.submit().expect("Failed to submit span");
 
             let bind_group = resource_manager
                 .create_bind_group(&monarch_gpu::BindGroupDesc::new(texture_bind_group_layout)
@@ -362,17 +362,17 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     .copy_slice_to_buffer(state.uniform_buffer, &[uniform_data])
                     .expect("Failed to update uniform buffer");
 
-                let frame = state
+                let span = state
                     .dispatcher
-                    .begin_frame(monarch_gpu::BeginFrameDesc::default()
+                    .begin_span(monarch_gpu::BeginSpanDesc::default()
                         .swapchain(Some(state.swapchain.clone())))
-                    .expect("Failed to begin frame");
+                    .expect("Failed to begin span");
 
-                let frame_image = frame.swapchain_image();
-                let pass_renderer = frame
+                let span_image = span.swapchain_image();
+                let pass_renderer = span
                     .begin_rendering(monarch_gpu::PassRendererDesc::default()
                         .draw_area(monarch_gpu::DrawArea::default().draw_count(1))
-                        .color_attachments(vec![frame_image])
+                        .color_attachments(vec![span_image])
                         .depth_stencil_attachment(Some(state.depth_texture)))
                     .expect("Failed to begin rendering");
 
@@ -386,8 +386,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                         ]))
                     .expect("Failed to draw");
 
-                frame.end_rendering(pass_renderer).expect("Failed to end rendering");
-                frame.submit().expect("Failed to submit frame");
+                span.end_rendering(pass_renderer).expect("Failed to end rendering");
+                span.submit().expect("Failed to submit span");
                 
                 // Request the next frame to continue the animation
                 state._window.request_redraw();

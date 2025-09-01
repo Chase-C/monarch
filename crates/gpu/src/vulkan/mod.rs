@@ -11,7 +11,7 @@ pub mod backend;
 pub mod conversion;
 //pub mod device;
 pub mod dispatcher;
-pub mod frame;
+pub mod span;
 pub mod metadata;
 pub mod pass_renderer;
 pub mod renderer;
@@ -28,7 +28,7 @@ impl Api for VulkanApi {
     type ResourceManager = resource_manager::VulkanResourceManager;
     type Swapchain = swapchain::VulkanSwapchain;
     type Dispatcher = dispatcher::VulkanDispatcher;
-    type Frame = frame::VulkanFrame;
+    type Span = span::VulkanSpan;
     type PassRenderer = pass_renderer::VulkanPassRenderer;
 
     fn initialize(create_desc: RendererCreateDesc) -> Result<Self::Renderer, Box<dyn Error>> {
