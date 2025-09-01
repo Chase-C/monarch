@@ -14,7 +14,7 @@ pub use vulkan::VulkanApi;
 pub use vulkan::renderer::VulkanRenderer;
 
 pub mod traits {
-    pub use crate::monarch::{Api, Dispatcher, Frame, PassRenderer, Renderer, ResourceManager, Surface, Swapchain};
+    pub use crate::monarch::{Api, Dispatcher, Span, PassRenderer, Renderer, ResourceManager, Surface, Swapchain};
 }
 
 #[cfg(test)]

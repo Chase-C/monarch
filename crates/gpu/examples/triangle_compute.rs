@@ -171,17 +171,17 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
                 self.frame += 1;
                 let state = self.state.as_mut().unwrap();
-                let frame = state
+                let span = state
                     .dispatcher
-                    .begin_frame(monarch_gpu::BeginFrameDesc::default()
+                    .begin_span(monarch_gpu::BeginSpanDesc::default()
                         .swapchain(Some(state.swapchain.clone())))
-                    .expect("Failed to begin frame");
+                    .expect("Failed to begin span");
 
                 // Generate vertices with compute shader on first frame
                 if !state.vertices_generated {
                     info!("Generating triangle vertices with compute shader...");
 
-                    frame
+                    span
                         .dispatch_compute(monarch_gpu::ComputeDispatchDesc::default()
                             .shader(state.compute_shader)
                             .workgroups([3, 1, 1]) // 3 workgroups for 3 vertices
@@ -192,11 +192,11 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     info!("Vertices generated!");
                 }
 
-                let frame_image = frame.swapchain_image();
-                let pass_renderer = frame
+                let span_image = span.swapchain_image();
+                let pass_renderer = span
                     .begin_rendering(monarch_gpu::PassRendererDesc::default()
                         .draw_area(monarch_gpu::DrawArea::default().draw_count(1))
-                        .color_attachments(vec![frame_image]))
+                        .color_attachments(vec![span_image]))
                     .expect("Failed to begin rendering");
 
                 // Render the triangle using the compute-generated vertices
@@ -207,8 +207,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                         .bind_groups(vec![state.bind_group]))
                     .expect("Failed to draw");
 
-                frame.end_rendering(pass_renderer).expect("Failed to end rendering");
-                frame.submit().expect("Failed to submit frame");
+                span.end_rendering(pass_renderer).expect("Failed to end rendering");
+                span.submit().expect("Failed to submit span");
 
                 // Request next frame
                 state._window.request_redraw();

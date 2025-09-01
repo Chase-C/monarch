@@ -92,18 +92,18 @@ impl<A: Api> SwapchainCreateDesc<A> {
     }
 }
 
-/// Configuration for starting a new frame of rendering.
+/// Configuration for starting a new span of rendering.
 ///
-/// Used with `Dispatcher::begin_frame()` to acquire the next swapchain image
+/// Used with `Dispatcher::begin_span()` to acquire the next swapchain image
 /// and prepare for recording commands.
 #[derive(monarch_builder_macro::ChainableBuilder)]
-pub struct BeginFrameDesc<T: Swapchain> {
+pub struct BeginSpanDesc<T: Swapchain> {
     /// Swapchain to acquire the next image from for rendering.
-    /// If None, the frame will not be associated with presentation.
+    /// If None, the span will not be associated with presentation.
     pub swapchain: Option<T>,
 }
 
-impl<T> Default for BeginFrameDesc<T>
+impl<T> Default for BeginSpanDesc<T>
 where
     T: Swapchain,
 {

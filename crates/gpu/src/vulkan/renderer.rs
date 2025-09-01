@@ -30,7 +30,7 @@ use super::{
     metadata::*,
     VulkanApi,
     allocate::VulkanAllocator,
-    dispatcher::{DispatcherShared, SyncObjects, VulkanDispatchFrame, VulkanDispatcher},
+    dispatcher::{DispatcherShared, SyncObjects, VulkanDispatchSpan, VulkanDispatcher},
     resource_manager::VulkanResourceManager,
     surface::{SurfaceShared, VulkanSurface},
     swapchain::{SwapchainImage, SwapchainShared, VulkanSwapchain},
@@ -785,7 +785,7 @@ impl Renderer for VulkanRenderer {
                             }
                         );
 
-                        Ok(VulkanDispatchFrame {
+                        Ok(VulkanDispatchSpan {
                             command_pool,
                             command_buffer,
                             sync_objects: SyncObjects {
@@ -808,7 +808,7 @@ impl Renderer for VulkanRenderer {
                         queue_index: slot.queue_index,
                         temp_allocator_pool: RwLock::new(Vec::new()),
                         temp_allocator_block_size: 16 * 1024 * 1024, // 16MB blocks
-                        frames: RwLock::new(frames),
+                        spans: RwLock::new(frames),
                     }),
                 })
             })
