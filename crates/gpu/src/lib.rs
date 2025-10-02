@@ -28,11 +28,11 @@ mod tests {
             .debug_name("test_mesh".to_string())
             .pipeline_type(PipelineType::Mesh)
             .stages(vec![
-                PipelineStageEntry::default()
+                ShaderEntry::default()
                     .stage(ShaderStage::Mesh)
                     .byte_code(vec![0x03, 0x02, 0x23, 0x07]) // Mock SPIR-V header
                     .entry_point("main"),
-                PipelineStageEntry::default()
+                ShaderEntry::default()
                     .stage(ShaderStage::Fragment)
                     .byte_code(vec![0x03, 0x02, 0x23, 0x07]) // Mock SPIR-V header
                     .entry_point("main"),
@@ -40,11 +40,11 @@ mod tests {
             .bind_groups(vec![])
             .graphics_state(Some(GraphicsStateDesc::default()));
 
-        let _draw_desc = DrawDesc::Mesh(MeshDrawDesc {
+        let _draw_desc = MeshDrawDesc {
             shader: Handle::new([0, 0]),
             workgroups: [1, 1, 1],
-            bind_groups: Vec::new(),
-        });
+            bind_groups: &[],
+        };
 
         // If we reach here, the API structures are properly defined
         assert!(true);

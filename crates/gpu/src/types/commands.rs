@@ -54,17 +54,17 @@ impl Binding {
 /// access together. They correspond to Vulkan descriptor sets and must match the
 /// layout expected by the target shader.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
-pub struct BindGroupDesc {
+pub struct BindGroupDesc<'a> {
     /// Layout defining the types and binding points for this bind group
     pub layout: Handle<BindGroupLayout>,
     /// Actual resource bindings that must match the layout's requirements
     #[builder(into)]
-    pub bindings: Vec<Binding>,
+    pub bindings: &'a [Binding],
 }
 
 /// Complete draw command description for graphics rendering pipeline.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
-pub struct GraphicsDrawDesc {
+pub struct GraphicsDrawDesc<'a> {
     /// Graphics shader pipeline for shader execution
     pub shader: Handle<Shader>,
     /// Number of triangles to render (vertices = triangles * 3)
@@ -81,12 +81,12 @@ pub struct GraphicsDrawDesc {
     pub index_buffer: Option<Handle<Buffer>>,
     /// Resource bind groups for shader data access
     #[builder(into)]
-    pub bind_groups: Vec<Handle<BindGroup>>,
+    pub bind_groups: &'a [Handle<BindGroup>],
 }
 
 /// Complete draw command description for mesh rendering pipeline.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
-pub struct MeshDrawDesc {
+pub struct MeshDrawDesc<'a> {
     /// Mesh shader pipeline for task and mesh shader execution
     pub shader: Handle<Shader>,
     /// Number of workgroups to dispatch in [x, y, z] dimensions
@@ -94,10 +94,10 @@ pub struct MeshDrawDesc {
     pub workgroups: [u32; 3],
     /// Resource bind groups for shader data access
     #[builder(into)]
-    pub bind_groups: Vec<Handle<BindGroup>>,
+    pub bind_groups: &'a [Handle<BindGroup>],
 }
 
-impl GraphicsDrawDesc {
+impl GraphicsDrawDesc<'_> {
     pub fn new(
         shader: Handle<Shader>,
     ) -> Self {
@@ -108,19 +108,19 @@ impl GraphicsDrawDesc {
             index_offset: 0,
             vertex_buffer: None,
             index_buffer: None,
-            bind_groups: Vec::new(),
+            bind_groups: &[],
         }
     }
 }
 
-impl MeshDrawDesc {
+impl MeshDrawDesc<'_> {
     pub fn new(
         shader: Handle<Shader>,
     ) -> Self {
         Self {
             shader,
             workgroups: [1, 1, 1],
-            bind_groups: Vec::new(),
+            bind_groups: &[],
         }
     }
 }
@@ -130,22 +130,22 @@ impl MeshDrawDesc {
 /// Defines how to execute a compute shader, including the number of workgroups
 /// and resource bindings for data processing.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
-pub struct ComputeDispatchDesc {
+pub struct ComputeDispatchDesc<'a> {
     /// Compute shader to execute
     pub shader: Handle<Shader>,
     /// Number of workgroups to dispatch in [x, y, z] dimensions
     pub workgroups: [u32; 3],
     /// Resource bind groups providing access to buffers and textures
     #[builder(into)]
-    pub bind_groups: Vec<Handle<BindGroup>>,
+    pub bind_groups: &'a [Handle<BindGroup>],
 }
 
-impl Default for ComputeDispatchDesc {
+impl Default for ComputeDispatchDesc<'_> {
     fn default() -> Self {
         Self {
             shader: Handle::default(),
             workgroups: [1, 1, 1],
-            bind_groups: Vec::new(),
+            bind_groups: &[],
         }
     }
 }
@@ -325,12 +325,12 @@ impl Default for ImageSubresourceRange {
     }
 }
 
-impl BindGroupDesc {
+impl BindGroupDesc<'_> {
     /// Create a new BindGroupDesc with the specified layout and empty bindings.
     pub fn new(layout: Handle<BindGroupLayout>) -> Self {
         Self {
             layout,
-            bindings: Vec::new(),
+            bindings: &[],
         }
     }
 }

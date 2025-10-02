@@ -78,7 +78,7 @@ bitflags! {
 /// Unified descriptor that can represent graphics, compute, or mesh pipelines
 /// with their shader stages, resource bindings, and rendering configuration.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
-pub struct PipelineDesc {
+pub struct PipelineDesc<'a> {
     /// Optional name for debugging and profiling
     #[builder(into)]
     pub debug_name: Option<String>,
@@ -92,10 +92,10 @@ pub struct PipelineDesc {
     pub bind_groups: Vec<Handle<BindGroupLayout>>,
     /// Rendering state (only used for Graphics and Mesh pipelines)
     #[builder(into)]
-    pub graphics_state: Option<GraphicsStateDesc>,
+    pub graphics_state: Option<GraphicsStateDesc<'a>>,
 }
 
-impl Default for PipelineDesc {
+impl Default for PipelineDesc<'_> {
     fn default() -> Self {
         Self {
             debug_name: None,
@@ -107,7 +107,7 @@ impl Default for PipelineDesc {
     }
 }
 
-impl PipelineDesc {
+impl<'a> PipelineDesc<'a> {
     /// Validates that the pipeline stages match the pipeline type requirements.
     ///
     /// Returns an error if the stage combination is invalid for the pipeline type.
@@ -163,12 +163,14 @@ impl PipelineDesc {
 
         Ok(())
     }
+}
 
+impl PipelineDesc<'static> {
     /// Creates a new graphics pipeline descriptor with the given vertex and fragment shaders.
     pub fn graphics(
         vertex_shader: ShaderEntry,
         fragment_shader: ShaderEntry,
-    ) -> Self {
+    ) -> PipelineDesc<'static> {
         Self {
             debug_name: None,
             pipeline_type: PipelineType::Graphics,
@@ -181,7 +183,7 @@ impl PipelineDesc {
     /// Creates a new compute pipeline descriptor with the given compute shader.
     pub fn compute(
         compute_shader: ShaderEntry,
-    ) -> Self {
+    ) -> PipelineDesc<'static> {
         Self {
             debug_name: None,
             pipeline_type: PipelineType::Compute,
@@ -196,12 +198,12 @@ impl PipelineDesc {
         mesh_shader: ShaderEntry,
         fragment_shader: ShaderEntry,
         task_shader: Option<ShaderEntry>,
-    ) -> Self {
+    ) -> PipelineDesc<'static> {
         let mut stages = vec![mesh_shader, fragment_shader];
         if let Some(task) = task_shader {
             stages.push(task);
         }
-        
+
         Self {
             debug_name: None,
             pipeline_type: PipelineType::Mesh,
@@ -217,7 +219,7 @@ impl PipelineDesc {
 /// Defines all rendering settings including depth testing, blending,
 /// vertex layout, and output formats. Used by graphics and mesh pipelines.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
-pub struct GraphicsStateDesc {
+pub struct GraphicsStateDesc<'b> {
     /// Depth buffer testing configuration (z-buffering)
     #[builder(into)]
     pub depth_test: Option<DepthTest>,
@@ -226,7 +228,7 @@ pub struct GraphicsStateDesc {
     pub stencil_test: Option<StencilTest>,
     /// Color blending configuration for transparency and effects
     #[builder(into)]
-    pub blend_state: Option<BlendState>,
+    pub blend_state: Option<BlendState<'static>>,
     /// How vertices are assembled into primitives (triangles, lines, points)
     pub primitive_topology: PrimitiveTopology,
     /// Whether to cull back-facing triangles for performance
@@ -239,7 +241,7 @@ pub struct GraphicsStateDesc {
     pub polygon_mode: PolygonMode,
     /// Vertex buffer layout definitions for input data
     #[builder(into)]
-    pub buffer_bindings: Vec<BufferBinding>,
+    pub buffer_bindings: Vec<BufferBinding<'b>>,
     /// Render target color formats (swapchain format for final output)
     #[builder(into)]
     pub color_formats: Vec<ImageFormat>,
@@ -248,7 +250,7 @@ pub struct GraphicsStateDesc {
     pub depth_stencil_format: Option<ImageFormat>,
 }
 
-impl Default for GraphicsStateDesc {
+impl Default for GraphicsStateDesc<'_> {
     fn default() -> Self {
         Self {
             depth_test: None,
@@ -309,12 +311,12 @@ pub struct BufferAttributes {
 /// Defines how vertex buffers are interpreted, including the size
 /// of each vertex and what attributes it contains.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
-pub struct BufferBinding {
+pub struct BufferBinding<'a> {
     /// Size of each vertex in bytes (std::mem::size_of::<Vertex>())
     pub stride: u32,
     /// Individual attributes within each vertex (position, color, etc.)
     #[builder(into)]
-    pub attributes: Vec<BufferAttributes>,
+    pub attributes: &'a [BufferAttributes],
     /// Whether data advances per vertex or per instance
     pub input_rate: InputRate,
 }
@@ -424,10 +426,10 @@ pub struct BlendAttachment {
 /// Manages color blending across multiple render targets with optional
 /// constant color values for advanced blending modes.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
-pub struct BlendState {
+pub struct BlendState<'a> {
     /// Per-attachment blend settings (None = no blending for that target)
     #[builder(into)]
-    pub attachments: Vec<Option<BlendAttachment>>,
+    pub attachments: &'a [Option<BlendAttachment>],
     /// Constant color value for blend operations that use it
     pub constant_color: Option<Rgba<f32>>,
 }
@@ -451,10 +453,9 @@ pub struct BindingLayout {
 /// Defines all resource bindings that shaders expect to access,
 /// enabling validation and optimization of resource access patterns.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
-pub struct BindGroupLayoutDesc {
+pub struct BindGroupLayoutDesc<'a> {
     /// Fixed resource bindings with known sizes
-    #[builder(into)]
-    pub bindings: Vec<BindingLayout>,
+    pub bindings: &'a [BindingLayout],
     /// Optional variable-sized binding (for arrays with runtime size)
     pub variable_binding: Option<BindingLayout>,
 }
@@ -468,11 +469,11 @@ impl Default for BufferAttributes {
     }
 }
 
-impl Default for BufferBinding {
+impl Default for BufferBinding<'_> {
     fn default() -> Self {
         Self {
             stride: 0,
-            attributes: Vec::new(),
+            attributes: &[],
             input_rate: InputRate::Vertex,
         }
     }
@@ -546,10 +547,10 @@ impl Default for BlendAttachment {
     }
 }
 
-impl Default for BlendState {
+impl Default for BlendState<'_> {
     fn default() -> Self {
         Self {
-            attachments: Vec::new(),
+            attachments: &[],
             constant_color: None,
         }
     }
@@ -565,10 +566,10 @@ impl Default for BindingLayout {
     }
 }
 
-impl Default for BindGroupLayoutDesc {
+impl Default for BindGroupLayoutDesc<'_> {
     fn default() -> Self {
         Self {
-            bindings: Vec::new(),
+            bindings: &[],
             variable_binding: None,
         }
     }

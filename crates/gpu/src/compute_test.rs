@@ -33,8 +33,8 @@ mod tests {
         let shader_desc = PipelineDesc::default()
             .debug_name("test_compute".to_string())
             .pipeline_type(PipelineType::Compute)
-            .stages(vec![
-                PipelineStageEntry::default()
+            .stages(&[
+                ShaderEntry::default()
                     .stage(ShaderStage::Compute)
                     .byte_code(compute_shader_bytecode)
                     .entry_point("main"),
@@ -57,7 +57,7 @@ mod tests {
         let dispatch_desc = ComputeDispatchDesc {
             shader: shader_handle,
             workgroups: [64, 1, 1],
-            bind_groups: Vec::new(),
+            bind_groups: &[],
         };
 
         assert_eq!(dispatch_desc.workgroups, [64, 1, 1]);

@@ -147,7 +147,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             let texture_bind_group_layout = resource_manager
                 .create_bind_group_layout(&monarch_gpu::BindGroupLayoutDesc::default()
-                    .bindings(vec![monarch_gpu::BindingLayout::default()
+                    .bindings(&[monarch_gpu::BindingLayout::default()
                         .binding_type(monarch_gpu::BindingType::CombinedImageSampler)
                         .count(1)
                         .shader_stage(monarch_gpu::ShaderStage::Fragment)
@@ -156,7 +156,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             let uniform_bind_group_layout = resource_manager
                 .create_bind_group_layout(&monarch_gpu::BindGroupLayoutDesc::default()
-                    .bindings(vec![monarch_gpu::BindingLayout::default()
+                    .bindings(&[monarch_gpu::BindingLayout::default()
                         .binding_type(monarch_gpu::BindingType::UniformBuffer)
                         .count(1)
                         .shader_stage(monarch_gpu::ShaderStage::Vertex)
@@ -182,17 +182,17 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                         .depth_test(monarch_gpu::DepthTest::default()
                             .compare(monarch_gpu::CompareOp::Less)
                             .write(true))
-                        .buffer_bindings(vec![monarch_gpu::BufferBinding::default()
+                        .buffer_bindings(&[monarch_gpu::BufferBinding::default()
                             .stride(std::mem::size_of::<Vertex>() as _)
                             .input_rate(monarch_gpu::InputRate::Vertex)
-                            .attributes(vec![
+                            .attributes(&[
                                 monarch_gpu::BufferAttributes::default()
                                     .offset(offset_of!(Vertex, pos) as u32)
                                     .format(monarch_gpu::ImageFormat::R32G32B32A32Float),
                                 monarch_gpu::BufferAttributes::default()
                                     .offset(offset_of!(Vertex, uv) as u32)
                                     .format(monarch_gpu::ImageFormat::R32G32Float),
-                            ])],
+                            ] as &[_])],
                         )))
                 .expect("Failed to create shader");
 
@@ -302,12 +302,12 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             let bind_group = resource_manager
                 .create_bind_group(&monarch_gpu::BindGroupDesc::new(texture_bind_group_layout)
-                    .bindings(vec![monarch_gpu::Binding::CombinedImageSampler(texture)]))
+                    .bindings(&[monarch_gpu::Binding::CombinedImageSampler(texture)] as &[_]))
                 .expect("Failed to create texture bind group");
 
             let uniform_bind_group = resource_manager
                 .create_bind_group(&monarch_gpu::BindGroupDesc::new(uniform_bind_group_layout)
-                    .bindings(vec![monarch_gpu::Binding::UniformBuffer(uniform_buffer)]))
+                    .bindings(&[monarch_gpu::Binding::UniformBuffer(uniform_buffer)] as &[_]))
                 .expect("Failed to create uniform bind group");
 
             self.state = Some(AppState::<A> {
@@ -372,7 +372,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 let pass_renderer = span
                     .begin_rendering(monarch_gpu::PassRendererDesc::default()
                         .draw_area(monarch_gpu::DrawArea::default().draw_count(1))
-                        .color_attachments(vec![span_image])
+                        .color_attachments(&[span_image] as &[_])
                         .depth_stencil_attachment(Some(state.depth_texture)))
                     .expect("Failed to begin rendering");
 
@@ -380,10 +380,10 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     .draw(&monarch_gpu::GraphicsDrawDesc::new(state.shader)
                         .triangles(12)
                         .vertex_buffer(state.vertex_buffer)
-                        .bind_groups(vec![
+                        .bind_groups(&[
                             state.bind_group,
                             state.uniform_bind_group,
-                        ]))
+                        ] as &[_]))
                     .expect("Failed to draw");
 
                 span.end_rendering(pass_renderer).expect("Failed to end rendering");
