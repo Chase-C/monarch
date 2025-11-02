@@ -117,7 +117,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                                     monarch_gpu::BufferAttributes::default()
                                         .offset(offset_of!(Vertex, color) as u32)
                                         .format(monarch_gpu::ImageFormat::R32G32B32A32Float),
-                                ])
+                                ] as &[_])
                         ])))
                 .expect("Failed to create shader");
 
@@ -171,7 +171,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 let pass_renderer = span
                     .begin_rendering(monarch_gpu::PassRendererDesc::default()
                         .draw_area(monarch_gpu::DrawArea::default().draw_count(1))
-                        .color_attachments(vec![span_image]))
+                        .color_attachments(&[span_image] as &[_]))
                     .expect("Failed to begin rendering");
 
                 pass_renderer
