@@ -30,15 +30,16 @@ mod tests {
             0x38, 0x00, 0x01, 0x00,
         ];
 
+        let stages = [
+            ShaderEntry::default()
+                .stage(ShaderStage::Compute)
+                .byte_code(&compute_shader_bytecode)
+                .entry_point("main"),
+        ];
         let shader_desc = PipelineDesc::default()
             .debug_name("test_compute".to_string())
             .pipeline_type(PipelineType::Compute)
-            .stages(&[
-                ShaderEntry::default()
-                    .stage(ShaderStage::Compute)
-                    .byte_code(compute_shader_bytecode)
-                    .entry_point("main"),
-            ])
+            .stages(&stages)
             .bind_groups(&[]);
 
         // This test validates that the compute shader API works without crashes

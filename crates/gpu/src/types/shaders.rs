@@ -85,11 +85,9 @@ pub struct PipelineDesc<'a> {
     /// Type of pipeline (Graphics, Compute, or Mesh)
     pub pipeline_type: PipelineType,
     /// All shader stages for this pipeline
-    #[builder(into)]
-    pub stages: Vec<ShaderEntry>,
+    pub stages: &'a [ShaderEntry<'a>],
     /// Resource layouts that shaders can access (textures, buffers, etc.)
-    #[builder(into)]
-    pub bind_groups: Vec<Handle<BindGroupLayout>>,
+    pub bind_groups: &'a [Handle<BindGroupLayout>],
     /// Rendering state (only used for Graphics and Mesh pipelines)
     #[builder(into)]
     pub graphics_state: Option<GraphicsStateDesc<'a>>,
@@ -100,8 +98,8 @@ impl Default for PipelineDesc<'_> {
         Self {
             debug_name: None,
             pipeline_type: PipelineType::Graphics,
-            stages: Vec::new(),
-            bind_groups: Vec::new(),
+            stages: &[],
+            bind_groups: &[],
             graphics_state: None,
         }
     }
@@ -166,49 +164,41 @@ impl<'a> PipelineDesc<'a> {
 }
 
 impl<'a> PipelineDesc<'a> {
-    /// Creates a new graphics pipeline descriptor with the given vertex and fragment shaders.
+    /// Creates a new graphics pipeline descriptor with the given shaders.
     pub fn graphics(
-        vertex_shader: ShaderEntry,
-        fragment_shader: ShaderEntry,
+        stages: &'a [ShaderEntry<'a>],
     ) -> PipelineDesc<'a> {
         Self {
             debug_name: None,
             pipeline_type: PipelineType::Graphics,
-            stages: vec![vertex_shader, fragment_shader],
-            bind_groups: Vec::new(),
+            stages,
+            bind_groups: &[],
             graphics_state: Some(GraphicsStateDesc::default()),
         }
     }
 
     /// Creates a new compute pipeline descriptor with the given compute shader.
     pub fn compute(
-        compute_shader: ShaderEntry,
+        stages: &'a [ShaderEntry<'a>],
     ) -> PipelineDesc<'a> {
         Self {
             debug_name: None,
             pipeline_type: PipelineType::Compute,
-            stages: vec![compute_shader],
-            bind_groups: Vec::new(),
+            stages,
+            bind_groups: &[],
             graphics_state: None,
         }
     }
 
     /// Creates a new mesh pipeline descriptor with the given shaders.
     pub fn mesh(
-        mesh_shader: ShaderEntry,
-        fragment_shader: ShaderEntry,
-        task_shader: Option<ShaderEntry>,
+        stages: &'a [ShaderEntry<'a>],
     ) -> PipelineDesc<'a> {
-        let mut stages = vec![mesh_shader, fragment_shader];
-        if let Some(task) = task_shader {
-            stages.push(task);
-        }
-
         Self {
             debug_name: None,
             pipeline_type: PipelineType::Mesh,
             stages,
-            bind_groups: Vec::new(),
+            bind_groups: &[],
             graphics_state: Some(GraphicsStateDesc::default()),
         }
     }
@@ -271,22 +261,21 @@ impl Default for GraphicsStateDesc<'_> {
 /// Contains the compiled SPIR-V bytecode, entry function name,
 /// and stage information for a single pipeline stage.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
-pub struct ShaderEntry {
+pub struct ShaderEntry<'a> {
     /// Which pipeline stage this shader represents
     pub stage: ShaderStage,
     /// Compiled SPIR-V shader bytecode (from .spv files)
-    #[builder(into)]
-    pub byte_code: Vec<u8>,
+    pub byte_code: &'a [u8],
     /// Function name to execute (typically "main")
     #[builder(into)]
     pub entry_point: String,
 }
 
-impl Default for ShaderEntry {
+impl Default for ShaderEntry<'_> {
     fn default() -> Self {
         Self {
             stage: ShaderStage::Vertex,
-            byte_code: Vec::new(),
+            byte_code: &[],
             entry_point: "main".to_string(),
         }
     }

@@ -77,7 +77,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .create_pipeline(&monarch_gpu::PipelineDesc::default()
                     .debug_name("triangle_mesh".to_string())
                     .pipeline_type(monarch_gpu::PipelineType::Mesh)
-                    .stages(vec![
+                    .stages(&[
                         monarch_gpu::ShaderEntry::default()
                             .stage(monarch_gpu::ShaderStage::Mesh)
                             .byte_code(include_bytes!("shaders/bin/triangle_mesh.mesh.spv")),
@@ -86,7 +86,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                             .byte_code(include_bytes!("shaders/bin/triangle_mesh.frag.spv")),
                         // No task shader for this simple example
                     ])
-                    .bind_groups(vec![])
+                    .bind_groups(&[])
                     .graphics_state(monarch_gpu::GraphicsStateDesc::default()
                         .color_formats(&[swapchain.image_format()])))
                 .expect("Failed to create mesh shader");

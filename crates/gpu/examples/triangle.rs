@@ -72,7 +72,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .create_pipeline(&monarch_gpu::PipelineDesc::default()
                     .debug_name("triangle")
                     .pipeline_type(monarch_gpu::PipelineType::Graphics)
-                    .stages(vec![
+                    .stages(&[
                         monarch_gpu::ShaderEntry::default()
                             .stage(monarch_gpu::ShaderStage::Vertex)
                             .byte_code(include_bytes!("shaders/bin/triangle.vert.spv")),

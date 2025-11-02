@@ -24,19 +24,20 @@ mod tests {
     #[test]
     fn test_mesh_shader_api_structures() {
         // Test that mesh shader API structures can be created
+        let stages = [
+            ShaderEntry::default()
+                .stage(ShaderStage::Mesh)
+                .byte_code(&[0x03, 0x02, 0x23, 0x07]) // Mock SPIR-V header
+                .entry_point("main"),
+            ShaderEntry::default()
+                .stage(ShaderStage::Fragment)
+                .byte_code(&[0x03, 0x02, 0x23, 0x07]) // Mock SPIR-V header
+                .entry_point("main"),
+        ];
         let _shader_desc = PipelineDesc::default()
             .debug_name("test_mesh".to_string())
             .pipeline_type(PipelineType::Mesh)
-            .stages(vec![
-                ShaderEntry::default()
-                    .stage(ShaderStage::Mesh)
-                    .byte_code(vec![0x03, 0x02, 0x23, 0x07]) // Mock SPIR-V header
-                    .entry_point("main"),
-                ShaderEntry::default()
-                    .stage(ShaderStage::Fragment)
-                    .byte_code(vec![0x03, 0x02, 0x23, 0x07]) // Mock SPIR-V header
-                    .entry_point("main"),
-            ])
+            .stages(&stages)
             .bind_groups(&[])
             .graphics_state(GraphicsStateDesc::default());
 
