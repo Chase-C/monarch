@@ -165,12 +165,12 @@ impl<'a> PipelineDesc<'a> {
     }
 }
 
-impl PipelineDesc<'static> {
+impl<'a> PipelineDesc<'a> {
     /// Creates a new graphics pipeline descriptor with the given vertex and fragment shaders.
     pub fn graphics(
         vertex_shader: ShaderEntry,
         fragment_shader: ShaderEntry,
-    ) -> PipelineDesc<'static> {
+    ) -> PipelineDesc<'a> {
         Self {
             debug_name: None,
             pipeline_type: PipelineType::Graphics,
@@ -183,7 +183,7 @@ impl PipelineDesc<'static> {
     /// Creates a new compute pipeline descriptor with the given compute shader.
     pub fn compute(
         compute_shader: ShaderEntry,
-    ) -> PipelineDesc<'static> {
+    ) -> PipelineDesc<'a> {
         Self {
             debug_name: None,
             pipeline_type: PipelineType::Compute,
@@ -198,7 +198,7 @@ impl PipelineDesc<'static> {
         mesh_shader: ShaderEntry,
         fragment_shader: ShaderEntry,
         task_shader: Option<ShaderEntry>,
-    ) -> PipelineDesc<'static> {
+    ) -> PipelineDesc<'a> {
         let mut stages = vec![mesh_shader, fragment_shader];
         if let Some(task) = task_shader {
             stages.push(task);
