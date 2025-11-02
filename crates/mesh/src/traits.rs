@@ -19,10 +19,13 @@ pub struct VertexAttribute {
 pub trait VertexFormat: Copy + Clone + Send + Sync + 'static {
     /// Compile-time array of vertex attributes with locations, offsets, and formats
     const ATTRIBUTES: &'static [VertexAttribute];
-    
+
+    /// Compile-time array of buffer attributes for GPU pipeline creation
+    const BUFFER_ATTRIBUTES: &'static [monarch_gpu::types::shaders::BufferAttributes];
+
     /// Generate a BufferBinding descriptor for pipeline creation
-    fn binding_desc() -> monarch_gpu::types::shaders::BufferBinding;
-    
+    fn binding_desc() -> monarch_gpu::types::shaders::BufferBinding<'static>;
+
     /// Size in bytes of a single vertex
     fn stride() -> u32;
 }

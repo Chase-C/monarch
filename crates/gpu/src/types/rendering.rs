@@ -494,10 +494,8 @@ pub struct SubpassDesc<'a> {
     /// Whether this subpass reads from the depth attachment as input (for techniques like depth peeling)
     pub depth_input: bool,
     /// Indices of color attachments this subpass renders to
-    #[builder(into)]
     pub color_targets: &'a [usize],
     /// Indices of color attachments this subpass reads as input (for deferred shading, post-processing)
-    #[builder(into)]
     pub color_inputs: &'a [usize],
 }
 
@@ -562,7 +560,6 @@ pub struct PassRendererDesc<'a> {
     /// Drawing area and viewport configuration for this render pass
     pub draw_area: DrawArea,
     /// Color textures to render to (up to 8 typically supported)
-    #[builder(into)]
     pub color_attachments: &'a [Handle<Texture>],
     /// Optional depth/stencil texture for depth testing and stencil operations
     pub depth_stencil_attachment: Option<Handle<Texture>>,

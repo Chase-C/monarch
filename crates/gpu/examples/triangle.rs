@@ -121,7 +121,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 let pass_renderer = span
                     .begin_rendering(monarch_gpu::PassRendererDesc::default()
                         .draw_area(monarch_gpu::DrawArea::default().draw_count(1))
-                        .color_attachments(&[span_image] as &[_]))
+                        .color_attachments(&[span_image]))
                     .expect("Failed to begin rendering");
 
                 pass_renderer

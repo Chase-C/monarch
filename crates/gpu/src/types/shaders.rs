@@ -261,7 +261,6 @@ pub struct BufferBinding<'a> {
     /// Size of each vertex in bytes (std::mem::size_of::<Vertex>())
     pub stride: u32,
     /// Individual attributes within each vertex (position, color, etc.)
-    #[builder(into)]
     pub attributes: &'a [BufferAttributes],
     /// Whether data advances per vertex or per instance
     pub input_rate: InputRate,
@@ -374,7 +373,6 @@ pub struct BlendAttachment {
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
 pub struct BlendState<'a> {
     /// Per-attachment blend settings (None = no blending for that target)
-    #[builder(into)]
     pub attachments: &'a [Option<BlendAttachment>],
     /// Constant color value for blend operations that use it
     pub constant_color: Option<Rgba<f32>>,

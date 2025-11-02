@@ -192,7 +192,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                                 monarch_gpu::BufferAttributes::default()
                                     .offset(offset_of!(Vertex, uv) as u32)
                                     .format(monarch_gpu::ImageFormat::R32G32Float),
-                            ] as &[_])]
+                            ])]
                         )))
                 .expect("Failed to create shader");
 
@@ -302,12 +302,12 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             let bind_group = resource_manager
                 .create_bind_group(&monarch_gpu::BindGroupDesc::new(texture_bind_group_layout)
-                    .bindings(&[monarch_gpu::Binding::CombinedImageSampler(texture)] as &[_]))
+                    .bindings(&[monarch_gpu::Binding::CombinedImageSampler(texture)]))
                 .expect("Failed to create texture bind group");
 
             let uniform_bind_group = resource_manager
                 .create_bind_group(&monarch_gpu::BindGroupDesc::new(uniform_bind_group_layout)
-                    .bindings(&[monarch_gpu::Binding::UniformBuffer(uniform_buffer)] as &[_]))
+                    .bindings(&[monarch_gpu::Binding::UniformBuffer(uniform_buffer)]))
                 .expect("Failed to create uniform bind group");
 
             self.state = Some(AppState::<A> {
@@ -372,7 +372,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 let pass_renderer = span
                     .begin_rendering(monarch_gpu::PassRendererDesc::default()
                         .draw_area(monarch_gpu::DrawArea::default().draw_count(1))
-                        .color_attachments(&[span_image] as &[_])
+                        .color_attachments(&[span_image])
                         .depth_stencil_attachment(Some(state.depth_texture)))
                     .expect("Failed to begin rendering");
 
@@ -383,7 +383,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                         .bind_groups(&[
                             state.bind_group,
                             state.uniform_bind_group,
-                        ] as &[_]))
+                        ]))
                     .expect("Failed to draw");
 
                 span.end_rendering(pass_renderer).expect("Failed to end rendering");

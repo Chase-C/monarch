@@ -58,7 +58,6 @@ pub struct BindGroupDesc<'a> {
     /// Layout defining the types and binding points for this bind group
     pub layout: Handle<BindGroupLayout>,
     /// Actual resource bindings that must match the layout's requirements
-    #[builder(into)]
     pub bindings: &'a [Binding],
 }
 
@@ -80,7 +79,6 @@ pub struct GraphicsDrawDesc<'a> {
     #[builder(into)]
     pub index_buffer: Option<Handle<Buffer>>,
     /// Resource bind groups for shader data access
-    #[builder(into)]
     pub bind_groups: &'a [Handle<BindGroup>],
 }
 
@@ -93,7 +91,6 @@ pub struct MeshDrawDesc<'a> {
     #[builder(into)]
     pub workgroups: [u32; 3],
     /// Resource bind groups for shader data access
-    #[builder(into)]
     pub bind_groups: &'a [Handle<BindGroup>],
 }
 
@@ -136,7 +133,6 @@ pub struct ComputeDispatchDesc<'a> {
     /// Number of workgroups to dispatch in [x, y, z] dimensions
     pub workgroups: [u32; 3],
     /// Resource bind groups providing access to buffers and textures
-    #[builder(into)]
     pub bind_groups: &'a [Handle<BindGroup>],
 }
 
