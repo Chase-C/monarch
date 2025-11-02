@@ -327,7 +327,6 @@ impl ResourceManager for VulkanResourceManager {
         let mut vertex_input_binding_descriptions = Vec::new();
         let mut vertex_input_attribute_descriptions = Vec::new();
         let vertex_input_state_info = if pipeline_desc.pipeline_type == types::PipelineType::Graphics {
-
             for (i, buffer_binding) in graphics_state.buffer_bindings.iter().enumerate() {
                 vertex_input_binding_descriptions.push(vk::VertexInputBindingDescription {
                     binding: i as u32,

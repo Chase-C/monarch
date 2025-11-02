@@ -163,47 +163,6 @@ impl<'a> PipelineDesc<'a> {
     }
 }
 
-impl<'a> PipelineDesc<'a> {
-    /// Creates a new graphics pipeline descriptor with the given shaders.
-    pub fn graphics(
-        stages: &'a [ShaderEntry<'a>],
-    ) -> PipelineDesc<'a> {
-        Self {
-            debug_name: None,
-            pipeline_type: PipelineType::Graphics,
-            stages,
-            bind_groups: &[],
-            graphics_state: Some(GraphicsStateDesc::default()),
-        }
-    }
-
-    /// Creates a new compute pipeline descriptor with the given compute shader.
-    pub fn compute(
-        stages: &'a [ShaderEntry<'a>],
-    ) -> PipelineDesc<'a> {
-        Self {
-            debug_name: None,
-            pipeline_type: PipelineType::Compute,
-            stages,
-            bind_groups: &[],
-            graphics_state: None,
-        }
-    }
-
-    /// Creates a new mesh pipeline descriptor with the given shaders.
-    pub fn mesh(
-        stages: &'a [ShaderEntry<'a>],
-    ) -> PipelineDesc<'a> {
-        Self {
-            debug_name: None,
-            pipeline_type: PipelineType::Mesh,
-            stages,
-            bind_groups: &[],
-            graphics_state: Some(GraphicsStateDesc::default()),
-        }
-    }
-}
-
 /// Complete graphics pipeline state configuration.
 ///
 /// Defines all rendering settings including depth testing, blending,
