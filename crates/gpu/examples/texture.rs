@@ -129,7 +129,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             } = renderer
                 .create_device(monarch_gpu::DeviceCreateDesc::default()
                     .device_id(device_id.unwrap())
-                    .dispatcher_descs(vec![
+                    .dispatcher_descs(&[
                         monarch_gpu::DispatcherDesc::default()
                             .capabilities(monarch_gpu::DispatchCapabilities::Graphics
                                 | monarch_gpu::DispatchCapabilities::Present)
@@ -177,7 +177,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     ])
                     .bind_groups(vec![texture_bind_group_layout, uniform_bind_group_layout])
                     .graphics_state(monarch_gpu::GraphicsStateDesc::default()
-                        .color_formats(vec![swapchain.image_format()])
+                        .color_formats(&[swapchain.image_format()])
                         .depth_stencil_format(monarch_gpu::ImageFormat::D32Float)
                         .depth_test(monarch_gpu::DepthTest::default()
                             .compare(monarch_gpu::CompareOp::Less)
@@ -192,7 +192,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                                 monarch_gpu::BufferAttributes::default()
                                     .offset(offset_of!(Vertex, uv) as u32)
                                     .format(monarch_gpu::ImageFormat::R32G32Float),
-                            ] as &[_])],
+                            ] as &[_])]
                         )))
                 .expect("Failed to create shader");
 
@@ -276,7 +276,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .upload_texture(&monarch_gpu::TextureUploadDesc::default()
                     .texture(texture)
                     .buffer(staging.buffer)
-                    .regions(vec![monarch_gpu::TextureCopyRegion::default()
+                    .regions(&[monarch_gpu::TextureCopyRegion::default()
                         .buffer_offset(staging.offset as _)
                         .image_subresource(monarch_gpu::ImageSubresourceLayers::default())
                         .image_extent(monarch_gpu::Extent3D {

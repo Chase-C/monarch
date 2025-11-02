@@ -57,7 +57,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             } = renderer
                 .create_device(monarch_gpu::DeviceCreateDesc::default()
                     .device_id(device_id.unwrap())
-                    .dispatcher_descs(vec![
+                    .dispatcher_descs(&[
                         monarch_gpu::DispatcherDesc::default()
                             .capabilities(monarch_gpu::DispatchCapabilities::Graphics
                                 | monarch_gpu::DispatchCapabilities::Present
@@ -135,7 +135,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     ])
                     .bind_groups(vec![bind_group_layout])
                     .graphics_state(monarch_gpu::GraphicsStateDesc::default()
-                        .color_formats(vec![swapchain.image_format()])))
+                        .color_formats(&[swapchain.image_format()])))
                 .expect("Failed to create graphics shader");
 
             info!("Created graphics shader");

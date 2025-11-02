@@ -514,11 +514,11 @@ impl Renderer for VulkanRenderer {
         queue_slots.sort();
 
         let queue_descs = dispatcher_descs
-            .into_iter()
+            .iter()
             .map(|DispatcherDesc { capabilities, priority }| {
                 QueueDesc {
-                    capabilities,
-                    priority,
+                    capabilities: *capabilities,
+                    priority: *priority,
                     queue_family: 0, // Ignored
                     queue_index: 0,  // Ignored
                 }

@@ -240,11 +240,9 @@ pub struct GraphicsStateDesc<'b> {
     /// How to fill polygons (solid, wireframe, points)
     pub polygon_mode: PolygonMode,
     /// Vertex buffer layout definitions for input data
-    #[builder(into)]
-    pub buffer_bindings: Vec<BufferBinding<'b>>,
+    pub buffer_bindings: &'b [BufferBinding<'b>],
     /// Render target color formats (swapchain format for final output)
-    #[builder(into)]
-    pub color_formats: Vec<ImageFormat>,
+    pub color_formats: &'b [ImageFormat],
     /// Depth/stencil buffer format (None disables depth testing)
     #[builder(into)]
     pub depth_stencil_format: Option<ImageFormat>,
@@ -261,8 +259,8 @@ impl Default for GraphicsStateDesc<'_> {
             front_face: FrontFace::Clockwise,
             line_width: 1.0,
             polygon_mode: PolygonMode::Fill,
-            buffer_bindings: Vec::new(),
-            color_formats: Vec::new(),
+            buffer_bindings: &[],
+            color_formats: &[],
             depth_stencil_format: None,
         }
     }

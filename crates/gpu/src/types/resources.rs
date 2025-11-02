@@ -320,14 +320,13 @@ pub struct TextureCopyRegion {
 /// target texture, and one or more copy regions for partial uploads or
 /// mipmap level population.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
-pub struct TextureUploadDesc {
+pub struct TextureUploadDesc<'a> {
     /// Target texture to upload data into
     pub texture: Handle<Texture>,
     /// Source staging buffer containing the texture data
     pub buffer: Handle<Buffer>,
     /// One or more regions to copy (supports partial uploads and mipmap levels)
-    #[builder(into)]
-    pub regions: Vec<TextureCopyRegion>,
+    pub regions: &'a [TextureCopyRegion],
 }
 
 impl Default for SemaphoreDesc {
@@ -373,12 +372,12 @@ impl Default for TextureCopyRegion {
     }
 }
 
-impl Default for TextureUploadDesc {
+impl Default for TextureUploadDesc<'_> {
     fn default() -> Self {
         Self {
             texture: Handle::default(),
             buffer: Handle::default(),
-            regions: Vec::new(),
+            regions: &[],
         }
     }
 }

@@ -37,8 +37,8 @@ mod tests {
                     .byte_code(vec![0x03, 0x02, 0x23, 0x07]) // Mock SPIR-V header
                     .entry_point("main"),
             ])
-            .bind_groups(vec![])
-            .graphics_state(Some(GraphicsStateDesc::default()));
+            .bind_groups(&[])
+            .graphics_state(GraphicsStateDesc::default());
 
         let _draw_desc = MeshDrawDesc {
             shader: Handle::new([0, 0]),

@@ -155,24 +155,23 @@ impl Default for DeviceCapabilities {
 /// will establish command queues based on the dispatcher descriptors and enable
 /// requested extensions if available on the hardware.
 #[derive(Debug, Clone, PartialEq, Eq, monarch_builder_macro::ChainableBuilder)]
-pub struct DeviceCreateDesc {
+pub struct DeviceCreateDesc<'a> {
     /// ID of the physical device to use for creating the logical device.
     /// This should match a `device_id` from `DeviceDetails` returned by `enumerate_devices()`.
     pub device_id: DeviceId,
     /// Descriptors of command dispatchers to create with the device.
     /// Each dispatcher will have dedicated command queues for its specified capabilities.
-    #[builder(into)]
-    pub dispatcher_descs: Vec<DispatcherDesc>,
+    pub dispatcher_descs: &'a [DispatcherDesc],
     /// Configuration for optional renderer extensions.
     /// Controls which advanced GPU features to attempt to enable.
     pub extensions: DeviceExtensions,
 }
 
-impl Default for DeviceCreateDesc {
+impl Default for DeviceCreateDesc<'_> {
     fn default() -> Self {
         Self {
             device_id: 0,
-            dispatcher_descs: Vec::new(),
+            dispatcher_descs: &[],
             extensions: DeviceExtensions::default(),
         }
     }

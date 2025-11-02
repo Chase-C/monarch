@@ -39,8 +39,7 @@ mod tests {
                     .byte_code(compute_shader_bytecode)
                     .entry_point("main"),
             ])
-            .bind_groups(vec![])
-            .graphics_state(None);
+            .bind_groups(&[]);
 
         // This test validates that the compute shader API works without crashes
         // In a real test environment, we would create a full resource manager

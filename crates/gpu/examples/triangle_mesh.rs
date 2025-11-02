@@ -53,7 +53,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             } = renderer
                 .create_device(monarch_gpu::DeviceCreateDesc::default()
                     .device_id(device_id.unwrap())
-                    .dispatcher_descs(vec![
+                    .dispatcher_descs(&[
                         monarch_gpu::DispatcherDesc::default()
                             .capabilities(monarch_gpu::DispatchCapabilities::Graphics
                                 | monarch_gpu::DispatchCapabilities::Present)
@@ -86,9 +86,9 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                             .byte_code(include_bytes!("shaders/bin/triangle_mesh.frag.spv")),
                         // No task shader for this simple example
                     ])
-                    .bind_groups(Vec::new())
+                    .bind_groups(vec![])
                     .graphics_state(monarch_gpu::GraphicsStateDesc::default()
-                        .color_formats(vec![swapchain.image_format()])))
+                        .color_formats(&[swapchain.image_format()])))
                 .expect("Failed to create mesh shader");
 
             self.state = Some(AppState::<A> {
