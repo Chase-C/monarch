@@ -25,7 +25,9 @@
       "Bash(gh pr view:*)",
       "Bash(git show:*)",
       "WebSearch",
-      "Bash(gh pr list:*)"
+      "Bash(gh pr list:*)",
+      "Bash(git log:*)",
+      "Bash(cargo expand:*)"
     ],
     "deny": []
   }
