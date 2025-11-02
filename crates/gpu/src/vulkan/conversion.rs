@@ -472,6 +472,9 @@ impl From<types::BindingType> for vk::DescriptorType {
     }
 }
 
+// AIDEV-NOTE: This conversion must handle all shader stage types defined in types::ShaderStage.
+// Missing a stage here will result in zero/empty flags being passed to Vulkan, causing validation
+// errors like "stage is zero" when creating pipelines.
 impl From<types::ShaderStage> for vk::ShaderStageFlags {
     fn from(shader_stage: types::ShaderStage) -> Self {
         let mut flags = vk::ShaderStageFlags::empty();
@@ -486,6 +489,14 @@ impl From<types::ShaderStage> for vk::ShaderStageFlags {
 
         if shader_stage.contains(types::ShaderStage::Compute) {
             flags |= vk::ShaderStageFlags::COMPUTE;
+        }
+
+        if shader_stage.contains(types::ShaderStage::Task) {
+            flags |= vk::ShaderStageFlags::TASK_EXT;
+        }
+
+        if shader_stage.contains(types::ShaderStage::Mesh) {
+            flags |= vk::ShaderStageFlags::MESH_EXT;
         }
 
         flags

@@ -24,27 +24,28 @@ mod tests {
     #[test]
     fn test_mesh_shader_api_structures() {
         // Test that mesh shader API structures can be created
+        let stages = [
+            ShaderEntry::default()
+                .stage(ShaderStage::Mesh)
+                .byte_code(&[0x03, 0x02, 0x23, 0x07]) // Mock SPIR-V header
+                .entry_point("main"),
+            ShaderEntry::default()
+                .stage(ShaderStage::Fragment)
+                .byte_code(&[0x03, 0x02, 0x23, 0x07]) // Mock SPIR-V header
+                .entry_point("main"),
+        ];
         let _shader_desc = PipelineDesc::default()
             .debug_name("test_mesh".to_string())
             .pipeline_type(PipelineType::Mesh)
-            .stages(vec![
-                PipelineStageEntry::default()
-                    .stage(ShaderStage::Mesh)
-                    .byte_code(vec![0x03, 0x02, 0x23, 0x07]) // Mock SPIR-V header
-                    .entry_point("main"),
-                PipelineStageEntry::default()
-                    .stage(ShaderStage::Fragment)
-                    .byte_code(vec![0x03, 0x02, 0x23, 0x07]) // Mock SPIR-V header
-                    .entry_point("main"),
-            ])
-            .bind_groups(vec![])
-            .graphics_state(Some(GraphicsStateDesc::default()));
+            .stages(&stages)
+            .bind_groups(&[])
+            .graphics_state(GraphicsStateDesc::default());
 
-        let _draw_desc = DrawDesc::Mesh(MeshDrawDesc {
+        let _draw_desc = MeshDrawDesc {
             shader: Handle::new([0, 0]),
             workgroups: [1, 1, 1],
-            bind_groups: Vec::new(),
-        });
+            bind_groups: &[],
+        };
 
         // If we reach here, the API structures are properly defined
         assert!(true);

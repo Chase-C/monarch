@@ -23,16 +23,17 @@ pub fn generate_vertex_format_impl(vertex_data: &VertexFormatData) -> TokenStrea
         }
     });
 
-    // Generate BufferAttributes for the binding_desc method
-    let buffer_attributes = vertex_data.attributes.iter().map(|attr| {
+    // Generate BufferAttributes for the BUFFER_ATTRIBUTES constant
+    let buffer_attributes_const = vertex_data.attributes.iter().map(|attr| {
         let offset = attr.offset as u32;
         let format = map_type_to_image_format(&attr.field_type)
             .unwrap_or_else(|err| err.to_compile_error());
-        
+
         quote! {
-            monarch_gpu::types::shaders::BufferAttributes::default()
-                .offset(#offset)
-                .format(#format)
+            monarch_gpu::types::shaders::BufferAttributes {
+                offset: #offset,
+                format: #format,
+            }
         }
     });
 
@@ -44,12 +45,14 @@ pub fn generate_vertex_format_impl(vertex_data: &VertexFormatData) -> TokenStrea
                 #(#attributes),*
             ];
 
-            fn binding_desc() -> monarch_gpu::types::shaders::BufferBinding {
+            const BUFFER_ATTRIBUTES: &'static [monarch_gpu::types::shaders::BufferAttributes] = &[
+                #(#buffer_attributes_const),*
+            ];
+
+            fn binding_desc() -> monarch_gpu::types::shaders::BufferBinding<'static> {
                 monarch_gpu::types::shaders::BufferBinding::default()
                     .stride(#total_size as u32)
-                    .attributes(vec![
-                        #(#buffer_attributes),*
-                    ])
+                    .attributes(Self::BUFFER_ATTRIBUTES)
                     .input_rate(monarch_gpu::types::rendering::InputRate::Vertex)
             }
 

@@ -22,7 +22,10 @@
       "Bash(rg:*)",
       "Bash(git push:*)",
       "Bash(cargo check:*)",
-      "Bash(gh pr view:*)"
+      "Bash(gh pr view:*)",
+      "Bash(git show:*)",
+      "WebSearch",
+      "Bash(gh pr list:*)"
     ],
     "deny": []
   }

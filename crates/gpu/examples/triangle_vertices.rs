@@ -75,7 +75,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             } = renderer
                 .create_device(monarch_gpu::DeviceCreateDesc::default()
                     .device_id(device_id.unwrap())
-                    .dispatcher_descs(vec![
+                    .dispatcher_descs(&[
                         monarch_gpu::DispatcherDesc::default()
                             .capabilities(monarch_gpu::DispatchCapabilities::Graphics
                                 | monarch_gpu::DispatchCapabilities::Present)
@@ -96,7 +96,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .create_pipeline(&monarch_gpu::PipelineDesc::default()
                     .debug_name("triangle".to_string())
                     .pipeline_type(monarch_gpu::PipelineType::Graphics)
-                    .stages(vec![
+                    .stages(&[
                         monarch_gpu::ShaderEntry::default()
                             .stage(monarch_gpu::ShaderStage::Vertex)
                             .byte_code(include_bytes!("shaders/bin/triangle_vertices.vert.spv")),
@@ -105,12 +105,12 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                             .byte_code(include_bytes!("shaders/bin/triangle.frag.spv")),
                     ])
                     .graphics_state(monarch_gpu::GraphicsStateDesc::default()
-                        .color_formats(vec![swapchain.image_format()])
-                        .buffer_bindings(vec![
+                        .color_formats(&[swapchain.image_format()])
+                        .buffer_bindings(&[
                             monarch_gpu::BufferBinding::default()
                                 .stride(std::mem::size_of::<Vertex>() as _)
                                 .input_rate(monarch_gpu::InputRate::Vertex)
-                                .attributes(vec![
+                                .attributes(&[
                                     monarch_gpu::BufferAttributes::default()
                                         .offset(offset_of!(Vertex, pos) as u32)
                                         .format(monarch_gpu::ImageFormat::R32G32B32A32Float),
@@ -171,7 +171,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 let pass_renderer = span
                     .begin_rendering(monarch_gpu::PassRendererDesc::default()
                         .draw_area(monarch_gpu::DrawArea::default().draw_count(1))
-                        .color_attachments(vec![span_image]))
+                        .color_attachments(&[span_image]))
                     .expect("Failed to begin rendering");
 
                 pass_renderer

@@ -488,26 +488,24 @@ impl Default for DepthTarget {
 /// Enables advanced rendering techniques like deferred shading by allowing
 /// multiple subpasses to share attachment data efficiently.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
-pub struct SubpassDesc {
+pub struct SubpassDesc<'a> {
     /// Whether this subpass writes to the depth/stencil attachment
     pub depth_target: bool,
     /// Whether this subpass reads from the depth attachment as input (for techniques like depth peeling)
     pub depth_input: bool,
     /// Indices of color attachments this subpass renders to
-    #[builder(into)]
-    pub color_targets: Vec<usize>,
+    pub color_targets: &'a [usize],
     /// Indices of color attachments this subpass reads as input (for deferred shading, post-processing)
-    #[builder(into)]
-    pub color_inputs: Vec<usize>,
+    pub color_inputs: &'a [usize],
 }
 
-impl Default for SubpassDesc {
+impl Default for SubpassDesc<'_> {
     fn default() -> Self {
         Self {
             depth_target: false,
             depth_input: false,
-            color_targets: Vec::new(),
-            color_inputs: Vec::new(),
+            color_targets: &[],
+            color_inputs: &[],
         }
     }
 }
@@ -558,21 +556,20 @@ impl Default for DrawArea {
 /// Defines the complete rendering setup including draw area, color targets,
 /// and optional depth buffer. Used with `begin_rendering()` to start a render pass.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
-pub struct PassRendererDesc {
+pub struct PassRendererDesc<'a> {
     /// Drawing area and viewport configuration for this render pass
     pub draw_area: DrawArea,
     /// Color textures to render to (up to 8 typically supported)
-    #[builder(into)]
-    pub color_attachments: Vec<Handle<Texture>>,
+    pub color_attachments: &'a [Handle<Texture>],
     /// Optional depth/stencil texture for depth testing and stencil operations
     pub depth_stencil_attachment: Option<Handle<Texture>>,
 }
 
-impl Default for PassRendererDesc {
+impl Default for PassRendererDesc<'_> {
     fn default() -> Self {
         Self {
             draw_area: DrawArea::default(),
-            color_attachments: Vec::new(),
+            color_attachments: &[],
             depth_stencil_attachment: None,
         }
     }
