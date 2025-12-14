@@ -9,8 +9,8 @@ pub struct VertexAttribute {
     pub field_type: Type,
     pub location: u32,
     pub offset: usize,
-    pub normalized: bool,
-    pub instance_rate: bool,
+    pub _normalized: bool,
+    pub _instance_rate: bool,
 }
 
 pub struct VertexFormatData {
@@ -102,12 +102,9 @@ impl VertexFormatData {
         vertex_attr.parse_nested_meta(|meta| {
             if meta.path.is_ident("location") {
                 let value = meta.value()?;
-                match value.parse::<LitInt>()? {
-                    lit => {
-                        location = Some(lit.base10_parse()?);
-                        Ok(())
-                    }
-                }
+                let lit = value.parse::<LitInt>()?;
+                location = Some(lit.base10_parse()?);
+                Ok(())
             } else if meta.path.is_ident("normalized") {
                 if let Ok(value) = meta.value() {
                     match value.parse::<Lit>()? {
@@ -145,8 +142,8 @@ impl VertexFormatData {
             field_type,
             location,
             offset: current_offset,
-            normalized,
-            instance_rate,
+            _normalized: normalized,
+            _instance_rate: instance_rate,
         }))
     }
 }

@@ -15,7 +15,7 @@ pub fn generate_vertex_format_impl(vertex_data: &VertexFormatData) -> TokenStrea
             .unwrap_or_else(|err| err.to_compile_error());
         
         quote! {
-            monarch_mesh::VertexAttribute {
+            monarch_renderer::mesh::VertexAttribute {
                 location: #location,
                 offset: #offset,
                 format: #format,
@@ -40,8 +40,8 @@ pub fn generate_vertex_format_impl(vertex_data: &VertexFormatData) -> TokenStrea
     quote! {
         // AIDEV-NOTE: Generated VertexFormat implementation for compile-time vertex layout validation
 
-        impl monarch_mesh::VertexFormat for #struct_name {
-            const ATTRIBUTES: &'static [monarch_mesh::VertexAttribute] = &[
+        impl monarch_renderer::mesh::VertexFormat for #struct_name {
+            const ATTRIBUTES: &'static [monarch_renderer::mesh::VertexAttribute] = &[
                 #(#attributes),*
             ];
 

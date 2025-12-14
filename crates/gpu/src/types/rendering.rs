@@ -487,7 +487,7 @@ impl Default for DepthTarget {
 /// Defines which attachments a subpass reads from and writes to.
 /// Enables advanced rendering techniques like deferred shading by allowing
 /// multiple subpasses to share attachment data efficiently.
-#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Default, monarch_builder_macro::ChainableBuilder)]
 pub struct SubpassDesc<'a> {
     /// Whether this subpass writes to the depth/stencil attachment
     pub depth_target: bool,
@@ -497,17 +497,6 @@ pub struct SubpassDesc<'a> {
     pub color_targets: &'a [usize],
     /// Indices of color attachments this subpass reads as input (for deferred shading, post-processing)
     pub color_inputs: &'a [usize],
-}
-
-impl Default for SubpassDesc<'_> {
-    fn default() -> Self {
-        Self {
-            depth_target: false,
-            depth_input: false,
-            color_targets: &[],
-            color_inputs: &[],
-        }
-    }
 }
 
 /// Viewport transformation configuration for screen space mapping
@@ -555,7 +544,7 @@ impl Default for DrawArea {
 ///
 /// Defines the complete rendering setup including draw area, color targets,
 /// and optional depth buffer. Used with `begin_rendering()` to start a render pass.
-#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Default, monarch_builder_macro::ChainableBuilder)]
 pub struct PassRendererDesc<'a> {
     /// Drawing area and viewport configuration for this render pass
     pub draw_area: DrawArea,
@@ -563,16 +552,6 @@ pub struct PassRendererDesc<'a> {
     pub color_attachments: &'a [Handle<Texture>],
     /// Optional depth/stencil texture for depth testing and stencil operations
     pub depth_stencil_attachment: Option<Handle<Texture>>,
-}
-
-impl Default for PassRendererDesc<'_> {
-    fn default() -> Self {
-        Self {
-            draw_area: DrawArea::default(),
-            color_attachments: &[],
-            depth_stencil_attachment: None,
-        }
-    }
 }
 
 impl Default for Viewport {

@@ -134,18 +134,10 @@ impl Default for DeviceExtensions {
 ///
 /// This structure is populated during device creation based on hardware availability
 /// and the requested extensions configuration.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DeviceCapabilities {
     /// Whether mesh shaders are available and enabled.
     pub mesh_shaders: bool,
-}
-
-impl Default for DeviceCapabilities {
-    fn default() -> Self {
-        Self {
-            mesh_shaders: false,
-        }
-    }
 }
 
 /// Configuration for creating a logical graphics device.
@@ -154,7 +146,7 @@ impl Default for DeviceCapabilities {
 /// providing a cleaner API with sensible defaults. The device creation process
 /// will establish command queues based on the dispatcher descriptors and enable
 /// requested extensions if available on the hardware.
-#[derive(Debug, Clone, PartialEq, Eq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, monarch_builder_macro::ChainableBuilder)]
 pub struct DeviceCreateDesc<'a> {
     /// ID of the physical device to use for creating the logical device.
     /// This should match a `device_id` from `DeviceDetails` returned by `enumerate_devices()`.
@@ -165,16 +157,6 @@ pub struct DeviceCreateDesc<'a> {
     /// Configuration for optional renderer extensions.
     /// Controls which advanced GPU features to attempt to enable.
     pub extensions: DeviceExtensions,
-}
-
-impl Default for DeviceCreateDesc<'_> {
-    fn default() -> Self {
-        Self {
-            device_id: 0,
-            dispatcher_descs: &[],
-            extensions: DeviceExtensions::default(),
-        }
-    }
 }
 
 /// Configuration for initializing the graphics renderer.

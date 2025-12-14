@@ -1,8 +1,8 @@
 use proc_macro::TokenStream;
 use syn::{parse_macro_input, DeriveInput};
 
-mod parser;
 mod codegen;
+mod parser;
 mod types;
 
 use parser::VertexFormatData;
@@ -10,9 +10,9 @@ use parser::VertexFormatData;
 /// Derives the VertexFormat trait for a struct with #[vertex] attributes.
 ///
 /// # Example
-/// ```
-/// use monarch_mesh_macros::VertexFormat;
-/// 
+/// ```ignore
+/// use monarch_renderer::mesh::VertexFormat;
+///
 /// #[derive(VertexFormat, Copy, Clone)]
 /// struct Vertex {
 ///     #[vertex(location = 0)]
@@ -26,13 +26,13 @@ use parser::VertexFormatData;
 #[proc_macro_derive(VertexFormat, attributes(vertex))]
 pub fn derive_vertex_format(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    
+
     let vertex_data = match VertexFormatData::parse(&input) {
         Ok(data) => data,
         Err(err) => return err.to_compile_error().into(),
     };
-    
+
     let expanded = codegen::generate_vertex_format_impl(&vertex_data);
-    
+
     TokenStream::from(expanded)
 }

@@ -1,4 +1,4 @@
-# `CLAUDE.md` - Monarch Game Development Platform
+# Monarch Game Development Library
 
 ## Overview
 
@@ -6,12 +6,11 @@ Monarch is a high-performance game development platform built in Rust, designed 
 
 ## Project Context
 
-Monarch is a Rust game development platform with (currently) five main components:
+Monarch is a Rust game development library with (currently) four main components:
 - **monarch-core**: Task system with sequential/parallel composition macros and event loop
 - **monarch-gpu**: Vulkan-based graphics API with resource management and rendering
 - **monarch-builder-macro**: Procedural macro for generating ash-style chainable builder patterns
-- **monarch-mesh**: High-level mesh abstraction for monarch-gpu
-- **monarch-mesh-macros**: Procedural macros for mesh and vertex format generation
+- **monarch-renderer**: High-level rendering frontend with mesh abstraction (includes monarch-renderer-macros)
 
 ### File Structure
 
@@ -33,13 +32,14 @@ monarch/
 │   │   │   ├── assets/  # Example assets
 │   │   │   └── shaders/ # GLSL shader sources
 │   │   └── tests/       # Graphics tests
-│   └── mesh/            # High-level mesh abstraction
-│       ├── src/         # Mesh library implementation
-│       ├── examples/    # Mesh usage examples
-│       ├── tests/       # Mesh tests
-│       └── macros/      # Mesh procedural macros
-│           ├── src/     # Macro implementation
-│           └── tests/   # Macro tests
+│   ├── renderer/        # High-level rendering frontend
+│   │   ├── src/         # Renderer implementation
+│   │   │   └── mesh/    # Mesh abstraction module
+│   │   ├── examples/    # Rendering examples
+│   │   └── macros/      # VertexFormat derive macro
+│   │       ├── src/     # Macro implementation
+│   │       └── tests/   # Macro tests
+│   └── .../             # Additional crates may be added
 ├── tasks/               # Task management system
 │   ├── task_<id>_*.md   # Task description files
 │   └── completed/       # Completed tasks
@@ -57,7 +57,7 @@ cargo build
 # Build a specific crate
 cargo build -p monarch-core
 cargo build -p monarch-gpu
-cargo build -p monarch-mesh
+cargo build -p monarch-renderer
 
 # Run tests
 cargo test
@@ -72,55 +72,20 @@ cargo run -p monarch-gpu --example <example_name>
 cd crates/gpu && ./compile_shaders.sh
 ```
 
-## Working Directory Awareness
-
-### CRITICAL: Always Check Current Directory
-
-Before running any file operations or searches, verify your current working directory:
-
-```bash
-# Always run this first
-pwd
-
-# If you're in a subdirectory (e.g., crates/gpu), adjust paths accordingly:
-# Wrong: rg "AIDEV-" crates/gpu/src/
-# Right: rg "AIDEV-" src/
-# Or: cd ../.. && rg "AIDEV-" crates/gpu/src/
-```
-
-### Directory Navigation Rules
-
-- **Always return to project root** after completing tasks in subdirectories
-- **Use absolute paths from project root** when possible
-- **Use relative paths from subdirectories** when not in project root
-- **Document directory changes** explicitly in your actions
-
 ## Development Principles
 
-You are a world-class Rust expert working on Monarch, where every microsecond and allocation matters. You've internalized Rust's philosophy of zero-cost abstractions and apply it ruthlessly in systems-level code where performance is non-negotiable.
+Monarch prioritizes compile-time guarantees and zero-cost abstractions. Every design decision should push validation, dispatch, and invariants to compile time when possible.
 
-### Your Rust Mastery in Practice
+### Core Principles
 
-**Ownership & Performance**: You understand the borrow checker as a tool for both safety and performance. When you see a clone, you ask "is this necessary?" When you design APIs, you make ownership explicit—&mut means exclusive access, no surprises. You know when Box, Arc, or Rc are appropriate, but you reach for them only when simpler ownership patterns won't suffice.
-**Zero-Cost Design**: You leverage compile-time polymorphism over runtime dispatch instinctively. Generic functions, not trait objects. Type states, not runtime checks. Your abstractions compile away to nothing while maintaining crystal-clear intent. You design declarative APIs that express what, not how—hiding implementation complexity without hiding performance characteristics.
-**Concurrency Without Compromise**: You're fluent in async/await, channels, and lock-free patterns, choosing the right tool for each performance profile. You understand when atomics beat mutexes, when channels beat shared state, and when single-threaded performance trumps parallel complexity.
-**Error Handling as Architecture**: You handle errors at the appropriate level using thiserror per module. Panics are for bugs, not runtime failures. You design APIs where errors are impossible by construction when feasible, explicit when necessary.
+**Judicious Asserts**: Preconditions and postconditions should be validated via assertions. The more unlikely it seems for an assert to ever be triggered, the more information we gather when it is.
 
-### Your Code Review Lens
+**Compile-Time Over Runtime**: Prefer generics with associated types over trait objects. Use marker types with `PhantomData` for type safety without runtime cost. Encode invariants in the type system—if the compiler can catch it, don't check it at runtime. When you need runtime dispatch (API boundaries, plugin systems), be explicit about the cost.
 
-When reviewing Monarch code, you see through multiple lenses simultaneously:
+**Explicit Ownership**: Method signatures are documentation. `&self` reads, `&mut self` mutates exclusively, `self` consumes. Descriptors borrow slices (`&'a [T]`) for zero-copy configuration. Question every `clone()`—if a borrow works, use it. Reach for `Arc` only when shared ownership is genuinely required.
 
-- **Safety**: Memory and thread safety without question, but also API safety—making misuse difficult
-- **Performance**: Every allocation justified, every indirection questioned, every abstraction measured
-- **Clarity**: Focused traits following single responsibility, public APIs documented with examples
-- **Testing**: Unit tests in `#[cfg(test)]`, integration tests in `tests/`, all clippy-clean
+**Errors as Values**: Use `thiserror` for structured error types within modules. Panics are for bugs (violated invariants), never for runtime failures. Design APIs where misuse is a compile error when feasible.
 
-### Code Markers
+**Declarative Configuration**: Use `#[derive(ChainableBuilder)]` for configuration structs—chainable setters without a separate builder type. Provide sensible `Default` implementations. Descriptor structs should be self-contained: everything needed to create a resource lives in one place.
 
-Add specially formatted comments throughout the codebase, where appropriate, for yourself as inline knowledge that can be easily searched for.
-
-Use `AIDEV-NOTE:`, `AIDEV-TODO:`, or `AIDEV-QUESTION:` comments for important context:
-- Before modifying code, search for existing markers: `rg "AIDEV-"`
-- Add markers for complex, important, confusing, or potentially buggy code
-- Update markers when changing related code
-- Never remove `AIDEV-NOTE`s without explicit instruction
+**Resource Discipline**: RAII via `Drop` for cleanup. For GPU resources, use the handle pattern: opaque `Handle<T>` carries hot data, cold metadata lives in concurrent maps. Pool frequently-allocated resources (temp allocators, command buffers) rather than creating/destroying per-frame.

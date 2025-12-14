@@ -1,5 +1,5 @@
-use crate::traits::VertexFormat;
-use crate::desc::{MeshIndices, MeshUsage, IndexType};
+use super::traits::VertexFormat;
+use super::desc::{MeshIndices, MeshUsage, IndexType};
 use monarch_gpu::{Handle, Buffer};
 use std::marker::PhantomData;
 
@@ -11,19 +11,19 @@ use std::marker::PhantomData;
 pub struct Mesh<V: VertexFormat> {
     /// Handle to the vertex buffer on the GPU
     pub vertex_buffer: Handle<Buffer>,
-    
+
     /// Optional index data for indexed meshes
     pub indices: Option<IndexData>,
-    
+
     /// Number of vertices in the mesh
     pub vertex_count: u32,
-    
+
     /// Usage pattern for update optimization
     pub usage: MeshUsage,
-    
+
     /// Debug name for identification
     pub debug_name: Option<String>,
-    
+
     /// Phantom data to enforce vertex format at compile time
     _phantom: PhantomData<V>,
 }
@@ -50,7 +50,7 @@ impl IndexData {
             index_type,
         }
     }
-    
+
     /// Get the number of primitives this index buffer represents (assuming triangles)
     pub fn primitive_count(&self) -> u32 {
         self.count / 3
@@ -60,15 +60,15 @@ impl IndexData {
 impl<V: VertexFormat> Mesh<V> {
     /// Create a new mesh from GPU buffer handles.
     ///
-    /// This is typically called internally by ResourceManager::create_mesh.
+    /// This is typically called internally by Renderer::create_mesh.
     /// Most users should use MeshDesc and the builder pattern instead.
     pub fn new(
         vertex_buffer: Handle<Buffer>,
         index_buffer: Option<Handle<Buffer>>,
         vertex_count: u32,
-        indices: Option<&MeshIndices>,
+        indices: Option<MeshIndices<'_>>,
         usage: MeshUsage,
-        debug_name: Option<String>,
+        debug_name: Option<&str>,
     ) -> Self {
         let index_data = match (index_buffer, indices) {
             (Some(buffer), Some(indices)) => Some(IndexData::new(
@@ -78,22 +78,22 @@ impl<V: VertexFormat> Mesh<V> {
             )),
             _ => None,
         };
-        
+
         Self {
             vertex_buffer,
             indices: index_data,
             vertex_count,
             usage,
-            debug_name,
+            debug_name: debug_name.map(String::from),
             _phantom: PhantomData,
         }
     }
-    
+
     /// Returns true if this is an indexed mesh
     pub fn is_indexed(&self) -> bool {
         self.indices.is_some()
     }
-    
+
     /// Get the number of primitives this mesh will render
     pub fn primitive_count(&self) -> u32 {
         match &self.indices {
@@ -101,12 +101,12 @@ impl<V: VertexFormat> Mesh<V> {
             None => self.vertex_count / 3, // Assuming triangles
         }
     }
-    
+
     /// Get the vertex format binding description for pipeline compatibility
-    pub fn vertex_binding(&self) -> monarch_gpu::types::shaders::BufferBinding {
+    pub fn vertex_binding(&self) -> monarch_gpu::types::shaders::BufferBinding<'_> {
         V::binding_desc()
     }
-    
+
     /// Get the stride (size in bytes) of a single vertex
     pub fn vertex_stride(&self) -> u32 {
         V::stride()
@@ -114,7 +114,7 @@ impl<V: VertexFormat> Mesh<V> {
 }
 
 /// Specialized mesh types for different use cases
-
+///
 /// Static mesh that never changes after creation (optimal for world geometry)
 pub type StaticMesh<V> = Mesh<V>;
 
@@ -129,16 +129,16 @@ pub type StreamingMesh<V> = Mesh<V>;
 pub enum MeshError {
     #[error("Empty vertex data provided")]
     EmptyVertices,
-    
+
     #[error("Vertex buffer creation failed: {0}")]
     VertexBufferCreation(String),
-    
+
     #[error("Index buffer creation failed: {0}")]
     IndexBufferCreation(String),
-    
+
     #[error("Invalid index data: {0}")]
     InvalidIndices(String),
-    
+
     #[error("Mesh update failed: {0}")]
     UpdateFailed(String),
 }

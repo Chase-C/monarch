@@ -108,11 +108,11 @@ impl<L: DispatcherList> Device<L> for VulkanDevice<L> {
                     shared: Arc::new(DispatcherShared {
                         device:       self.shared.clone(),
                         allocator: allocator.clone(),
-                        capabilities: slot.capabilities,
-                        priority:     slot.priority,
+                        _capabilities: slot.capabilities,
+                        _priority:     slot.priority,
                         queue,
                         family_index: slot.queue_family,
-                        queue_index:  slot.queue_index,
+                        _queue_index:  slot.queue_index,
                         temp_allocator_pool: RwLock::new(Vec::new()),
                         temp_allocator_block_size: 16 * 1024 * 1024, // 16MB blocks
                         frames:     RwLock::new(frames),

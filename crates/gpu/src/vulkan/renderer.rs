@@ -52,7 +52,7 @@ pub(crate) struct DeviceShared {
     pub(crate) renderer: Arc<RendererShared>,
     pub(crate) device: ash::Device,
     pub(crate) physical_device: vk::PhysicalDevice,
-    pub(crate) memory_properties: vk::PhysicalDeviceMemoryProperties,
+    pub(crate) _memory_properties: vk::PhysicalDeviceMemoryProperties,
     pub(crate) resources: VulkanResources,
     pub(crate) mesh_shader_ext: Option<mesh_shader::Device>,
     pub(crate) capabilities: DeviceCapabilities,
@@ -234,7 +234,8 @@ impl VulkanRenderer {
     }
 
     // AIDEV-NOTE: Validates that all required device features are supported by the physical device
-    fn validate_device_features(
+    #[allow(dead_code)]
+    fn _validate_device_features(
         instance: &ash::Instance,
         physical_device: vk::PhysicalDevice,
     ) -> Result<(), DeviceCreationError> {
@@ -330,7 +331,7 @@ impl Renderer for VulkanRenderer {
 
         Ok(VulkanSurface {
             shared: Arc::new(SurfaceShared {
-                renderer: Arc::clone(&self.renderer),
+                _renderer: Arc::clone(&self.renderer),
                 surface_loader: surface::Instance::new(&self.renderer.entry, &self.renderer.instance),
                 surface,
             }),
@@ -480,7 +481,7 @@ impl Renderer for VulkanRenderer {
                 let properties = self.renderer.instance.get_physical_device_properties(**device);
                 properties.device_id == device_id
             })
-            .expect(&("Could not find device with id ".to_string() + &device_id.to_string()));
+            .unwrap_or_else(|| panic!("Could not find device with id {device_id}"));
 
         let mut queue_slots = Vec::<QueueDesc>::new();
         let mut queue_families = 0;
@@ -503,7 +504,7 @@ impl Renderer for VulkanRenderer {
                             capabilities,
                             priority: Priority::High,
                             queue_family: index as u32,
-                            queue_index: idx as u32,
+                            queue_index: idx,
                         });
                     });
                 });
@@ -582,7 +583,7 @@ impl Renderer for VulkanRenderer {
         let queue_create_infos = just_priorities
             .iter()
             .enumerate()
-            .filter(|(_, priorities)| priorities.len() > 0)
+            .filter(|(_, priorities)| !priorities.is_empty())
             .map(|(idx, priorities)| {
                 vk::DeviceQueueCreateInfo::default()
                     .queue_family_index(idx as _)
@@ -710,7 +711,7 @@ impl Renderer for VulkanRenderer {
 
         let device_shared = Arc::new(DeviceShared {
             device,
-            memory_properties,
+            _memory_properties: memory_properties,
             renderer: self.renderer.clone(),
             physical_device: *physical_device,
             resources: VulkanResources::default(),
@@ -775,13 +776,13 @@ impl Renderer for VulkanRenderer {
                         device_shared.resources.semaphores.insert(
                             image_acquired_handle.data(),
                             SemaphoreMetadata {
-                                debug_name: Some("image_acquired".to_string()),
+                                _debug_name: Some("image_acquired".to_string()),
                             }
                         );
                         device_shared.resources.semaphores.insert(
                             render_finished_handle.data(),
                             SemaphoreMetadata {
-                                debug_name: Some("render_finished".to_string()),
+                                _debug_name: Some("render_finished".to_string()),
                             }
                         );
 
@@ -797,15 +798,16 @@ impl Renderer for VulkanRenderer {
                     })
                     .collect::<Result<VecDeque<_>, Box<dyn Error>>>()?;
 
+                #[allow(clippy::arc_with_non_send_sync)]
                 Ok(VulkanDispatcher {
                     shared: Arc::new(DispatcherShared {
                         device: device_shared.clone(),
                         allocator: allocator.clone(),
-                        capabilities: slot.capabilities,
-                        priority: slot.priority,
+                        _capabilities: slot.capabilities,
+                        _priority: slot.priority,
                         queue,
                         family_index: slot.queue_family,
-                        queue_index: slot.queue_index,
+                        _queue_index: slot.queue_index,
                         temp_allocator_pool: RwLock::new(Vec::new()),
                         temp_allocator_block_size: 16 * 1024 * 1024, // 16MB blocks
                         spans: RwLock::new(frames),
@@ -839,15 +841,31 @@ impl Renderer for VulkanRenderer {
                 .get_physical_device_surface_formats(resource_manager.device.physical_device, surface.shared.surface)?
         };
 
+        let surface_capabilities = unsafe {
+            surface
+                .shared
+                .surface_loader
+                .get_physical_device_surface_capabilities(resource_manager.device.physical_device, surface.shared.surface)?
+        };
+
         let selected_format = surface_formats
             .iter()
             .find(|format| format.format == create_desc.format.into())
             .expect("Could not find suitable surface format");
 
+        // Clamp image count to surface limits
+        let image_count = create_desc.image_count
+            .max(surface_capabilities.min_image_count)
+            .min(if surface_capabilities.max_image_count == 0 {
+                u32::MAX
+            } else {
+                surface_capabilities.max_image_count
+            });
+
         let swapchain_loader = swapchain::Device::new(&self.renderer.instance, &resource_manager.device.device);
         let swapchain_builder = vk::SwapchainCreateInfoKHR::default()
             .surface(surface.shared.surface)
-            .min_image_count(create_desc.image_count)
+            .min_image_count(image_count)
             .image_color_space(selected_format.color_space)
             .image_format(create_desc.format.into())
             .image_extent(create_desc.extent.into())
@@ -915,17 +933,17 @@ impl Renderer for VulkanRenderer {
                 resource_manager.device.resources.textures.insert(
                     (image_handle.data() as [u64; 2])[0], // Use primary handle (image_view) as key
                     TextureMetadata {
-                        allocation: None,
+                        _allocation: None,
                         format: create_desc.format.into(),
                         sampler: None,
                         image: *image,
-                        debug_name: Some(format!("swapchain_image_{}", idx)),
+                        _debug_name: Some(format!("swapchain_image_{}", idx)),
                         swapchain_image: true,
                     }
                 );
 
                 SwapchainImage {
-                    image: image.clone(),
+                    image: *image,
                     image_handle,
                     image_view,
                     image_extent: create_desc.extent.into(),
@@ -939,10 +957,10 @@ impl Renderer for VulkanRenderer {
                 swapchain,
                 swapchain_loader,
                 device: resource_manager.device.clone(),
-                surface: surface.shared.clone(),
+                _surface: surface.shared.clone(),
                 image_format: create_desc.format.into(),
                 image_usage: create_desc.usage.into(),
-                image_extent: create_desc.extent.into(),
+                _image_extent: create_desc.extent.into(),
                 images: RwLock::new(swapchain_images),
                 recreated: atomic::AtomicBool::new(false),
             }),
@@ -1029,7 +1047,7 @@ unsafe extern "system" fn vulkan_debug_callback(
     _user_data: *mut std::os::raw::c_void,
 ) -> vk::Bool32 {
     let callback_data = *p_callback_data;
-    let message_id_number: i32 = callback_data.message_id_number as i32;
+    let message_id_number: i32 = callback_data.message_id_number;
 
     let message_id_name = if callback_data.p_message_id_name.is_null() {
         Cow::from("")

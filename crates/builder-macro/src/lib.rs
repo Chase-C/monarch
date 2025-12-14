@@ -77,8 +77,8 @@ fn generate_builder_impl(input: &DeriveInput) -> syn::Result<proc_macro2::TokenS
         let setter_name = field_attrs.name.unwrap_or_else(|| {
             // Remove leading underscore if present (for unused fields)
             let name_str = field_name.to_string();
-            if name_str.starts_with('_') {
-                syn::Ident::new(&name_str[1..], field_name.span())
+            if let Some(stripped) = name_str.strip_prefix('_') {
+                syn::Ident::new(stripped, field_name.span())
             } else {
                 field_name.clone()
             }

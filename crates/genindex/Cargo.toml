@@ -1,0 +1,8 @@
+[package]
+name = "monarch-genindex"
+version = "0.1.0"
+authors = ["Chase Cummings <chaseecummings@gmail.com>"]
+edition = "2021"
+description = "Lightweight generational index allocator for SoA data structures"
+
+[dependencies]

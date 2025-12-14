@@ -1,5 +1,5 @@
-use monarch_mesh_macros::VertexFormat;
-use monarch_mesh::VertexFormat as VertexFormatTrait;
+use monarch_renderer_macros::VertexFormat;
+use monarch_renderer::mesh::VertexFormat as VertexFormatTrait;
 use monarch_gpu::types::rendering::ImageFormat;
 
 #[derive(VertexFormat, Copy, Clone)]
@@ -29,14 +29,14 @@ struct ComplexVertex {
 #[test]
 fn test_simple_vertex_attributes() {
     assert_eq!(SimpleVertex::ATTRIBUTES.len(), 2);
-    
+
     // Check position attribute
     let pos_attr = &SimpleVertex::ATTRIBUTES[0];
     assert_eq!(pos_attr.location, 0);
     assert_eq!(pos_attr.offset, 0);
     assert_eq!(pos_attr.format, ImageFormat::R32G32B32Float);
-    
-    // Check color attribute  
+
+    // Check color attribute
     let color_attr = &SimpleVertex::ATTRIBUTES[1];
     assert_eq!(color_attr.location, 1);
     assert_eq!(color_attr.offset, 12); // 3 * f32 = 12 bytes
@@ -54,11 +54,11 @@ fn test_binding_descriptor() {
     let binding = SimpleVertex::binding_desc();
     assert_eq!(binding.stride, SimpleVertex::stride());
     assert_eq!(binding.attributes.len(), 2);
-    
+
     // Verify attributes match our expectations
     assert_eq!(binding.attributes[0].offset, 0);
     assert_eq!(binding.attributes[0].format, ImageFormat::R32G32B32Float);
-    
+
     assert_eq!(binding.attributes[1].offset, 12);
     assert_eq!(binding.attributes[1].format, ImageFormat::R32G32B32A32Float);
 }
@@ -66,14 +66,14 @@ fn test_binding_descriptor() {
 #[test]
 fn test_complex_vertex_layout() {
     assert_eq!(ComplexVertex::ATTRIBUTES.len(), 6);
-    
+
     // Verify locations are correct
     let locations: Vec<u32> = ComplexVertex::ATTRIBUTES.iter().map(|a| a.location).collect();
     assert_eq!(locations, vec![0, 1, 2, 3, 4, 5]);
-    
+
     // Verify position offset
     assert_eq!(ComplexVertex::ATTRIBUTES[0].offset, 0);
-    
+
     // Verify color attribute (last one) has u8 format
     let color_attr = &ComplexVertex::ATTRIBUTES[5];
     assert_eq!(color_attr.format, ImageFormat::R8G8B8A8Unorm);
@@ -83,13 +83,13 @@ fn test_complex_vertex_layout() {
 fn test_vertex_trait_bounds() {
     // This test ensures our generated implementations have the right trait bounds
     fn check_vertex_format<T: VertexFormatTrait>() {}
-    
+
     check_vertex_format::<SimpleVertex>();
     check_vertex_format::<ComplexVertex>();
-    
+
     // Test Send + Sync bounds (required for GPU usage)
     fn check_send_sync<T: Send + Sync>() {}
-    
+
     check_send_sync::<SimpleVertex>();
     check_send_sync::<ComplexVertex>();
 }
