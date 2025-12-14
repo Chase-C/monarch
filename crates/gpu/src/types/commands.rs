@@ -122,6 +122,53 @@ impl MeshDrawDesc<'_> {
     }
 }
 
+/// Descriptor for indirect indexed draw calls with GPU-driven count.
+///
+/// Used for GPU-driven rendering where draw commands and counts are stored
+/// in GPU buffers, typically after GPU culling. Uses `vkCmdDrawIndexedIndirectCount`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
+pub struct IndirectDrawDesc<'a> {
+    /// Graphics shader pipeline for rendering
+    pub shader: Handle<Shader>,
+    /// Buffer containing draw commands (array of DrawIndexedIndirectCommand)
+    pub draw_buffer: Handle<Buffer>,
+    /// Byte offset into the draw buffer
+    pub draw_offset: u64,
+    /// Buffer containing the actual draw count (single u32)
+    pub count_buffer: Handle<Buffer>,
+    /// Byte offset into the count buffer
+    pub count_offset: u64,
+    /// Maximum number of draws to execute (safety limit)
+    pub max_draw_count: u32,
+    /// Size of each draw command in bytes (typically 20 for DrawIndexedIndirectCommand)
+    pub stride: u32,
+    /// Optional vertex buffer for indexed rendering
+    #[builder(into)]
+    pub vertex_buffer: Option<Handle<Buffer>>,
+    /// Optional index buffer for indexed rendering
+    #[builder(into)]
+    pub index_buffer: Option<Handle<Buffer>>,
+    /// Resource bind groups for shader data access
+    pub bind_groups: &'a [Handle<BindGroup>],
+}
+
+impl Default for IndirectDrawDesc<'_> {
+    fn default() -> Self {
+        Self {
+            shader: Handle::default(),
+            draw_buffer: Handle::default(),
+            draw_offset: 0,
+            count_buffer: Handle::default(),
+            count_offset: 0,
+            max_draw_count: 0,
+            stride: 20, // sizeof(VkDrawIndexedIndirectCommand)
+            vertex_buffer: None,
+            index_buffer: None,
+            bind_groups: &[],
+        }
+    }
+}
+
 /// Descriptor for compute shader dispatch operations.
 ///
 /// Defines how to execute a compute shader, including the number of workgroups

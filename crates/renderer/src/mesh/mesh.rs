@@ -1,5 +1,6 @@
 use super::traits::VertexFormat;
 use super::desc::{MeshIndices, MeshUsage, IndexType};
+use crate::gpu_driven::BoundingSphere;
 use monarch_gpu::{Handle, Buffer};
 use std::marker::PhantomData;
 
@@ -20,6 +21,9 @@ pub struct Mesh<V: VertexFormat> {
 
     /// Usage pattern for update optimization
     pub usage: MeshUsage,
+
+    /// Bounding sphere for frustum culling
+    pub bounds: BoundingSphere,
 
     /// Debug name for identification
     pub debug_name: Option<String>,
@@ -68,6 +72,7 @@ impl<V: VertexFormat> Mesh<V> {
         vertex_count: u32,
         indices: Option<MeshIndices<'_>>,
         usage: MeshUsage,
+        bounds: BoundingSphere,
         debug_name: Option<&str>,
     ) -> Self {
         let index_data = match (index_buffer, indices) {
@@ -84,9 +89,15 @@ impl<V: VertexFormat> Mesh<V> {
             indices: index_data,
             vertex_count,
             usage,
+            bounds,
             debug_name: debug_name.map(String::from),
             _phantom: PhantomData,
         }
+    }
+
+    /// Get the bounding sphere for this mesh.
+    pub fn bounds(&self) -> &BoundingSphere {
+        &self.bounds
     }
 
     /// Returns true if this is an indexed mesh

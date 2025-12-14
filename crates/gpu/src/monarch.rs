@@ -570,4 +570,22 @@ pub trait PassRenderer {
         &self,
         draw_desc: &types::MeshDrawDesc,
     ) -> Result<(), Box<dyn Error>>;
+
+    /// Record an indirect indexed draw command with GPU-driven count.
+    ///
+    /// This records a draw call that reads draw parameters and count from GPU buffers,
+    /// enabling GPU-driven rendering workflows where culling is performed on the GPU.
+    /// Uses `vkCmdDrawIndexedIndirectCount` internally.
+    ///
+    /// # Arguments
+    ///
+    /// * `draw_desc` - Description of indirect draw parameters including buffers
+    ///
+    /// # Returns
+    ///
+    /// Success or error if draw recording fails
+    fn draw_indirect(
+        &self,
+        draw_desc: &types::IndirectDrawDesc,
+    ) -> Result<(), Box<dyn Error>>;
 }

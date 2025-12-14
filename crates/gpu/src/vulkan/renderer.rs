@@ -1,4 +1,5 @@
 use ash::ext::debug_utils;
+use ash::ext::descriptor_buffer;
 use ash::ext::mesh_shader;
 use ash::khr::{buffer_device_address, dynamic_rendering, surface, swapchain, synchronization2};
 use ash::vk::{self, Handle as VkHandle};
@@ -28,13 +29,13 @@ use crate::{
 
 use super::{
     metadata::*,
+    registry::{SyncRegistry, TextureSlot},
     VulkanApi,
     allocate::VulkanAllocator,
     dispatcher::{DispatcherShared, SyncObjects, VulkanDispatchSpan, VulkanDispatcher},
     resource_manager::VulkanResourceManager,
     surface::{SurfaceShared, VulkanSurface},
     swapchain::{SwapchainImage, SwapchainShared, VulkanSwapchain},
-    // Removed unused Vulkan type imports after resource handle refactor
 };
 
 pub struct VulkanRenderer {
@@ -55,7 +56,28 @@ pub(crate) struct DeviceShared {
     pub(crate) _memory_properties: vk::PhysicalDeviceMemoryProperties,
     pub(crate) resources: VulkanResources,
     pub(crate) mesh_shader_ext: Option<mesh_shader::Device>,
+    pub(crate) descriptor_buffer_ext: descriptor_buffer::Device,
+    pub(crate) descriptor_buffer_props: DescriptorBufferProperties,
     pub(crate) capabilities: DeviceCapabilities,
+}
+
+/// Properties queried from VK_EXT_descriptor_buffer for descriptor sizing
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DescriptorBufferProperties {
+    /// Size of a combined image sampler descriptor in bytes
+    pub(crate) combined_image_sampler_descriptor_size: usize,
+    /// Size of a sampled image descriptor in bytes
+    pub(crate) sampled_image_descriptor_size: usize,
+    /// Size of a storage image descriptor in bytes
+    pub(crate) storage_image_descriptor_size: usize,
+    /// Size of a uniform buffer descriptor in bytes
+    pub(crate) uniform_buffer_descriptor_size: usize,
+    /// Size of a storage buffer descriptor in bytes
+    pub(crate) storage_buffer_descriptor_size: usize,
+    /// Size of a sampler descriptor in bytes
+    pub(crate) sampler_descriptor_size: usize,
+    /// Required alignment for descriptor buffer offsets
+    pub(crate) descriptor_buffer_offset_alignment: vk::DeviceSize,
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -66,11 +88,13 @@ struct QueueDesc {
     queue_index: u32,
 }
 
-// Lock-free metadata storage - hot data is stored in handles
+// Resource storage - bindless resources use registries, others use DashMaps
 pub(crate) struct VulkanResources {
-    // Hot data is stored in handles, these are cold metadata
-    pub(crate) buffers: DashMap<u64, BufferMetadata>,
-    pub(crate) textures: DashMap<u64, TextureMetadata>,
+    // Bindless resources use generational registries
+    pub(crate) buffers: SyncRegistry<Buffer>,
+    pub(crate) textures: SyncRegistry<Texture>,
+
+    // Non-bindless resources keep DashMap-based metadata storage
     pub(crate) shaders: DashMap<u64, ShaderMetadata>,
     pub(crate) bind_group_layouts: DashMap<u64, BindGroupLayoutMetadata>,
     pub(crate) bind_groups: DashMap<u64, BindGroupMetadata>,
@@ -80,8 +104,8 @@ pub(crate) struct VulkanResources {
 impl Default for VulkanResources {
     fn default() -> Self {
         Self {
-            buffers: DashMap::new(),
-            textures: DashMap::new(),
+            buffers: SyncRegistry::<Buffer>::new(1024),
+            textures: SyncRegistry::<Texture>::new(1024),
             shaders: DashMap::new(),
             bind_group_layouts: DashMap::new(),
             bind_groups: DashMap::new(),
@@ -594,6 +618,7 @@ impl Renderer for VulkanRenderer {
         // Required extensions - these must be available for device creation to succeed
         let required_extensions = vec![
             buffer_device_address::NAME.as_ptr(),
+            descriptor_buffer::NAME.as_ptr(),
             dynamic_rendering::NAME.as_ptr(),
             swapchain::NAME.as_ptr(),
             synchronization2::NAME.as_ptr(),
@@ -671,6 +696,10 @@ impl Renderer for VulkanRenderer {
             .mesh_shader(true)
             .task_shader(true);
 
+        // Descriptor buffer features
+        let mut descriptor_buffer_features = vk::PhysicalDeviceDescriptorBufferFeaturesEXT::default()
+            .descriptor_buffer(true);
+
         // Skip feature validation for now since we handle optional features at extension level
         // TODO: Could add granular feature validation here in the future if needed
 
@@ -681,7 +710,8 @@ impl Renderer for VulkanRenderer {
             .enabled_features(&features)
             .push_next(&mut dynamic_rendering_feature)
             .push_next(&mut synchronization2_feature)
-            .push_next(&mut buffer_device_address_feature);
+            .push_next(&mut buffer_device_address_feature)
+            .push_next(&mut descriptor_buffer_features);
 
         // Only add mesh shader features if the extension is enabled
         if enable_mesh_shaders {
@@ -709,6 +739,27 @@ impl Renderer for VulkanRenderer {
             None
         };
 
+        // Load descriptor buffer extension and query properties
+        let descriptor_buffer_ext = descriptor_buffer::Device::new(&self.renderer.instance, &device);
+        let descriptor_buffer_props = {
+            let mut props = vk::PhysicalDeviceDescriptorBufferPropertiesEXT::default();
+            let mut props2 = vk::PhysicalDeviceProperties2::default().push_next(&mut props);
+            unsafe {
+                self.renderer.instance.get_physical_device_properties2(*physical_device, &mut props2);
+            }
+            DescriptorBufferProperties {
+                combined_image_sampler_descriptor_size: props.combined_image_sampler_descriptor_size,
+                sampled_image_descriptor_size: props.sampled_image_descriptor_size,
+                storage_image_descriptor_size: props.storage_image_descriptor_size,
+                uniform_buffer_descriptor_size: props.uniform_buffer_descriptor_size,
+                storage_buffer_descriptor_size: props.storage_buffer_descriptor_size,
+                sampler_descriptor_size: props.sampler_descriptor_size,
+                descriptor_buffer_offset_alignment: props.descriptor_buffer_offset_alignment,
+            }
+        };
+
+        debug!("Descriptor buffer properties: {:?}", descriptor_buffer_props);
+
         let device_shared = Arc::new(DeviceShared {
             device,
             _memory_properties: memory_properties,
@@ -716,6 +767,8 @@ impl Renderer for VulkanRenderer {
             physical_device: *physical_device,
             resources: VulkanResources::default(),
             mesh_shader_ext,
+            descriptor_buffer_ext,
+            descriptor_buffer_props,
             capabilities: DeviceCapabilities {
                 mesh_shaders: enable_mesh_shaders,
             },
@@ -723,7 +776,7 @@ impl Renderer for VulkanRenderer {
 
         let allocator = Arc::new(RwLock::new(Allocator::new(AllocatorCreateDesc {
             device: VulkanAllocator::new(device_shared.clone(), device_shared.physical_device),
-            buffer_device_address: false,
+            buffer_device_address: true,
             allocation_sizes: Default::default(),
         })));
 
@@ -926,21 +979,16 @@ impl Renderer for VulkanRenderer {
                         .unwrap()
                 };
 
-                // Create handle with image_view as primary, image as secondary
-                let image_handle = Handle::new([VkHandle::as_raw(image_view), VkHandle::as_raw(*image)]);
-
-                // Store metadata in DashMap
-                resource_manager.device.resources.textures.insert(
-                    (image_handle.data() as [u64; 2])[0], // Use primary handle (image_view) as key
-                    TextureMetadata {
-                        _allocation: None,
-                        format: create_desc.format.into(),
-                        sampler: None,
-                        image: *image,
-                        _debug_name: Some(format!("swapchain_image_{}", idx)),
-                        swapchain_image: true,
-                    }
-                );
+                // Allocate handle in registry for swapchain image
+                let image_handle = resource_manager.device.resources.textures.allocate(TextureSlot {
+                    image: *image,
+                    image_view,
+                    sampler: None,
+                    allocation: None, // Swapchain images don't have separate allocations
+                    format: create_desc.format.into(),
+                    debug_name: Some(format!("swapchain_image_{}", idx)),
+                    swapchain_image: true,
+                });
 
                 SwapchainImage {
                     image: *image,
@@ -998,22 +1046,24 @@ impl Drop for DeviceShared {
                 self.device.destroy_pipeline(pipeline, None);
             });
 
-            self.resources.buffers.iter().for_each(|entry| {
-                let (handle_raw, _metadata) = entry.pair();
-                use ash::vk::Handle as VkHandle;
-                self.device.destroy_buffer(vk::Buffer::from_raw(*handle_raw), None);
+            // Cleanup buffers from registry
+            self.resources.buffers.iter_with(|registry| {
+                for (_handle, slot) in registry.iter() {
+                    self.device.destroy_buffer(slot.buffer, None);
+                    // Allocation will be freed when slot is dropped
+                }
             });
 
-            self.resources.textures.iter().for_each(|entry| {
-                let (handle_raw, metadata) = entry.pair();
-                if !metadata.swapchain_image {
-                    use ash::vk::Handle as VkHandle;
-                    self.device.destroy_image_view(vk::ImageView::from_raw(*handle_raw), None);
-                    if let Some(sampler) = metadata.sampler {
-                        self.device.destroy_sampler(sampler, None);
+            // Cleanup textures from registry
+            self.resources.textures.iter_with(|registry| {
+                for (_handle, slot) in registry.iter() {
+                    if !slot.swapchain_image {
+                        self.device.destroy_image_view(slot.image_view, None);
+                        if let Some(sampler) = slot.sampler {
+                            self.device.destroy_sampler(sampler, None);
+                        }
+                        self.device.destroy_image(slot.image, None);
                     }
-                    // Use stored image handle for proper destruction
-                    self.device.destroy_image(metadata.image, None);
                 }
             });
 

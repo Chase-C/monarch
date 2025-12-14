@@ -12,8 +12,8 @@ use crate::{allocate, monarch::ResourceManager, temp_allocator, types};
 use super::{
     VulkanApi,
     allocate::VulkanAllocator,
+    registry::{BufferSlot, TextureSlot},
     renderer::DeviceShared,
-    // Removed unused Vulkan type imports after resource handle refactor
 };
 
 #[derive(Clone)]
@@ -190,7 +190,10 @@ impl ResourceManager for VulkanResourceManager {
                 | types::Binding::UniformBuffer(buffer_handle)
                 | types::Binding::UniformTexelBuffer(buffer_handle)
                 | types::Binding::StorageTexelBuffer(buffer_handle) => {
-                    let vk_buffer: vk::Buffer = (*buffer_handle).into();
+                    // Look up buffer from registry
+                    let vk_buffer = self.device.resources.buffers
+                        .with(*buffer_handle, |slot| slot.buffer)
+                        .unwrap_or(vk::Buffer::null());
 
                     buffer_infos.push(vk::DescriptorBufferInfo {
                         buffer: vk_buffer,
@@ -204,17 +207,17 @@ impl ResourceManager for VulkanResourceManager {
                 | types::Binding::StorageImage(texture_handle)
                 | types::Binding::InputAttachment(texture_handle) => {
 
-                    // Convert handle to Vulkan objects
-                    let image_view: vk::ImageView = (*texture_handle).into();
-                    let sampler = if matches!(binding, types::Binding::Sampler(_) | types::Binding::CombinedImageSampler(_)) {
-                        // Look up sampler from texture metadata
-                        self.device.resources.textures
-                            .get(&texture_handle.data()[0])
-                            .and_then(|meta| meta.sampler)
-                            .unwrap_or(vk::Sampler::null())
-                    } else {
-                        vk::Sampler::null()
-                    };
+                    // Look up texture from registry
+                    let (image_view, sampler) = self.device.resources.textures
+                        .with(*texture_handle, |slot| {
+                            let sampler = if matches!(binding, types::Binding::Sampler(_) | types::Binding::CombinedImageSampler(_)) {
+                                slot.sampler.unwrap_or(vk::Sampler::null())
+                            } else {
+                                vk::Sampler::null()
+                            };
+                            (slot.image_view, sampler)
+                        })
+                        .unwrap_or((vk::ImageView::null(), vk::Sampler::null()));
 
                     image_infos.push(vk::DescriptorImageInfo {
                         sampler,
@@ -567,18 +570,23 @@ impl ResourceManager for VulkanResourceManager {
             )?
         };
 
+        // Get buffer device address for BDA/bindless access
+        let device_address = unsafe {
+            self.device.device.get_buffer_device_address(
+                &vk::BufferDeviceAddressInfo::default().buffer(buffer)
+            )
+        };
+
         let size = allocation.size() as u64;
 
-        // NEW: Store metadata in DashMap, return handle with embedded data
-        let handle = types::Handle::new(buffer.as_raw());
-        self.device.resources.buffers.insert(
-            handle.data(),
-            super::metadata::BufferMetadata {
-                allocation: Some(allocation),
-                _size: size,
-                _debug_name: buffer_desc.debug_name.clone(),
-            }
-        );
+        // Allocate in registry, returning generational handle
+        let handle = self.device.resources.buffers.allocate(BufferSlot {
+            buffer,
+            device_address,
+            allocation: Some(allocation),
+            size,
+            debug_name: buffer_desc.debug_name.clone(),
+        });
 
         Ok(handle)
     }
@@ -667,21 +675,16 @@ impl ResourceManager for VulkanResourceManager {
             })
             .transpose()?;
 
-        // NEW: Create handle with image_view as primary, image as secondary
-        let handle = types::Handle::new([image_view.as_raw(), image.as_raw()]);
-
-        // Store metadata (including sampler) in DashMap
-        self.device.resources.textures.insert(
-            (handle.data() as [u64; 2])[0], // Use primary handle (image_view) as key
-            super::metadata::TextureMetadata {
-                _allocation: Some(allocation),
-                format: texture_desc.format.into(),
-                sampler,
-                image,
-                _debug_name: texture_desc.debug_name.clone(),
-                swapchain_image: false,
-            }
-        );
+        // Allocate in registry, returning generational handle
+        let handle = self.device.resources.textures.allocate(TextureSlot {
+            image,
+            image_view,
+            sampler,
+            allocation: Some(allocation),
+            format: texture_desc.format.into(),
+            debug_name: texture_desc.debug_name.clone(),
+            swapchain_image: false,
+        });
 
         Ok(handle)
     }
@@ -714,17 +717,19 @@ impl ResourceManager for VulkanResourceManager {
         buffer: types::Handle<types::Buffer>,
         slice: &[T],
     ) -> Result<(), Box<dyn Error>> {
-        // Get buffer metadata for allocation access
-        let buffer_metadata = self.device.resources.buffers.get(&buffer.data())
-            .ok_or("Unable to find buffer for upload")?;
+        // Get buffer slot from registry and perform copy
+        let copy_result = self.device.resources.buffers.with(buffer, |slot| {
+            slot.allocation.as_ref().and_then(|alloc| alloc.mapped_slab()).map(|mut slab| {
+                presser::copy_from_slice_to_offset(slice, &mut slab, 0)
+            })
+        });
 
-        if let Some(mut slab) = buffer_metadata.allocation.as_ref().and_then(|alloc| alloc.mapped_slab()) {
-            presser::copy_from_slice_to_offset(slice, &mut slab, 0)?;
-        } else {
-            return Err("Buffer is not mappable".into());
+        match copy_result {
+            Some(Some(Ok(_))) => Ok(()),
+            Some(Some(Err(_))) => Err("Buffer copy failed".into()),
+            Some(None) => Err("Buffer is not mappable".into()),
+            None => Err("Unable to find buffer for upload".into()),
         }
-
-        Ok(())
     }
 
     fn capabilities(&self) -> &types::DeviceCapabilities {

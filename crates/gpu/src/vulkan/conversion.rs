@@ -224,6 +224,13 @@ impl From<types::BufferUsage> for vk::BufferUsageFlags {
             flags |= vk::BufferUsageFlags::TRANSFER_DST;
         }
 
+        if usage.contains(types::BufferUsage::Indirect) {
+            flags |= vk::BufferUsageFlags::INDIRECT_BUFFER;
+        }
+
+        // Always enable BDA for all buffers to support bindless architecture
+        flags |= vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS;
+
         flags
     }
 }
@@ -860,31 +867,11 @@ impl From<types::ImageSubresourceRange> for vk::ImageSubresourceRange {
     }
 }
 
-// Handle conversions for new zero-cost handle architecture
-
-// Buffer conversions
-impl From<types::Handle<types::Buffer>> for vk::Buffer {
-    #[inline(always)]
-    fn from(handle: types::Handle<types::Buffer>) -> Self {
-        VkHandle::from_raw(handle.data())
-    }
-}
-
-// Texture conversions - primary conversion to ImageView
-impl From<types::Handle<types::Texture>> for vk::ImageView {
-    #[inline(always)]
-    fn from(handle: types::Handle<types::Texture>) -> Self {
-        VkHandle::from_raw(handle.data()[0])
-    }
-}
-
-// Additional texture conversion for Image access
-impl From<types::Handle<types::Texture>> for vk::Image {
-    #[inline(always)]
-    fn from(handle: types::Handle<types::Texture>) -> Self {
-        VkHandle::from_raw(handle.data()[1])
-    }
-}
+// Handle conversions for zero-cost handle architecture
+//
+// NOTE: Buffer and Texture handles are now generational indices (u32) that must be
+// looked up in the resource registry to get the actual Vulkan handles. Direct
+// conversion is no longer supported - use registry.get(handle) instead.
 
 // BindGroup conversions - primary conversion to DescriptorSet
 impl From<types::Handle<types::BindGroup>> for vk::DescriptorSet {

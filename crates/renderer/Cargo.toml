@@ -13,6 +13,7 @@ thiserror = "2"
 raw-window-handle = "0.6"
 shaderc = "0.8"
 glam = "0.27"
+bytemuck = { version = "1.14", features = ["derive"] }
 
 [dev-dependencies]
 winit = "0.30"

@@ -51,7 +51,7 @@ impl<L: DispatcherList> Device<L> for VulkanDevice<L> {
                 self.shared.clone(),
                 self.shared.physical_device,
             ),
-            buffer_device_address: false,
+            buffer_device_address: true,
             allocation_sizes: Default::default(),
         })));
 

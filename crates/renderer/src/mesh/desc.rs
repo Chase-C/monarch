@@ -1,4 +1,5 @@
 use super::traits::VertexFormat;
+use crate::gpu_driven::BoundingSphere;
 use monarch_gpu::types::rendering::PrimitiveTopology;
 
 /// Builder-style descriptor for creating mesh resources.
@@ -23,6 +24,10 @@ pub struct MeshDesc<'a, V: VertexFormat> {
 
     /// Primitive topology for rendering
     pub primitive_topology: PrimitiveTopology,
+
+    /// Optional bounding sphere for frustum culling.
+    /// If None, bounds will be computed from vertex data during mesh creation.
+    pub bounds: Option<BoundingSphere>,
 }
 
 impl<V: VertexFormat> Default for MeshDesc<'_, V> {
@@ -33,6 +38,7 @@ impl<V: VertexFormat> Default for MeshDesc<'_, V> {
             indices: None,
             usage: MeshUsage::Static,
             primitive_topology: PrimitiveTopology::TriangleList,
+            bounds: None,
         }
     }
 }

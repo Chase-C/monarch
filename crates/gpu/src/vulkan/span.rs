@@ -80,7 +80,10 @@ impl Span for VulkanSpan {
             .color_attachments
             .iter()
             .map(|attachment| {
-                let image_view: vk::ImageView = (*attachment).into();
+                // Look up image_view from registry
+                let image_view = self.shared.dispatcher.device.resources.textures
+                    .with(*attachment, |slot| slot.image_view)
+                    .ok_or("Failed to find color attachment texture")?;
 
                 Ok(vk::RenderingAttachmentInfo {
                     image_view,
@@ -103,7 +106,10 @@ impl Span for VulkanSpan {
             .render_area(bounds);
 
         let attachment_info = if let Some(depth_stencil_attachment) = desc.depth_stencil_attachment {
-            let image_view: vk::ImageView = depth_stencil_attachment.into();
+            // Look up image_view from registry
+            let image_view = self.shared.dispatcher.device.resources.textures
+                .with(depth_stencil_attachment, |slot| slot.image_view)
+                .ok_or("Failed to find depth attachment texture")?;
 
             Some(vk::RenderingAttachmentInfo {
                 image_view,
@@ -121,10 +127,14 @@ impl Span for VulkanSpan {
 
         if let Some(attachment_info) = attachment_info.as_ref() {
             if let Some(handle) = desc.depth_stencil_attachment {
-                // Look up format from metadata to determine if stencil is needed
-                if let Some(metadata) = self.shared.dispatcher.device.resources.textures.get(&handle.data()[0]) {
-                    let format: crate::types::ImageFormat = metadata.format.into();
+                // Look up format from registry to determine if stencil is needed
+                let format_opt = self.shared.dispatcher.device.resources.textures
+                    .with(handle, |slot| {
+                        let format: crate::types::ImageFormat = slot.format.into();
+                        format
+                    });
 
+                if let Some(format) = format_opt {
                     rendering_info = rendering_info.depth_attachment(attachment_info);
 
                     // Only set stencil attachment if the format actually has stencil components
@@ -319,7 +329,10 @@ impl Span for VulkanSpan {
                     let range = barrier_info.range;
                     let src_dispatcher = barrier_info.src_dispatcher;
                     let dst_dispatcher = barrier_info.dst_dispatcher;
-                    let vk_buffer: vk::Buffer = buffer.into();
+                    // Look up buffer from registry
+                    let vk_buffer = self.shared.dispatcher.device.resources.buffers
+                        .with(buffer, |slot| slot.buffer)
+                        .unwrap_or(vk::Buffer::null());
                     let mut barrier = vk::BufferMemoryBarrier2::default().buffer(vk_buffer);
 
                     if let Some(range) = range {
@@ -367,7 +380,10 @@ impl Span for VulkanSpan {
                     let subresource_range = barrier_info.subresource_range;
                     let src_dispatcher = barrier_info.src_dispatcher;
                     let dst_dispatcher = barrier_info.dst_dispatcher;
-                    let vk_image: vk::Image = texture.into();
+                    // Look up image from registry
+                    let vk_image = self.shared.dispatcher.device.resources.textures
+                        .with(texture, |slot| slot.image)
+                        .unwrap_or(vk::Image::null());
                     let mut barrier = vk::ImageMemoryBarrier2::default()
                         .image(vk_image)
                         .subresource_range(subresource_range.into());
@@ -436,9 +452,13 @@ impl Span for VulkanSpan {
         &mut self,
         upload_desc: &types::TextureUploadDesc,
     ) -> Result<(), Box<dyn Error>> {
-        // Convert handles directly to Vulkan objects
-        let vk_image: vk::Image = upload_desc.texture.into();
-        let vk_buffer: vk::Buffer = upload_desc.buffer.into();
+        // Look up Vulkan handles from registry
+        let vk_image = self.shared.dispatcher.device.resources.textures
+            .with(upload_desc.texture, |slot| slot.image)
+            .ok_or("Failed to find texture for upload")?;
+        let vk_buffer = self.shared.dispatcher.device.resources.buffers
+            .with(upload_desc.buffer, |slot| slot.buffer)
+            .ok_or("Failed to find buffer for upload")?;
 
         let mut aspect_mask = vk::ImageAspectFlags::empty();
         for region in upload_desc.regions.iter() {

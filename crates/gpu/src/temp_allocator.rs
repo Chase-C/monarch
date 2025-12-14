@@ -7,11 +7,11 @@ use crate::{
     vulkan::{
         allocate::VulkanAllocator,
         renderer::DeviceShared,
-        metadata::BufferMetadata,
+        registry::BufferSlot,
     },
 };
 
-use ash::{vk, vk::Handle};
+use ash::vk;
 
 pub struct TempBuffer {
     pub buffer: types::Handle<types::Buffer>,
@@ -52,13 +52,13 @@ impl TempAllocator {
         
         // Create initial memory block and determine alignment
         let initial_block = temp_allocator.create_memory_block()?;
-        
+
         // Determine alignment from buffer memory requirements
-        let mem_reqs = unsafe { 
-            temp_allocator.device.device.get_buffer_memory_requirements(
-                ash::vk::Buffer::from_raw(initial_block.buffer.data())
-            )
-        };
+        let mem_reqs = temp_allocator.device.resources.buffers
+            .with(initial_block.buffer, |slot| unsafe {
+                temp_allocator.device.device.get_buffer_memory_requirements(slot.buffer)
+            })
+            .ok_or("Failed to get buffer memory requirements")?;
         temp_allocator.alignment = mem_reqs.alignment as u32;
         temp_allocator.blocks.push(initial_block);
         
@@ -131,13 +131,14 @@ impl TempAllocator {
     
     fn create_memory_block(&self) -> Result<MemoryBlock, Box<dyn Error>> {
         // Create a new memory block when needed
+        // Include SHADER_DEVICE_ADDRESS for consistency with bindless architecture
         let buffer_create_info = vk::BufferCreateInfo::default()
             .size(self.block_size as u64)
-            .usage(vk::BufferUsageFlags::TRANSFER_SRC)
+            .usage(vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS)
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
 
-        let buffer = unsafe { 
-            self.device.device.create_buffer(&buffer_create_info, None)? 
+        let buffer = unsafe {
+            self.device.device.create_buffer(&buffer_create_info, None)?
         };
 
         let mut allocator = self.allocator.write().unwrap();
@@ -156,25 +157,25 @@ impl TempAllocator {
             )?
         };
 
-        // Store buffer metadata
-        let handle = types::Handle::new(buffer.as_raw());
-        self.device.resources.buffers.insert(
-            handle.data(),
-            BufferMetadata {
-                allocation: Some(allocation),
-                _size: self.block_size as u64,
-                _debug_name: Some("Temp Buffer Block".to_string()),
-            }
-        );
+        // Get buffer device address for BDA/bindless access
+        let device_address = unsafe {
+            self.device.device.get_buffer_device_address(
+                &vk::BufferDeviceAddressInfo::default().buffer(buffer)
+            )
+        };
 
-        // Get mapped pointer for the buffer
-        let buffer_metadata = self.device.resources.buffers
-            .get(&handle.data())
-            .ok_or("Unable to find temp buffer after creation")?;
-        
-        let mapped_slab = buffer_metadata.allocation.as_ref()
-            .and_then(|alloc| alloc.mapped_slab())
+        // Get mapped pointer before moving allocation into slot
+        let mapped_slab = allocation.mapped_slab()
             .ok_or("Temp buffer is not mappable")?;
+
+        // Allocate handle in registry
+        let handle = self.device.resources.buffers.allocate(BufferSlot {
+            buffer,
+            device_address,
+            allocation: Some(allocation),
+            size: self.block_size as u64,
+            debug_name: Some("Temp Buffer Block".to_string()),
+        });
 
         Ok(MemoryBlock {
             buffer: handle,

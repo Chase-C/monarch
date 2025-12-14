@@ -1,24 +1,7 @@
 use ash::vk;
 
-use crate::allocate::allocation::Allocation;
-
-use super::allocate::VulkanMemory;
-
-// Define metadata structures (cold data only)
-pub(crate) struct BufferMetadata {
-    pub(crate) allocation: Option<Allocation<VulkanMemory>>,
-    pub(crate) _size: u64,
-    pub(crate) _debug_name: Option<String>,
-}
-
-pub(crate) struct TextureMetadata {
-    pub(crate) _allocation: Option<Allocation<VulkanMemory>>,
-    pub(crate) format: vk::Format,
-    pub(crate) sampler: Option<vk::Sampler>,
-    pub(crate) image: vk::Image,
-    pub(crate) _debug_name: Option<String>,
-    pub(crate) swapchain_image: bool,
-}
+// Note: BufferMetadata and TextureMetadata have been moved to registry.rs
+// as BufferSlot and TextureSlot for the bindless resource system.
 
 pub(crate) struct ShaderMetadata {
     pub(crate) shader_modules: Vec<vk::ShaderModule>,

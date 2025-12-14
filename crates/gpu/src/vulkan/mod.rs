@@ -9,13 +9,15 @@ use crate::{
 pub mod allocate;
 pub mod backend;
 pub mod conversion;
+pub mod descriptor_buffer;
 //pub mod device;
 pub mod dispatcher;
-pub mod span;
 pub mod metadata;
 pub mod pass_renderer;
+pub mod registry;
 pub mod renderer;
 pub mod resource_manager;
+pub mod span;
 pub mod surface;
 pub mod swapchain;
 

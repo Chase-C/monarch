@@ -1,0 +1,95 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference2 : require
+
+// Frustum culling compute shader
+// Tests bounding spheres against frustum planes and outputs surviving draw commands
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+// Uniform buffer for culling parameters
+layout(set = 0, binding = 0, std140) uniform CullParams {
+    // Frustum planes (xyz = normal, w = distance)
+    vec4 frustum_planes[6];
+    // Buffer device addresses
+    uint64_t input_commands_ptr;
+    uint64_t output_commands_ptr;
+    uint64_t count_ptr;
+    uint64_t bounds_ptr;
+    // Total number of draws to process
+    uint draw_count;
+    uint _pad[3];
+} params;
+
+// Buffer references for BDA access
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer InputCommands {
+    // VkDrawIndexedIndirectCommand layout
+    uint index_count;
+    uint instance_count;
+    uint first_index;
+    int vertex_offset;
+    uint first_instance;
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutputCommands {
+    uint index_count;
+    uint instance_count;
+    uint first_index;
+    int vertex_offset;
+    uint first_instance;
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer AtomicCounter {
+    uint count;
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer BoundingSpheres {
+    vec4 sphere; // xyz = center, w = radius
+};
+
+// Test if a sphere is inside or intersecting the frustum
+// Returns true if visible, false if culled
+bool frustumCull(vec3 center, float radius) {
+    for (int i = 0; i < 6; i++) {
+        vec4 plane = params.frustum_planes[i];
+        float distance = dot(plane.xyz, center) + plane.w;
+
+        // If sphere is completely behind any plane, it's culled
+        if (distance < -radius) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+
+    // Bounds check
+    if (idx >= params.draw_count) {
+        return;
+    }
+
+    // Read bounding sphere
+    BoundingSpheres bounds = BoundingSpheres(params.bounds_ptr + idx * 16);
+    vec4 sphere = bounds.sphere;
+
+    // Frustum test
+    if (!frustumCull(sphere.xyz, sphere.w)) {
+        return; // Culled
+    }
+
+    // Visible - copy command to output with atomic slot allocation
+    uint slot = atomicAdd(AtomicCounter(params.count_ptr).count, 1);
+
+    // Read input command
+    InputCommands input_cmd = InputCommands(params.input_commands_ptr + idx * 20);
+
+    // Write output command
+    OutputCommands output_cmd = OutputCommands(params.output_commands_ptr + slot * 20);
+    output_cmd.index_count = input_cmd.index_count;
+    output_cmd.instance_count = input_cmd.instance_count;
+    output_cmd.first_index = input_cmd.first_index;
+    output_cmd.vertex_offset = input_cmd.vertex_offset;
+    output_cmd.first_instance = input_cmd.first_instance;
+}

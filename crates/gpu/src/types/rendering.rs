@@ -134,6 +134,10 @@ bitflags! {
         const TransferSrc = 0x10;
         /// Destination for copy operations
         const TransferDst = 0x20;
+        /// Indirect command buffer data
+        const Indirect = 0x40;
+        /// Shader device address (BDA) access - allows pointer-style access from shaders
+        const ShaderDeviceAddress = 0x80;
     }
 }
 

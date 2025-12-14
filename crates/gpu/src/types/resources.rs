@@ -91,13 +91,63 @@ pub trait Resource {
     type HandleData: Copy + Send + Sync + 'static;
 }
 
+/// Marker trait for bindless resources that use generational indices.
+/// These resources have HandleData = u32 with packed index + generation.
+pub trait BindlessResource: Resource<HandleData = u32> {
+    /// Number of bits used for the index (default: 20 = 1M resources)
+    const INDEX_BITS: u32 = 20;
+    /// Number of bits used for generation (default: 12 = 4096 generations)
+    const GEN_BITS: u32 = 12;
+    /// Mask for extracting the index
+    const INDEX_MASK: u32 = (1 << Self::INDEX_BITS) - 1;
+    /// Mask for extracting the generation (after shifting)
+    const GEN_MASK: u32 = (1 << Self::GEN_BITS) - 1;
+}
+
+impl BindlessResource for Buffer {}
+impl BindlessResource for Texture {}
+
+impl<T: BindlessResource> Handle<T> {
+    /// Extract the index portion of a bindless handle
+    #[inline(always)]
+    pub fn index(&self) -> u32 {
+        self.data & T::INDEX_MASK
+    }
+
+    /// Extract the generation portion of a bindless handle
+    #[inline(always)]
+    pub fn generation(&self) -> u32 {
+        (self.data >> T::INDEX_BITS) & T::GEN_MASK
+    }
+
+    /// Create a bindless handle from index and generation parts
+    #[inline(always)]
+    pub fn from_parts(index: u32, generation: u32) -> Self {
+        debug_assert!(index <= T::INDEX_MASK, "Index exceeds maximum bindless slots");
+        debug_assert!(generation <= T::GEN_MASK, "Generation exceeds maximum");
+        Self::new((generation << T::INDEX_BITS) | (index & T::INDEX_MASK))
+    }
+
+    /// Returns a null/invalid handle (index 0, generation 0)
+    #[inline(always)]
+    pub fn null() -> Self {
+        Self::new(0)
+    }
+
+    /// Check if this is a null handle
+    #[inline(always)]
+    pub fn is_null(&self) -> bool {
+        self.data == 0
+    }
+}
+
 /// Marker type for GPU buffer resources (vertex data, uniforms, staging, etc.)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Buffer;
 
-// Simple resources (8 bytes)
+// Bindless resources use packed u32 (20-bit index + 12-bit generation)
 impl Resource for Buffer {
-    type HandleData = u64;  // vk::Buffer
+    type HandleData = u32;  // Generational index for bindless access
 }
 
 /// Marker type for GPU synchronization semaphores used for timeline synchronization
@@ -120,9 +170,9 @@ impl Resource for BindGroupLayout {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Texture;
 
-// Complex resources (16 bytes)
+// Bindless resources use packed u32 (20-bit index + 12-bit generation)
 impl Resource for Texture {
-    type HandleData = [u64; 2];  // [image_view, image]
+    type HandleData = u32;  // Generational index for bindless access
 }
 
 /// Marker type for resource binding groups containing textures, buffers, and samplers
@@ -365,9 +415,11 @@ impl Default for TextureCopyRegion {
 
 
 // Ensure handle sizes meet expectations
-const _: () = assert!(std::mem::size_of::<Handle<Buffer>>() == 8);
+// Bindless resources (Buffer, Texture) use 4-byte generational indices
+const _: () = assert!(std::mem::size_of::<Handle<Buffer>>() == 4);
+const _: () = assert!(std::mem::size_of::<Handle<Texture>>() == 4);
+// Non-bindless resources retain raw Vulkan handles
 const _: () = assert!(std::mem::size_of::<Handle<Semaphore>>() == 8);
 const _: () = assert!(std::mem::size_of::<Handle<BindGroupLayout>>() == 8);
-const _: () = assert!(std::mem::size_of::<Handle<Texture>>() == 16);
 const _: () = assert!(std::mem::size_of::<Handle<BindGroup>>() == 16);
 const _: () = assert!(std::mem::size_of::<Handle<Shader>>() == 16);
