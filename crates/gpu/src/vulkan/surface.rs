@@ -14,7 +14,7 @@ pub struct VulkanSurface {
 }
 
 pub(crate) struct SurfaceShared {
-    pub(crate) renderer: Arc<RendererShared>,
+    pub(crate) _renderer: Arc<RendererShared>,
     pub(crate) surface_loader: surface::Instance,
     pub(crate) surface: vk::SurfaceKHR,
 }

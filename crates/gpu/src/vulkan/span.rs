@@ -165,7 +165,7 @@ impl Span for VulkanSpan {
     }
 
     fn submit(self) -> Result<(), Box<dyn Error>> {
-        self.shared.swapchain_opt.as_ref().map(|swap| {
+        if let Some(swap) = self.shared.swapchain_opt.as_ref() {
             let image_memory_barrier = vk::ImageMemoryBarrier2::default()
                 .old_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
                 .new_layout(vk::ImageLayout::PRESENT_SRC_KHR)
@@ -191,7 +191,7 @@ impl Span for VulkanSpan {
                     .device
                     .cmd_pipeline_barrier2(self.shared.dispatch_span.command_buffer, &dependency_info);
             }
-        });
+        }
 
         let render_finished: vk::Semaphore = self.shared.dispatch_span.sync_objects.render_finished.into();
 
@@ -235,7 +235,7 @@ impl Span for VulkanSpan {
             )?;
         }
 
-        self.shared.swapchain_opt.as_ref().map(|swap| {
+        if let Some(swap) = self.shared.swapchain_opt.as_ref() {
             let wait_semaphors = [render_finished];
             let swapchains = [swap.swapchain.swapchain];
             let image_indices = [swap.swapchain_image.image_index];
@@ -252,7 +252,7 @@ impl Span for VulkanSpan {
             }
 
             swap.swapchain.push_image(swap.swapchain_image).unwrap();
-        });
+        }
 
         // Return the span to the pool
         let mut spans = self.shared.dispatcher.spans.write().unwrap();
@@ -298,19 +298,19 @@ impl Span for VulkanSpan {
             match &barrier_desc.barrier_type {
                 types::BarrierType::Global => {
                     let mut barrier = vk::MemoryBarrier2::default();
-                    barrier_desc.src_dependency.map(|dependency| {
+                    if let Some(dependency) = barrier_desc.src_dependency {
                         let dependency: VkBarrierDependency = dependency.into();
                         barrier = barrier
                             .src_stage_mask(dependency.stage_mask)
                             .src_access_mask(dependency.access_mask);
-                    });
+                    }
 
-                    barrier_desc.dst_dependency.map(|dependency| {
+                    if let Some(dependency) = barrier_desc.dst_dependency {
                         let dependency: VkBarrierDependency = dependency.into();
                         barrier = barrier
                             .dst_stage_mask(dependency.stage_mask)
                             .dst_access_mask(dependency.access_mask);
-                    });
+                    }
 
                     memory_barriers.push(barrier);
                 },
@@ -322,49 +322,43 @@ impl Span for VulkanSpan {
                     let vk_buffer: vk::Buffer = buffer.into();
                     let mut barrier = vk::BufferMemoryBarrier2::default().buffer(vk_buffer);
 
-                    range.map(|range| {
+                    if let Some(range) = range {
                         barrier = barrier.offset(range.first as u64).size(range.length as u64);
-                    });
+                    }
 
-                    src_dispatcher
-                        .map(|family_idx| {
-                            barrier = barrier.src_queue_family_index(family_idx);
-                            if family_idx == self.shared.dispatcher.family_index {
-                                if let Some(sem_handle) = barrier_desc.semaphore {
-                                    let semaphore: vk::Semaphore = sem_handle.into();
-                                    self.shared.signal_semaphores.write().unwrap().push(semaphore);
-                                }
+                    if let Some(family_idx) = src_dispatcher {
+                        barrier = barrier.src_queue_family_index(family_idx);
+                        if family_idx == self.shared.dispatcher.family_index {
+                            if let Some(sem_handle) = barrier_desc.semaphore {
+                                let semaphore: vk::Semaphore = sem_handle.into();
+                                self.shared.signal_semaphores.write().unwrap().push(semaphore);
                             }
-                            Ok::<(), Box<dyn Error>>(())
-                        })
-                        .transpose()?;
+                        }
+                    }
 
-                    dst_dispatcher
-                        .map(|family_idx| {
-                            barrier = barrier.dst_queue_family_index(family_idx);
-                            if family_idx == self.shared.dispatcher.family_index {
-                                if let Some(sem_handle) = barrier_desc.semaphore {
-                                    let semaphore: vk::Semaphore = sem_handle.into();
-                                    self.shared.wait_semaphores.write().unwrap().push(semaphore);
-                                }
+                    if let Some(family_idx) = dst_dispatcher {
+                        barrier = barrier.dst_queue_family_index(family_idx);
+                        if family_idx == self.shared.dispatcher.family_index {
+                            if let Some(sem_handle) = barrier_desc.semaphore {
+                                let semaphore: vk::Semaphore = sem_handle.into();
+                                self.shared.wait_semaphores.write().unwrap().push(semaphore);
                             }
-                            Ok::<(), Box<dyn Error>>(())
-                        })
-                        .transpose()?;
+                        }
+                    }
 
-                    barrier_desc.src_dependency.map(|dependency| {
+                    if let Some(dependency) = barrier_desc.src_dependency {
                         let dependency: VkBarrierDependency = dependency.into();
                         barrier = barrier
                             .src_stage_mask(dependency.stage_mask)
                             .src_access_mask(dependency.access_mask);
-                    });
+                    }
 
-                    barrier_desc.dst_dependency.map(|dependency| {
+                    if let Some(dependency) = barrier_desc.dst_dependency {
                         let dependency: VkBarrierDependency = dependency.into();
                         barrier = barrier
                             .dst_stage_mask(dependency.stage_mask)
                             .dst_access_mask(dependency.access_mask);
-                    });
+                    }
 
                     buffer_barriers.push(barrier);
                 },
@@ -378,50 +372,44 @@ impl Span for VulkanSpan {
                         .image(vk_image)
                         .subresource_range(subresource_range.into());
 
-                    src_dispatcher
-                        .map(|family_idx| {
-                            barrier = barrier.src_queue_family_index(family_idx);
-                            if family_idx == self.shared.dispatcher.family_index {
-                                if let Some(sem_handle) = barrier_desc.semaphore {
-                                    let semaphore: vk::Semaphore = sem_handle.into();
-                                    self.shared.signal_semaphores.write().unwrap().push(semaphore);
-                                }
+                    if let Some(family_idx) = src_dispatcher {
+                        barrier = barrier.src_queue_family_index(family_idx);
+                        if family_idx == self.shared.dispatcher.family_index {
+                            if let Some(sem_handle) = barrier_desc.semaphore {
+                                let semaphore: vk::Semaphore = sem_handle.into();
+                                self.shared.signal_semaphores.write().unwrap().push(semaphore);
                             }
-                            Ok::<(), Box<dyn Error>>(())
-                        })
-                        .transpose()?;
+                        }
+                    }
 
-                    dst_dispatcher
-                        .map(|family_idx| {
-                            barrier = barrier.dst_queue_family_index(family_idx);
-                            if family_idx == self.shared.dispatcher.family_index {
-                                if let Some(sem_handle) = barrier_desc.semaphore {
-                                    let semaphore: vk::Semaphore = sem_handle.into();
-                                    self.shared.wait_semaphores.write().unwrap().push(semaphore);
-                                }
+                    if let Some(family_idx) = dst_dispatcher {
+                        barrier = barrier.dst_queue_family_index(family_idx);
+                        if family_idx == self.shared.dispatcher.family_index {
+                            if let Some(sem_handle) = barrier_desc.semaphore {
+                                let semaphore: vk::Semaphore = sem_handle.into();
+                                self.shared.wait_semaphores.write().unwrap().push(semaphore);
                             }
-                            Ok::<(), Box<dyn Error>>(())
-                        })
-                        .transpose()?;
+                        }
+                    }
 
                     // AIDEV-NOTE: Image layout transitions require setting both old_layout and new_layout
                     // for Vulkan barriers to actually transition image layouts between usages.
                     // This fixes VUID-vkCmdDraw-None-09600 where images remain in wrong layout.
-                    barrier_desc.src_dependency.map(|dependency| {
+                    if let Some(dependency) = barrier_desc.src_dependency {
                         let dependency: VkBarrierDependency = dependency.into();
                         barrier = barrier
                             .src_stage_mask(dependency.stage_mask)
                             .src_access_mask(dependency.access_mask)
                             .old_layout(dependency.image_layout);
-                    });
+                    }
 
-                    barrier_desc.dst_dependency.map(|dependency| {
+                    if let Some(dependency) = barrier_desc.dst_dependency {
                         let dependency: VkBarrierDependency = dependency.into();
                         barrier = barrier
                             .dst_stage_mask(dependency.stage_mask)
                             .dst_access_mask(dependency.access_mask)
                             .new_layout(dependency.image_layout);
-                    });
+                    }
 
                     image_barriers.push(barrier);
                 },

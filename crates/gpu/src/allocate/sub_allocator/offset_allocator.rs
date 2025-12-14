@@ -263,18 +263,12 @@ impl fmt::Display for OffsetAllocation {
 }
 
 /// Information about free regions in a specific bin
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Region {
     /// Approximate size of allocations that fit in this bin
     pub size: u32,
     /// Number of free blocks currently in this bin
     pub count: u32,
-}
-
-impl Default for Region {
-    fn default() -> Self {
-        Self { size: 0, count: 0 }
-    }
 }
 
 impl fmt::Display for Region {

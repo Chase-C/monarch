@@ -162,8 +162,8 @@ impl TempAllocator {
             handle.data(),
             BufferMetadata {
                 allocation: Some(allocation),
-                size: self.block_size as u64,
-                debug_name: Some("Temp Buffer Block".to_string()),
+                _size: self.block_size as u64,
+                _debug_name: Some("Temp Buffer Block".to_string()),
             }
         );
 

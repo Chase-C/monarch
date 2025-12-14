@@ -23,11 +23,11 @@ pub struct VulkanDispatcher {
 pub(crate) struct DispatcherShared {
     pub(crate) device: Arc<DeviceShared>,
     pub(crate) allocator: Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
-    pub(crate) capabilities: types::DispatchCapabilities,
-    pub(crate) priority: types::Priority,
+    pub(crate) _capabilities: types::DispatchCapabilities,
+    pub(crate) _priority: types::Priority,
     pub(crate) queue: vk::Queue,
     pub(crate) family_index: u32,
-    pub(crate) queue_index: u32,
+    pub(crate) _queue_index: u32,
     pub(crate) temp_allocator_pool: RwLock<Vec<temp_allocator::TempAllocator>>,
     pub(crate) temp_allocator_block_size: u32,
     pub(crate) spans: RwLock<VecDeque<VulkanDispatchSpan>>,
@@ -65,7 +65,7 @@ impl Dispatcher for VulkanDispatcher {
             .ok_or("No available spans")?;
 
         unsafe {
-            device.wait_for_fences(&[span.sync_objects.in_flight_fence], true, std::u64::MAX)?;
+            device.wait_for_fences(&[span.sync_objects.in_flight_fence], true, u64::MAX)?;
             device.reset_fences(&[span.sync_objects.in_flight_fence])?;
             device.reset_command_pool(span.command_pool, vk::CommandPoolResetFlags::RELEASE_RESOURCES)?;
         }
@@ -124,6 +124,7 @@ impl Dispatcher for VulkanDispatcher {
             })
             .transpose()?;
 
+        #[allow(clippy::arc_with_non_send_sync)]
         Ok(VulkanSpan {
             shared: Arc::new(SpanShared {
                 dispatcher: self.shared.clone(),
@@ -148,7 +149,7 @@ impl Drop for DispatcherShared {
             debug!("Dropping Vulkan dispatcher");
             self.device.device.device_wait_idle().unwrap();
 
-            let spans = self.spans.write().unwrap();
+            let spans = self.spans.read().unwrap();
             spans.iter().for_each(|span| {
                 self.device.device.destroy_command_pool(span.command_pool, None);
                 self.device

@@ -336,7 +336,7 @@ pub struct StencilOpDesc {
 ///
 /// Provides separate stencil operations for front-facing and back-facing triangles,
 /// enabling sophisticated masking and multi-pass rendering effects.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, monarch_builder_macro::ChainableBuilder)]
 pub struct StencilTest {
     /// Stencil operations for front-facing triangles
     pub front: StencilOpDesc,
@@ -370,7 +370,7 @@ pub struct BlendAttachment {
 ///
 /// Manages color blending across multiple render targets with optional
 /// constant color values for advanced blending modes.
-#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Default, monarch_builder_macro::ChainableBuilder)]
 pub struct BlendState<'a> {
     /// Per-attachment blend settings (None = no blending for that target)
     pub attachments: &'a [Option<BlendAttachment>],
@@ -396,7 +396,7 @@ pub struct BindingLayout {
 ///
 /// Defines all resource bindings that shaders expect to access,
 /// enabling validation and optimization of resource access patterns.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, monarch_builder_macro::ChainableBuilder)]
 pub struct BindGroupLayoutDesc<'a> {
     /// Fixed resource bindings with known sizes
     pub bindings: &'a [BindingLayout],
@@ -468,14 +468,6 @@ impl Default for StencilOpDesc {
     }
 }
 
-impl Default for StencilTest {
-    fn default() -> Self {
-        Self {
-            front: StencilOpDesc::default(),
-            back: StencilOpDesc::default(),
-        }
-    }
-}
 
 impl Default for BlendAttachment {
     fn default() -> Self {
@@ -491,14 +483,6 @@ impl Default for BlendAttachment {
     }
 }
 
-impl Default for BlendState<'_> {
-    fn default() -> Self {
-        Self {
-            attachments: &[],
-            constant_color: None,
-        }
-    }
-}
 
 impl Default for BindingLayout {
     fn default() -> Self {
@@ -510,11 +494,3 @@ impl Default for BindingLayout {
     }
 }
 
-impl Default for BindGroupLayoutDesc<'_> {
-    fn default() -> Self {
-        Self {
-            bindings: &[],
-            variable_binding: None,
-        }
-    }
-}

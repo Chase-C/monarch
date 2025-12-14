@@ -46,7 +46,7 @@ impl<D: DeviceAllocator> BlockHeap<D> {
                         device_memory: mem_block.device_memory,
                         heap_type,
                         is_dedicated: false,
-                        name: Some(create_desc.name.into()),
+                        _name: Some(create_desc.name.into()),
                     });
                 }
             }
@@ -100,7 +100,7 @@ impl<D: DeviceAllocator> BlockHeap<D> {
             device_memory,
             heap_type,
             is_dedicated: false,
-            name: Some(create_desc.name.into()),
+            _name: Some(create_desc.name.into()),
         })
     }
 

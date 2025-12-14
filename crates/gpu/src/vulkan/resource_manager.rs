@@ -22,11 +22,13 @@ pub struct VulkanResourceManager {
     pub(crate) allocator: Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
 }
 
+#[allow(dead_code)]
 pub(crate) struct ResourceManagerShared {
     //pub(crate) dispatcher:   Arc<DispatcherShared>,
     pub(crate) transfer_ops: RwLock<TransferOp>,
 }
 
+#[allow(dead_code)]
 pub(crate) enum TransferOp {
     BufferToBuffer {
         src: types::Handle<types::Buffer>,
@@ -114,7 +116,7 @@ impl ResourceManager for VulkanResourceManager {
             super::metadata::BindGroupLayoutMetadata {
                 descriptor_counts,
                 update_after_bind,
-                debug_name: None, // TODO: Add debug_name field to types::BindGroupLayoutDesc
+                _debug_name: None, // TODO: Add debug_name field to types::BindGroupLayoutDesc
             }
         );
 
@@ -273,7 +275,7 @@ impl ResourceManager for VulkanResourceManager {
             (handle.data() as [u64; 2])[0], // Use primary handle (descriptor_set) as key
             super::metadata::BindGroupMetadata {
                 descriptor_pool,
-                debug_name: None, // TODO: Add debug_name field to BindGroupDesc
+                _debug_name: None, // TODO: Add debug_name field to BindGroupDesc
             }
         );
 
@@ -397,8 +399,8 @@ impl ResourceManager for VulkanResourceManager {
         if let Some(stencil_test) = graphics_state.stencil_test.as_ref() {
             depth_state_info = depth_state_info
                 .stencil_test_enable(true)
-                .front(stencil_test.front.clone().into())
-                .back(stencil_test.back.clone().into());
+                .front(stencil_test.front.into())
+                .back(stencil_test.back.into());
         } else {
             let noop_stencil_state = vk::StencilOpState::default()
                 .fail_op(vk::StencilOp::KEEP)
@@ -468,7 +470,7 @@ impl ResourceManager for VulkanResourceManager {
             },
         };
 
-        if attachments.len() > 0 {
+        if !attachments.is_empty() {
             color_blend_state = color_blend_state.attachments(&attachments);
         }
 
@@ -531,7 +533,7 @@ impl ResourceManager for VulkanResourceManager {
             super::metadata::ShaderMetadata {
                 shader_modules,
                 pipeline_layout,
-                debug_name: Some("Pipeline".into()),
+                _debug_name: Some("Pipeline".into()),
             }
         );
 
@@ -552,7 +554,7 @@ impl ResourceManager for VulkanResourceManager {
         let mut allocator = self.allocator.write().unwrap();
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
             name: &buffer_desc.debug_name.clone().unwrap_or("Unnamed Buffer".into()),
-            location: buffer_desc.location.into(),
+            location: buffer_desc.location,
             layout: allocate::MemoryLayout::Linear,
             scheme: allocate::AllocationScheme::ManagedBuffer(buffer),
         })?;
@@ -573,8 +575,8 @@ impl ResourceManager for VulkanResourceManager {
             handle.data(),
             super::metadata::BufferMetadata {
                 allocation: Some(allocation),
-                size,
-                debug_name: buffer_desc.debug_name.clone(),
+                _size: size,
+                _debug_name: buffer_desc.debug_name.clone(),
             }
         );
 
@@ -672,11 +674,11 @@ impl ResourceManager for VulkanResourceManager {
         self.device.resources.textures.insert(
             (handle.data() as [u64; 2])[0], // Use primary handle (image_view) as key
             super::metadata::TextureMetadata {
-                allocation: Some(allocation),
+                _allocation: Some(allocation),
                 format: texture_desc.format.into(),
                 sampler,
                 image,
-                debug_name: texture_desc.debug_name.clone(),
+                _debug_name: texture_desc.debug_name.clone(),
                 swapchain_image: false,
             }
         );
@@ -700,7 +702,7 @@ impl ResourceManager for VulkanResourceManager {
         self.device.resources.semaphores.insert(
             handle.data(),
             super::metadata::SemaphoreMetadata {
-                debug_name: semaphore_desc.debug_name.clone(),
+                _debug_name: semaphore_desc.debug_name.clone(),
             }
         );
 
@@ -773,7 +775,7 @@ impl VulkanResourceManager {
             super::metadata::ShaderMetadata {
                 shader_modules: vec![shader_module],
                 pipeline_layout,
-                debug_name: None, // TODO: Add debug name parameter to compute pipeline
+                _debug_name: None, // TODO: Add debug name parameter to compute pipeline
            }
         );
 
@@ -782,7 +784,8 @@ impl VulkanResourceManager {
 }
 
 impl ResourceManagerShared {
-    fn create_temp_buffer(
+    #[allow(dead_code)]
+    fn _create_temp_buffer(
         &mut self,
         _bytes: u32,
     ) -> Result<temp_allocator::TempBuffer, Box<dyn Error>> {

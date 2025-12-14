@@ -5,7 +5,7 @@ use super::{
 
 #[derive(Debug)]
 pub(crate) struct MemoryBlock<D: DeviceAllocator> {
-    pub(crate) size: u32,
+    pub(crate) _size: u32,
     pub(crate) device_memory: D::Memory,
     pub(crate) sub_allocator: SubAllocator,
 }
@@ -33,7 +33,7 @@ impl<D: DeviceAllocator> MemoryBlock<D> {
         let sub_allocator = SubAllocator::new(create_desc.size, create_desc.alignment, is_dedicated);
 
         Ok(Self {
-            size: create_desc.size,
+            _size: create_desc.size,
             device_memory,
             sub_allocator,
         })

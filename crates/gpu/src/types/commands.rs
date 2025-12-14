@@ -164,7 +164,7 @@ pub struct ImageSubresourceRange {
 ///
 /// Defines buffer-specific memory barrier parameters for GPU synchronization.
 /// Provides chainable builder pattern for ergonomic configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, monarch_builder_macro::ChainableBuilder)]
 pub struct BufferBarrier {
     /// Target buffer for the barrier
     pub buffer: Handle<Buffer>,
@@ -180,7 +180,7 @@ pub struct BufferBarrier {
 ///
 /// Defines image-specific memory barrier parameters for GPU synchronization.
 /// Provides chainable builder pattern for ergonomic configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, monarch_builder_macro::ChainableBuilder)]
 pub struct ImageBarrier {
     /// Target texture for the barrier
     pub texture: Handle<Texture>,
@@ -289,27 +289,6 @@ pub enum BarrierDependency {
     General,
 }
 
-impl Default for BufferBarrier {
-    fn default() -> Self {
-        Self {
-            buffer: Handle::default(),
-            range: None,
-            src_dispatcher: None,
-            dst_dispatcher: None,
-        }
-    }
-}
-
-impl Default for ImageBarrier {
-    fn default() -> Self {
-        Self {
-            texture: Handle::default(),
-            subresource_range: ImageSubresourceRange::default(),
-            src_dispatcher: None,
-            dst_dispatcher: None,
-        }
-    }
-}
 
 impl Default for ImageSubresourceRange {
     fn default() -> Self {

@@ -20,10 +20,7 @@ pub enum AllocationScheme<Buffer, Texture> {
 
 impl<Buffer, Texture> AllocationScheme<Buffer, Texture> {
     pub fn is_dedicated(&self) -> bool {
-        match self {
-            Self::DedicatedBuffer(_) | Self::DedicatedImage(_) => true,
-            _ => false,
-        }
+        matches!(self, Self::DedicatedBuffer(_) | Self::DedicatedImage(_))
     }
 }
 
@@ -130,7 +127,7 @@ impl AllocationSizes {
         let mut device_memblock_size = device_memblock_size.clamp(FOUR_MB, TWO_HUNDRED_AND_FIFTY_SIX_MB);
         let mut host_memblock_size = host_memblock_size.clamp(FOUR_MB, TWO_HUNDRED_AND_FIFTY_SIX_MB);
 
-        if device_memblock_size % FOUR_MB != 0 {
+        if !device_memblock_size.is_multiple_of(FOUR_MB) {
             let val = device_memblock_size / FOUR_MB + 1;
             device_memblock_size = val * FOUR_MB;
             log::warn!(
@@ -139,7 +136,7 @@ impl AllocationSizes {
             )
         }
 
-        if host_memblock_size % FOUR_MB != 0 {
+        if !host_memblock_size.is_multiple_of(FOUR_MB) {
             let val = host_memblock_size / FOUR_MB + 1;
             host_memblock_size = val * FOUR_MB;
             log::warn!(

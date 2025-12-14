@@ -271,7 +271,7 @@ impl Default for BufferDesc {
 ///
 /// Timeline semaphores provide fine-grained synchronization between GPU operations
 /// and CPU-GPU coordination with incrementing counter values.
-#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Default, monarch_builder_macro::ChainableBuilder)]
 pub struct SemaphoreDesc {
     /// Optional debug name for identification in debugging tools
     #[builder(into)]
@@ -319,7 +319,7 @@ pub struct TextureCopyRegion {
 /// Describes a complete texture upload operation including source buffer,
 /// target texture, and one or more copy regions for partial uploads or
 /// mipmap level population.
-#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Default, monarch_builder_macro::ChainableBuilder)]
 pub struct TextureUploadDesc<'a> {
     /// Target texture to upload data into
     pub texture: Handle<Texture>,
@@ -327,15 +327,6 @@ pub struct TextureUploadDesc<'a> {
     pub buffer: Handle<Buffer>,
     /// One or more regions to copy (supports partial uploads and mipmap levels)
     pub regions: &'a [TextureCopyRegion],
-}
-
-impl Default for SemaphoreDesc {
-    fn default() -> Self {
-        Self {
-            debug_name: None,
-            initial_value: 0,
-        }
-    }
 }
 
 impl Default for ImageSubresourceLayers {
@@ -372,15 +363,6 @@ impl Default for TextureCopyRegion {
     }
 }
 
-impl Default for TextureUploadDesc<'_> {
-    fn default() -> Self {
-        Self {
-            texture: Handle::default(),
-            buffer: Handle::default(),
-            regions: &[],
-        }
-    }
-}
 
 // Ensure handle sizes meet expectations
 const _: () = assert!(std::mem::size_of::<Handle<Buffer>>() == 8);

@@ -18,12 +18,12 @@ pub struct VulkanSwapchain {
 
 pub(crate) struct SwapchainShared {
     pub(crate) device: Arc<DeviceShared>,
-    pub(crate) surface: Arc<SurfaceShared>,
+    pub(crate) _surface: Arc<SurfaceShared>,
     pub(crate) swapchain_loader: swapchain::Device,
     pub(crate) swapchain: vk::SwapchainKHR,
     pub(crate) image_format: vk::Format,
     pub(crate) image_usage: vk::ImageUsageFlags,
-    pub(crate) image_extent: vk::Extent2D,
+    pub(crate) _image_extent: vk::Extent2D,
     pub(crate) images: RwLock<Vec<SwapchainImage>>,
     pub(crate) recreated: atomic::AtomicBool,
 }
@@ -57,7 +57,7 @@ impl SwapchainShared {
         let (image_index, _) = unsafe {
             self.swapchain_loader.acquire_next_image(
                 self.swapchain,
-                std::u64::MAX,
+                u64::MAX,
                 *acquire_semaphore,
                 vk::Fence::null(),
             )?

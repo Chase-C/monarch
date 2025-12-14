@@ -11,7 +11,7 @@ pub struct Allocation<Memory: DeviceMemory> {
     pub(crate) device_memory: Memory,
     pub(crate) heap_type: HeapType,
     pub(crate) is_dedicated: bool,
-    pub(crate) name: Option<Box<str>>,
+    pub(crate) _name: Option<Box<str>>,
 }
 
 #[derive(Debug)]
@@ -37,6 +37,12 @@ impl<Memory: DeviceMemory> Allocation<Memory> {
         })
     }
 
+    /// Returns the underlying device memory handle.
+    ///
+    /// # Safety
+    ///
+    /// The caller must ensure the returned memory handle is not used after the
+    /// allocation is freed. Using a freed memory handle results in undefined behavior.
     pub unsafe fn memory(&self) -> Memory {
         self.device_memory
     }
