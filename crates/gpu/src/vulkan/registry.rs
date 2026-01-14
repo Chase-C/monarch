@@ -17,21 +17,6 @@ use crate::types::{self, BindlessResource, Handle};
 
 use super::allocate::VulkanMemory;
 
-/// Data stored for each buffer slot in the registry.
-#[derive(Debug)]
-pub struct BufferSlot {
-    /// Vulkan buffer handle
-    pub buffer: vk::Buffer,
-    /// Buffer device address for BDA access (0 if BDA not enabled)
-    pub device_address: vk::DeviceAddress,
-    /// Memory allocation backing this buffer
-    pub(crate) allocation: Option<Allocation<VulkanMemory>>,
-    /// Size in bytes
-    pub size: u64,
-    /// Debug name for validation layers
-    pub debug_name: Option<String>,
-}
-
 /// Data stored for each texture slot in the registry.
 #[derive(Debug)]
 pub struct TextureSlot {
@@ -39,8 +24,6 @@ pub struct TextureSlot {
     pub image: vk::Image,
     /// Vulkan image view handle
     pub image_view: vk::ImageView,
-    /// Optional sampler (if created with texture)
-    pub sampler: Option<vk::Sampler>,
     /// Memory allocation backing this texture
     pub(crate) allocation: Option<Allocation<VulkanMemory>>,
     /// Image format
@@ -55,10 +38,6 @@ pub struct TextureSlot {
 pub trait RegistryResource: BindlessResource {
     /// The slot data type for this resource
     type Slot: Send + Sync;
-}
-
-impl RegistryResource for types::Buffer {
-    type Slot = BufferSlot;
 }
 
 impl RegistryResource for types::Texture {
@@ -278,82 +257,5 @@ impl<T: RegistryResource> SyncRegistry<T> {
 impl<T: RegistryResource> Default for SyncRegistry<T> {
     fn default() -> Self {
         Self::new(256)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_buffer_registry_allocation() {
-        let mut registry = ResourceRegistry::<types::Buffer>::new(16);
-
-        let slot = BufferSlot {
-            buffer: vk::Buffer::null(),
-            device_address: 0,
-            allocation: None,
-            size: 1024,
-            debug_name: Some("test".to_string()),
-        };
-
-        let handle = registry.allocate(slot);
-        assert_eq!(handle.index(), 0);
-        assert_eq!(handle.generation(), 0);
-        assert!(registry.validate(handle));
-    }
-
-    #[test]
-    fn test_generation_increment_on_free() {
-        let mut registry = ResourceRegistry::<types::Buffer>::new(16);
-
-        let slot = BufferSlot {
-            buffer: vk::Buffer::null(),
-            device_address: 0,
-            allocation: None,
-            size: 1024,
-            debug_name: None,
-        };
-
-        let handle1 = registry.allocate(slot);
-        assert_eq!(handle1.generation(), 0);
-
-        registry.free(handle1);
-
-        // Allocate again - should reuse index with incremented generation
-        let slot2 = BufferSlot {
-            buffer: vk::Buffer::null(),
-            device_address: 0,
-            allocation: None,
-            size: 2048,
-            debug_name: None,
-        };
-        let handle2 = registry.allocate(slot2);
-        assert_eq!(handle2.index(), 0); // Same index
-        assert_eq!(handle2.generation(), 1); // Incremented generation
-
-        // Old handle should be invalid
-        assert!(!registry.validate(handle1));
-        assert!(registry.validate(handle2));
-    }
-
-    #[test]
-    fn test_stale_handle_rejected() {
-        let mut registry = ResourceRegistry::<types::Buffer>::new(16);
-
-        let slot = BufferSlot {
-            buffer: vk::Buffer::null(),
-            device_address: 0,
-            allocation: None,
-            size: 1024,
-            debug_name: None,
-        };
-
-        let handle = registry.allocate(slot);
-        registry.free(handle);
-
-        // Stale handle should fail validation
-        assert!(!registry.validate(handle));
-        assert!(registry.get(handle).is_none());
     }
 }

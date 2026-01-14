@@ -50,7 +50,7 @@ impl Swapchain for VulkanSwapchain {
 }
 
 impl SwapchainShared {
-    pub(crate) fn pop_next_image(
+    pub(crate) fn acquire_image(
         &self,
         acquire_semaphore: &vk::Semaphore,
     ) -> Result<SwapchainImage, Box<dyn Error>> {
@@ -63,7 +63,10 @@ impl SwapchainShared {
             )?
         };
 
-        let mut images = self.images.write().unwrap();
+        let mut images = self.images
+            .write()
+            .map_err(|_| "Failed to acquire write lock on swapchain images")?;
+
         if let Some(index) = images.iter().position(|image| image.image_index == image_index) {
             Ok(images.swap_remove(index))
         } else {
@@ -75,7 +78,10 @@ impl SwapchainShared {
         &self,
         image: SwapchainImage,
     ) -> Result<(), Box<dyn Error>> {
-        let mut images = self.images.write().unwrap();
+        let mut images = self.images
+            .write()
+            .map_err(|_| "Failed to acquire write lock on swapchain images")?;
+
         images.push(image);
         Ok(())
     }

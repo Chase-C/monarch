@@ -9,7 +9,7 @@ use monarch_gpu::{
         rendering::{BufferUsage, CompareOp, ImageFormat, InputRate},
         shaders::{
             BindGroupLayoutDesc, BindingLayout, BindingType, BufferAttributes, BufferBinding,
-            DepthTest, GraphicsStateDesc, PipelineDesc, PipelineType, ShaderEntry, ShaderStage,
+            DepthTest, GraphicsStateDesc, ShaderDesc, PipelineType, ShaderEntry, ShaderStage,
         },
         BufferDesc, MemoryLocation,
     },
@@ -381,8 +381,8 @@ impl MaterialCompiler {
 
         // Create pipeline
         let pipeline = resource_manager
-            .create_pipeline(
-                &PipelineDesc::default()
+            .create_shader(
+                &ShaderDesc::default()
                     .debug_name(format!("{:?}_material", signature.model))
                     .pipeline_type(PipelineType::Graphics)
                     .stages(&[

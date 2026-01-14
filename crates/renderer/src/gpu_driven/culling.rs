@@ -5,7 +5,7 @@
 
 use glam::Vec4;
 use monarch_gpu::{
-    monarch::{ResourceManager, Span},
+    monarch::{ResourceManager, CommandBuffer},
     types::{self, Handle, ShaderStage, BindingType, BindingLayout, Binding, BufferUsage, MemoryLocation},
 };
 
@@ -127,7 +127,7 @@ impl FrustumCullingPass {
 
         let bind_groups = [bind_group_layout];
 
-        let pipeline = resource_manager.create_pipeline(&types::PipelineDesc {
+        let pipeline = resource_manager.create_shader(&types::ShaderDesc {
             debug_name: Some("FrustumCulling".into()),
             pipeline_type: types::PipelineType::Compute,
             stages: &stages,
@@ -183,7 +183,7 @@ impl FrustumCullingPass {
     }
 
     /// Execute the culling pass.
-    pub fn execute<S: Span>(
+    pub fn execute<S: CommandBuffer>(
         &self,
         span: &S,
         bind_group: Handle<types::BindGroup>,
@@ -215,7 +215,7 @@ impl FrustumCullingPass {
 /// Trait for culling passes, allowing extensibility for different culling strategies.
 pub trait CullingPass {
     /// Execute the culling pass on the given command manager.
-    fn execute_culling<A: monarch_gpu::Api, S: Span>(
+    fn execute_culling<A: monarch_gpu::Api, S: CommandBuffer>(
         &mut self,
         resource_manager: &mut A::ResourceManager,
         span: &S,
@@ -225,7 +225,7 @@ pub trait CullingPass {
 }
 
 impl CullingPass for FrustumCullingPass {
-    fn execute_culling<A: monarch_gpu::Api, S: Span>(
+    fn execute_culling<A: monarch_gpu::Api, S: CommandBuffer>(
         &mut self,
         resource_manager: &mut A::ResourceManager,
         span: &S,

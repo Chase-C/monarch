@@ -5,7 +5,7 @@ use std::mem::ManuallyDrop;
 use monarch_gpu::{
     Api, Handle, Texture,
     temp_allocator::TempBuffer,
-    traits::Span,
+    traits::CommandBuffer,
     types::{
         commands::BarrierDesc,
         rendering::{DrawArea, PassRendererDesc},
@@ -42,7 +42,7 @@ use crate::{
 /// frame.submit()?;
 /// ```
 pub struct Frame<'r, A: Api> {
-    span: ManuallyDrop<A::Span>,
+    span: ManuallyDrop<A::CommandBuffer>,
     renderer: &'r DefaultRenderer<A>,
     submitted: bool,
 }
@@ -128,7 +128,7 @@ impl<'a> RenderPassDesc<'a> {
 
 impl<'r, A: Api> Frame<'r, A> {
     /// Create a new frame (internal use by Renderer).
-    pub(crate) fn new(span: A::Span, renderer: &'r DefaultRenderer<A>) -> Self {
+    pub(crate) fn new(span: A::CommandBuffer, renderer: &'r DefaultRenderer<A>) -> Self {
         Self {
             span: ManuallyDrop::new(span),
             renderer,
@@ -235,12 +235,12 @@ impl<'r, A: Api> Frame<'r, A> {
     }
 
     /// Access the underlying Span for advanced operations.
-    pub fn span(&self) -> &A::Span {
+    pub fn span(&self) -> &A::CommandBuffer {
         &self.span
     }
 
     /// Access the underlying Span mutably for advanced operations.
-    pub fn span_mut(&mut self) -> &mut A::Span {
+    pub fn span_mut(&mut self) -> &mut A::CommandBuffer {
         &mut self.span
     }
 

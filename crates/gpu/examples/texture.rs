@@ -23,7 +23,6 @@ struct UniformBuffer {
 }
 
 fn make_cube(size: f32) -> Vec<Vertex> {
-    // AIDEV-NOTE: Generate cube with proper UV coordinates per face for texture sampling
     let half = size / 2.0;
 
     // Generate vertices with proper UV coordinates for each face
@@ -164,7 +163,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .expect("Failed to create uniform bind group layout");
 
             let shader = resource_manager
-                .create_pipeline(&monarch_gpu::PipelineDesc::default()
+                .create_shader(&monarch_gpu::ShaderDesc::default()
                     .debug_name("texture".to_string())
                     .pipeline_type(monarch_gpu::PipelineType::Graphics)
                     .stages(&[
@@ -196,7 +195,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                         )))
                 .expect("Failed to create shader");
 
-            let cube_verts = make_cube(0.5); // AIDEV-NOTE: Increased size from 0.5 to 1.8 for visibility in clip space coordinates (-0.9 to 0.9)
+            let cube_verts = make_cube(0.5);
             let vertex_buffer = resource_manager
                 .create_buffer(&monarch_gpu::BufferDesc::default()
                     .debug_name("cube vertex buffer")
@@ -217,7 +216,6 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     .location(monarch_gpu::MemoryLocation::CpuToGpu))
                 .expect("Failed to create uniform buffer");
 
-            // AIDEV-NOTE: Asset path resolution for texture loading example - uses CARGO_MANIFEST_DIR for workspace compatibility
             let asset_path = format!("{}/examples/assets/crate.jpg", env!("CARGO_MANIFEST_DIR"));
             let image_obj = image::open(&asset_path).expect("Failed to open image");
             let image_rgba = image_obj.to_rgba8();
@@ -229,15 +227,14 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 panic!("Failed to load texture image!")
             }
 
-            // AIDEV-NOTE: Using new ash-style chainable builder - no .build() needed!
+            // Note: Samplers are now created separately via DescriptorBufferManager
             let texture = resource_manager
                 .create_texture(&monarch_gpu::TextureDesc::default()
                     .debug_name("texture")  // &str -> Option<String> via Into
                     .format(monarch_gpu::ImageFormat::R8G8B8A8Unorm)
                     .usage(monarch_gpu::ImageUsage::Sampled | monarch_gpu::ImageUsage::TransferDst)
                     .dimensions([image_width, image_height, 1])
-                    .mip_levels(1)
-                    .sampler(Some(monarch_gpu::SamplerDesc::default())))
+                    .mip_levels(1))
                 .expect("Failed to create texture");
 
             let depth_texture = resource_manager
@@ -250,7 +247,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .expect("Failed to create depth texture");
 
             let mut span = dispatcher
-                .begin_span(monarch_gpu::BeginSpanDesc::default())
+                .begin_span(monarch_gpu::CommandBufferDesc::default())
                 .expect("Failed to begin span");
 
             let mut staging = span
@@ -260,7 +257,6 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             presser::copy_from_slice_to_offset(&image_data, &mut staging.data, 0)
                 .expect("Failed to copy data to staging buffer");
 
-            // AIDEV-NOTE: Add initial layout transition before upload (fixes VUID-vkCmdDraw-None-09600)
             // Image starts in UNDEFINED layout and needs to transition to TRANSFER_DST_OPTIMAL for upload
             span
                 .insert_barriers(&[monarch_gpu::BarrierDesc::default()
@@ -273,7 +269,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .expect("Failed to insert initial barriers");
 
             span
-                .upload_texture(&monarch_gpu::TextureUploadDesc::default()
+                .upload_texture(&monarch_gpu::TextureCopyDesc::default()
                     .texture(texture)
                     .buffer(staging.buffer)
                     .regions(&[monarch_gpu::TextureCopyRegion::default()
@@ -364,7 +360,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
                 let span = state
                     .dispatcher
-                    .begin_span(monarch_gpu::BeginSpanDesc::default()
+                    .begin_span(monarch_gpu::CommandBufferDesc::default()
                         .swapchain(Some(state.swapchain.clone())))
                     .expect("Failed to begin span");
 
@@ -377,7 +373,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     .expect("Failed to begin rendering");
 
                 pass_renderer
-                    .draw(&monarch_gpu::GraphicsDrawDesc::new(state.shader)
+                    .draw(&monarch_gpu::DrawDesc::new(state.shader)
                         .triangles(12)
                         .vertex_buffer(state.vertex_buffer)
                         .bind_groups(&[

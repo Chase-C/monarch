@@ -2,10 +2,9 @@ use raw_window_handle::RawDisplayHandle;
 use bitflags::bitflags;
 use std::cmp::Ordering;
 
-use crate::types::{
-    primitives::{DeviceId, DeviceType, VendorId, Priority},
-    presentation::SurfaceDetails,
-};
+use crate::{SamplerDesc, types::{
+    presentation::SurfaceDetails, primitives::{DeviceId, DeviceType, Priority, VendorId}
+}};
 
 /// Information about a physical graphics device discovered during enumeration.
 ///
@@ -146,7 +145,7 @@ pub struct DeviceCapabilities {
 /// providing a cleaner API with sensible defaults. The device creation process
 /// will establish command queues based on the dispatcher descriptors and enable
 /// requested extensions if available on the hardware.
-#[derive(Debug, Clone, PartialEq, Eq, Default, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Default, monarch_builder_macro::ChainableBuilder)]
 pub struct DeviceCreateDesc<'a> {
     /// ID of the physical device to use for creating the logical device.
     /// This should match a `device_id` from `DeviceDetails` returned by `enumerate_devices()`.
@@ -157,6 +156,9 @@ pub struct DeviceCreateDesc<'a> {
     /// Configuration for optional renderer extensions.
     /// Controls which advanced GPU features to attempt to enable.
     pub extensions: DeviceExtensions,
+    /// Immutable samplers to create with the device.
+    /// These samplers will be available globally in every shader created on this device.
+    pub immutable_samplers: Option<&'a [SamplerDesc]>,
 }
 
 /// Configuration for initializing the graphics renderer.

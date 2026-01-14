@@ -18,7 +18,7 @@ impl<D: DeviceAllocator> BlockHeap<D> {
     pub(crate) fn allocate(
         &mut self,
         create_desc: AllocationCreateDesc<'_, D::Buffer, D::Texture>,
-        device: &D,
+        device_allocator: &D,
         size: u32,
     ) -> Result<Allocation<D::Memory>, AllocationError> {
         if self.max_size > 0 && size > self.max_size {
@@ -59,7 +59,7 @@ impl<D: DeviceAllocator> BlockHeap<D> {
         };
 
         let mut mem_block = MemoryBlock::new(MemoryBlockCreateDesc {
-            device,
+            device_allocator,
             size: block_size,
             memory_type: self.memory_type,
             alignment: self.alignment,

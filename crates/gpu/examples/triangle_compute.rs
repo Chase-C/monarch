@@ -107,7 +107,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             // Create compute shader for vertex generation
             let compute_shader = resource_manager
-                .create_pipeline(&monarch_gpu::PipelineDesc::default()
+                .create_shader(&monarch_gpu::ShaderDesc::default()
                     .debug_name("triangle_gen".to_string())
                     .pipeline_type(monarch_gpu::PipelineType::Compute)
                     .stages(&[
@@ -122,7 +122,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             // Create graphics shader for rendering
             let graphics_shader = resource_manager
-                .create_pipeline(&monarch_gpu::PipelineDesc::default()
+                .create_shader(&monarch_gpu::ShaderDesc::default()
                     .debug_name("triangle_compute".to_string())
                     .pipeline_type(monarch_gpu::PipelineType::Graphics)
                     .stages(&[
@@ -173,7 +173,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 let state = self.state.as_mut().unwrap();
                 let span = state
                     .dispatcher
-                    .begin_span(monarch_gpu::BeginSpanDesc::default()
+                    .begin_span(monarch_gpu::CommandBufferDesc::default()
                         .swapchain(Some(state.swapchain.clone())))
                     .expect("Failed to begin span");
 

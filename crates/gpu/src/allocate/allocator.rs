@@ -12,13 +12,13 @@ use super::{
 };
 
 pub struct AllocatorCreateDesc<D: DeviceAllocator> {
-    pub device: D,
+    pub device_allocator: D,
     pub buffer_device_address: bool,
     pub allocation_sizes: AllocationSizes,
 }
 
 pub struct Allocator<D: DeviceAllocator> {
-    device: D,
+    device_allocator: D,
     block_heaps: HashMap<HeapType, BlockHeap<D>>,
     allocation_sizes: AllocationSizes,
 }
@@ -26,7 +26,7 @@ pub struct Allocator<D: DeviceAllocator> {
 impl<D: DeviceAllocator> Allocator<D> {
     pub fn new(create_desc: AllocatorCreateDesc<D>) -> Self {
         Self {
-            device: create_desc.device,
+            device_allocator: create_desc.device_allocator,
             block_heaps: HashMap::default(),
             allocation_sizes: create_desc.allocation_sizes,
         }
@@ -36,9 +36,9 @@ impl<D: DeviceAllocator> Allocator<D> {
         &mut self,
         create_desc: AllocationCreateDesc<'_, D::Buffer, D::Texture>,
     ) -> Result<Allocation<D::Memory>, AllocationError> {
-        let requirements = self.device.memory_requirements(&create_desc.scheme);
+        let requirements = self.device_allocator.memory_requirements(&create_desc.scheme);
         let memory_type = self
-            .device
+            .device_allocator
             .memory_type_for_usage(requirements, create_desc.location)
             .ok_or(AllocationError::NoCompatibleMemoryTypeFound)?;
 
@@ -55,7 +55,7 @@ impl<D: DeviceAllocator> Allocator<D> {
                 mappable: create_desc.location != MemoryLocation::GpuOnly,
             });
 
-        block_heap.allocate(create_desc, &self.device, requirements.size())
+        block_heap.allocate(create_desc, &self.device_allocator, requirements.size())
     }
 
     pub fn free(
@@ -64,7 +64,7 @@ impl<D: DeviceAllocator> Allocator<D> {
     ) -> Result<(), AllocationError> {
         let block_heap = self.block_heaps.get_mut(&allocation.heap_type);
         match block_heap {
-            Some(block_heap) => block_heap.free(allocation, &self.device),
+            Some(block_heap) => block_heap.free(allocation, &self.device_allocator),
             None => Err(AllocationError::InvalidAllocation),
         }
     }
@@ -78,7 +78,7 @@ impl<D: DeviceAllocator> Drop for Allocator<D> {
             for mem_block in block_heap.memory_blocks.iter_mut() {
                 let block = mem_block.take();
                 if let Some(block) = block {
-                    block.destroy(&self.device);
+                    block.destroy(&self.device_allocator);
                 }
             }
         }

@@ -74,7 +74,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .expect("Failed to create swapchain");
 
             let shader = resource_manager
-                .create_pipeline(&monarch_gpu::PipelineDesc::default()
+                .create_shader(&monarch_gpu::ShaderDesc::default()
                     .debug_name("triangle_mesh".to_string())
                     .pipeline_type(monarch_gpu::PipelineType::Mesh)
                     .stages(&[
@@ -120,7 +120,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 let state = self.state.as_mut().unwrap();
                 let span = state
                     .dispatcher
-                    .begin_span(monarch_gpu::BeginSpanDesc::default()
+                    .begin_span(monarch_gpu::CommandBufferDesc::default()
                         .swapchain(Some(state.swapchain.clone())))
                     .expect("Failed to begin span");
 

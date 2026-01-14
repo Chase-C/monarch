@@ -8,7 +8,7 @@ use monarch_gpu::{
     types::{
         commands::{BindGroupDesc, Binding},
         device::{DeviceCreateDesc, DispatchCapabilities, DispatcherDesc, RendererCreateDesc},
-        presentation::{BeginSpanDesc, PresentMode, SwapchainCreateDesc},
+        presentation::{CommandBufferDesc, PresentMode, SwapchainCreateDesc},
         primitives::{DeviceType, Extent2D},
         rendering::{BufferUsage, ImageFormat},
         shaders::{BindGroupLayoutDesc, BindingLayout, BindingType, ShaderStage},
@@ -505,7 +505,7 @@ impl<A: Api> Renderer for DefaultRenderer<A> {
     fn begin_frame(&self) -> Result<Frame<'_, A>, RenderError> {
         let span = self
             .dispatcher
-            .begin_span(BeginSpanDesc::default().swapchain(Some(self.swapchain.clone())))
+            .begin_span(CommandBufferDesc::default().swapchain(Some(self.swapchain.clone())))
             .map_err(|e| RenderError::FrameBeginFailed(e.to_string()))?;
 
         Ok(Frame::new(span, self))

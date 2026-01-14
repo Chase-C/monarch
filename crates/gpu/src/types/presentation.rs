@@ -97,13 +97,13 @@ impl<A: Api> SwapchainCreateDesc<A> {
 /// Used with `Dispatcher::begin_span()` to acquire the next swapchain image
 /// and prepare for recording commands.
 #[derive(monarch_builder_macro::ChainableBuilder)]
-pub struct BeginSpanDesc<T: Swapchain> {
+pub struct CommandBufferDesc<T: Swapchain> {
     /// Swapchain to acquire the next image from for rendering.
     /// If None, the span will not be associated with presentation.
     pub swapchain: Option<T>,
 }
 
-impl<T> Default for BeginSpanDesc<T>
+impl<T> Default for CommandBufferDesc<T>
 where
     T: Swapchain,
 {

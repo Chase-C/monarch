@@ -1,52 +1,69 @@
 use ash::vk;
-
+use log::debug;
 use std::{
     error::Error,
     sync::{Arc, RwLock},
 };
 
-use crate::{Api, Span, types, temp_allocator};
+use crate::{Api, CommandBuffer, temp_allocator, types, vulkan::renderer::DeviceShared};
 
 use super::{
     VulkanApi,
-    dispatcher::{DispatcherShared, VulkanDispatchSpan},
     pass_renderer::VulkanPassRenderer,
     swapchain::{SwapchainImage, SwapchainShared},
-    conversion::VkBarrierDependency,
 };
 
-pub struct VulkanSpan {
-    pub(crate) shared: Arc<SpanShared>,
+pub struct VulkanCommandBuffer {
+    pub(crate) shared: Arc<CommandBufferShared>,
 }
 
-pub(crate) struct SpanShared {
-    pub(crate) dispatcher: Arc<DispatcherShared>,
-    pub(crate) dispatch_span: VulkanDispatchSpan,
-    pub(crate) queue: vk::Queue,
-    pub(crate) signal_semaphores: RwLock<Vec<vk::Semaphore>>,
-    pub(crate) wait_semaphores: RwLock<Vec<vk::Semaphore>>,
+pub(crate) struct CommandBufferShared {
+    pub(crate) device: Arc<DeviceShared>,
+    pub(crate) buffer_index: usize,
+    pub(crate) family_index: u32,
+    pub(crate) command_pool: vk::CommandPool,
+    pub(crate) command_buffer: vk::CommandBuffer,
     pub(crate) temp_allocator: RwLock<temp_allocator::TempAllocator>,
-    pub(crate) swapchain_opt: Option<SwapchainSpan>,
+    pub(crate) default_index_buffer: types::Handle<types::Buffer>,
+    pub(crate) image_acquired: vk::Semaphore,
+    pub(crate) image_rendered: vk::Semaphore,
+    pub(crate) mutable_state: RwLock<CommandBufferMutable>,
 }
 
-pub(crate) struct SwapchainSpan {
+pub(crate) struct CommandBufferMutable {
+    pub(crate) frame_number: u64,
+    pub(crate) signal_semaphores: Vec<SemaphoreData>,
+    pub(crate) wait_semaphores: Vec<SemaphoreData>,
+    pub(crate) swapchain_opt: Option<SwapchainData>,
+}
+
+pub(crate) struct SemaphoreData {
+    pub(crate) semaphore: vk::Semaphore,
+    pub(crate) value: u64,
+    pub(crate) stage_mask: vk::PipelineStageFlags2,
+}
+
+pub(crate) struct SwapchainData {
     pub(crate) swapchain: Arc<SwapchainShared>,
     pub(crate) swapchain_image: SwapchainImage,
 }
 
-impl Span for VulkanSpan {
+impl CommandBuffer for VulkanCommandBuffer {
     type A = VulkanApi;
 
     fn begin_rendering(
         &self,
         desc: types::PassRendererDesc,
     ) -> Result<<Self::A as Api>::PassRenderer, Box<dyn Error>> {
-        let device = &self.shared.dispatcher.device.device;
+        let device = &self.shared.device.device;
+        let mutable_state = self.shared.mutable_state.read()
+            .map_err(|_| "Failed to lock command buffer mutable state")?;
+
         let bounds = desc
             .draw_area
             .bounds
             .map(|bounds| bounds.into())
-            .or(self.shared.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
+            .or(mutable_state.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
                 extent: swap.swapchain_image.image_extent,
             }))
@@ -56,7 +73,7 @@ impl Span for VulkanSpan {
             .draw_area
             .viewport
             .map(|viewport| viewport.into())
-            .or(self.shared.swapchain_opt.as_ref().map(|swap| vk::Viewport {
+            .or(mutable_state.swapchain_opt.as_ref().map(|swap| vk::Viewport {
                 x: 0.0,
                 y: 0.0,
                 width: swap.swapchain_image.image_extent.width as f32,
@@ -70,7 +87,7 @@ impl Span for VulkanSpan {
             .draw_area
             .scissor
             .map(|scissor| scissor.into())
-            .or(self.shared.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
+            .or(mutable_state.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
                 extent: swap.swapchain_image.image_extent,
             }))
@@ -81,7 +98,7 @@ impl Span for VulkanSpan {
             .iter()
             .map(|attachment| {
                 // Look up image_view from registry
-                let image_view = self.shared.dispatcher.device.resources.textures
+                let image_view = self.shared.device.resources.textures
                     .with(*attachment, |slot| slot.image_view)
                     .ok_or("Failed to find color attachment texture")?;
 
@@ -107,7 +124,7 @@ impl Span for VulkanSpan {
 
         let attachment_info = if let Some(depth_stencil_attachment) = desc.depth_stencil_attachment {
             // Look up image_view from registry
-            let image_view = self.shared.dispatcher.device.resources.textures
+            let image_view = self.shared.device.resources.textures
                 .with(depth_stencil_attachment, |slot| slot.image_view)
                 .ok_or("Failed to find depth attachment texture")?;
 
@@ -128,15 +145,13 @@ impl Span for VulkanSpan {
         if let Some(attachment_info) = attachment_info.as_ref() {
             if let Some(handle) = desc.depth_stencil_attachment {
                 // Look up format from registry to determine if stencil is needed
-                let format_opt = self.shared.dispatcher.device.resources.textures
-                    .with(handle, |slot| {
-                        let format: crate::types::ImageFormat = slot.format.into();
-                        format
-                    });
+                let format_opt = self.shared.device.resources.textures.with(handle, |slot| {
+                    let format: crate::types::ImageFormat = slot.format.into();
+                    format
+                });
 
                 if let Some(format) = format_opt {
                     rendering_info = rendering_info.depth_attachment(attachment_info);
-
                     // Only set stencil attachment if the format actually has stencil components
                     if format.has_stencil() {
                         rendering_info = rendering_info.stencil_attachment(attachment_info);
@@ -149,13 +164,13 @@ impl Span for VulkanSpan {
         }
 
         unsafe {
-            device.cmd_begin_rendering(self.shared.dispatch_span.command_buffer, &rendering_info);
-            device.cmd_set_viewport(self.shared.dispatch_span.command_buffer, 0, &[viewport]);
-            device.cmd_set_scissor(self.shared.dispatch_span.command_buffer, 0, &[scissor]);
+            device.cmd_begin_rendering(self.shared.command_buffer, &rendering_info);
+            device.cmd_set_viewport(self.shared.command_buffer, 0, &[viewport]);
+            device.cmd_set_scissor(self.shared.command_buffer, 0, &[scissor]);
         }
 
         Ok(VulkanPassRenderer {
-            span: self.shared.clone(),
+            command_buffer: self.shared.clone(),
         })
     }
 
@@ -164,327 +179,272 @@ impl Span for VulkanSpan {
         _renderer: <Self::A as Api>::PassRenderer,
     ) -> Result<(), Box<dyn Error>> {
         unsafe {
-            self.shared
-                .dispatcher
-                .device
-                .device
-                .cmd_end_rendering(self.shared.dispatch_span.command_buffer);
+            self.shared.device.device
+                .cmd_end_rendering(self.shared.command_buffer);
         }
 
         Ok(())
     }
 
-    fn submit(self) -> Result<(), Box<dyn Error>> {
-        if let Some(swap) = self.shared.swapchain_opt.as_ref() {
-            let image_memory_barrier = vk::ImageMemoryBarrier2::default()
-                .old_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-                .new_layout(vk::ImageLayout::PRESENT_SRC_KHR)
-                .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
-                .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                .dst_access_mask(vk::AccessFlags2::NONE)
-                .dst_stage_mask(vk::PipelineStageFlags2::NONE)
-                .image(swap.swapchain_image.image)
-                .subresource_range(vk::ImageSubresourceRange {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    level_count: 1,
-                    layer_count: 1,
-                    ..Default::default()
-                });
+    fn bind_swapchain(
+        &mut self,
+        swapchain: &<Self::A as Api>::Swapchain,
+    ) -> Result<types::Handle<types::Texture>, Box<dyn Error>> {
+        let swapchain_image = swapchain.shared.acquire_image(&self.shared.image_acquired)?;
+        let image_memory_barrier = vk::ImageMemoryBarrier2::default()
+            .old_layout(vk::ImageLayout::UNDEFINED)
+            .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+            .src_access_mask(vk::AccessFlags2::NONE)
+            .src_stage_mask(vk::PipelineStageFlags2::NONE)
+            .dst_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
+            .dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
+            .image(swapchain_image.image)
+            .subresource_range(vk::ImageSubresourceRange {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                level_count: 1,
+                layer_count: 1,
+                ..Default::default()
+            });
 
-            let barriers = [image_memory_barrier];
-            let dependency_info = vk::DependencyInfo::default().image_memory_barriers(&barriers);
-
-            unsafe {
-                self.shared
-                    .dispatcher
-                    .device
-                    .device
-                    .cmd_pipeline_barrier2(self.shared.dispatch_span.command_buffer, &dependency_info);
-            }
-        }
-
-        let render_finished: vk::Semaphore = self.shared.dispatch_span.sync_objects.render_finished.into();
-
-        // AIDEV-NOTE: Only wait for image_acquired semaphore when there's a swapchain (fixes VUID-vkQueueSubmit-pWaitSemaphores-03238)
-        // The semaphore is only signaled by acquire_next_image when swapchain is present
-        let (wait_semaphores, wait_mask) = if self.shared.swapchain_opt.is_some() {
-            let image_acquired: vk::Semaphore = self.shared.dispatch_span.sync_objects.image_acquired.into();
-            (
-                vec![image_acquired],
-                vec![vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT],
-            )
-        } else {
-            (vec![], vec![])
-        };
-
-        // AIDEV-NOTE: Only signal render_finished semaphore when there's a swapchain (fixes VUID-vkQueueSubmit-pSignalSemaphores-00067)
-        // Non-swapchain frames (like texture upload) don't need to signal rendering completion for presentation
-        let signal_semaphores = if self.shared.swapchain_opt.is_some() {
-            vec![render_finished]
-        } else {
-            vec![]
-        };
+        let barriers = [image_memory_barrier];
+        let dependency_info = vk::DependencyInfo::default().image_memory_barriers(&barriers);
 
         unsafe {
-            self.shared
-                .dispatcher
-                .device
-                .device
-                .end_command_buffer(self.shared.dispatch_span.command_buffer)?;
-            let command_buffers = [self.shared.dispatch_span.command_buffer];
-            let submit_info = vk::SubmitInfo::default()
-                .wait_semaphores(&wait_semaphores)
-                .wait_dst_stage_mask(&wait_mask)
-                .command_buffers(&command_buffers)
-                .signal_semaphores(&signal_semaphores);
-
-            self.shared.dispatcher.device.device.queue_submit(
-                self.shared.queue,
-                &[submit_info],
-                self.shared.dispatch_span.sync_objects.in_flight_fence,
-            )?;
+            self.shared.device.device.cmd_pipeline_barrier2(
+                self.shared.command_buffer,
+                &dependency_info,
+            );
         }
 
-        if let Some(swap) = self.shared.swapchain_opt.as_ref() {
-            let wait_semaphors = [render_finished];
-            let swapchains = [swap.swapchain.swapchain];
-            let image_indices = [swap.swapchain_image.image_index];
-            let present_info = vk::PresentInfoKHR::default()
-                .wait_semaphores(&wait_semaphors) // &base.rendering_complete_semaphore)
-                .swapchains(&swapchains)
-                .image_indices(&image_indices);
+        let image = swapchain_image.image_handle.clone();
+        let mut mutable_state = self.shared.mutable_state.write()
+            .map_err(|_| "Failed to lock command buffer mutable state")?;
+        
+        mutable_state.swapchain_opt = Some(SwapchainData {
+            swapchain: swapchain.shared.clone(),
+            swapchain_image,
+        });
 
-            unsafe {
-                swap.swapchain
-                    .swapchain_loader
-                    .queue_present(self.shared.queue, &present_info)
-                    .unwrap();
-            }
+        mutable_state.wait_semaphores.push(SemaphoreData {
+            semaphore: self.shared.image_acquired,
+            value: 0,
+            stage_mask: vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+        });
 
-            swap.swapchain.push_image(swap.swapchain_image).unwrap();
-        }
+        mutable_state.signal_semaphores.push(SemaphoreData {
+            semaphore: self.shared.image_rendered,
+            value: 0,
+            stage_mask: vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+        });
 
-        // Return the span to the pool
-        let mut spans = self.shared.dispatcher.spans.write().unwrap();
-        spans.push_back(self.shared.dispatch_span);
-
-        // Return the TempAllocator to the pool after resetting it
-        let mut temp_allocator = self.shared.temp_allocator.write().unwrap();
-        temp_allocator.reset();
-        // We need to take ownership to return it to the pool, so we'll swap it with a dummy
-        let allocator_to_return = std::mem::replace(
-            &mut *temp_allocator,
-            temp_allocator::TempAllocator::dummy(
-                self.shared.dispatcher.device.clone(),
-                self.shared.dispatcher.allocator.clone(),
-            )
-        );
-
-        drop(temp_allocator); // Release the lock before acquiring the pool lock
-        let mut pool = self.shared.dispatcher.temp_allocator_pool.write().unwrap();
-        pool.push(allocator_to_return);
-
-        Ok(())
-    }
-
-    fn swapchain_image(&self) -> types::Handle<types::Texture> {
-        self.shared
-            .swapchain_opt
-            .as_ref()
-            .map(|swap| swap.swapchain_image.image_handle)
-            .unwrap()
+        Ok(image)
     }
 
     fn insert_barriers(
         &self,
         barrier_descs: &[types::BarrierDesc],
     ) -> Result<(), Box<dyn Error>> {
-        let mut memory_barriers = Vec::new();
-        let mut buffer_barriers = Vec::new();
-        let mut image_barriers = Vec::new();
+        let barriers = barrier_descs.iter().map(|barrier_desc| {
+            let src_stage: vk::PipelineStageFlags2 = barrier_desc.src_stage.into();
+            let dst_stage: vk::PipelineStageFlags2 = barrier_desc.dst_stage.into();
 
+            let src_access_mask = {
+                let mut access_mask = vk::AccessFlags2::empty();
 
-        for barrier_desc in barrier_descs {
-            match &barrier_desc.barrier_type {
-                types::BarrierType::Global => {
-                    let mut barrier = vk::MemoryBarrier2::default();
-                    if let Some(dependency) = barrier_desc.src_dependency {
-                        let dependency: VkBarrierDependency = dependency.into();
-                        barrier = barrier
-                            .src_stage_mask(dependency.stage_mask)
-                            .src_access_mask(dependency.access_mask);
-                    }
+                if barrier_desc.src_stage.contains(types::BarrierStage::Transfer) {
+                    access_mask |= vk::AccessFlags2::TRANSFER_WRITE;
+                }
 
-                    if let Some(dependency) = barrier_desc.dst_dependency {
-                        let dependency: VkBarrierDependency = dependency.into();
-                        barrier = barrier
-                            .dst_stage_mask(dependency.stage_mask)
-                            .dst_access_mask(dependency.access_mask);
-                    }
+                if barrier_desc.src_stage.contains(types::BarrierStage::ComputeShader)
+                    || barrier_desc.src_stage.contains(types::BarrierStage::VertexShader)
+                    || barrier_desc.src_stage.contains(types::BarrierStage::FragmentShader)
+                    || barrier_desc.src_stage.contains(types::BarrierStage::MeshShader)
+                    || barrier_desc.src_stage.contains(types::BarrierStage::TaskShader)
+                    || barrier_desc.src_stage.contains(types::BarrierStage::RayTracing)
+                {
+                    access_mask |= vk::AccessFlags2::SHADER_WRITE;
+                }
 
-                    memory_barriers.push(barrier);
-                },
-                types::BarrierType::Buffer(barrier_info) => {
-                    let buffer = barrier_info.buffer;
-                    let range = barrier_info.range;
-                    let src_dispatcher = barrier_info.src_dispatcher;
-                    let dst_dispatcher = barrier_info.dst_dispatcher;
-                    // Look up buffer from registry
-                    let vk_buffer = self.shared.dispatcher.device.resources.buffers
-                        .with(buffer, |slot| slot.buffer)
-                        .unwrap_or(vk::Buffer::null());
-                    let mut barrier = vk::BufferMemoryBarrier2::default().buffer(vk_buffer);
+                if barrier_desc.src_stage.contains(types::BarrierStage::ColorOut) {
+                    access_mask |= vk::AccessFlags2::COLOR_ATTACHMENT_WRITE;
+                }
 
-                    if let Some(range) = range {
-                        barrier = barrier.offset(range.first as u64).size(range.length as u64);
-                    }
+                if barrier_desc.src_stage.contains(types::BarrierStage::FragmentTests) {
+                    access_mask |= vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE;
+                }
 
-                    if let Some(family_idx) = src_dispatcher {
-                        barrier = barrier.src_queue_family_index(family_idx);
-                        if family_idx == self.shared.dispatcher.family_index {
-                            if let Some(sem_handle) = barrier_desc.semaphore {
-                                let semaphore: vk::Semaphore = sem_handle.into();
-                                self.shared.signal_semaphores.write().unwrap().push(semaphore);
-                            }
-                        }
-                    }
+                if barrier_desc.src_stage.contains(types::BarrierStage::Host) {
+                    access_mask |= vk::AccessFlags2::HOST_WRITE;
+                }
 
-                    if let Some(family_idx) = dst_dispatcher {
-                        barrier = barrier.dst_queue_family_index(family_idx);
-                        if family_idx == self.shared.dispatcher.family_index {
-                            if let Some(sem_handle) = barrier_desc.semaphore {
-                                let semaphore: vk::Semaphore = sem_handle.into();
-                                self.shared.wait_semaphores.write().unwrap().push(semaphore);
-                            }
-                        }
-                    }
+                if barrier_desc.src_stage.contains(types::BarrierStage::AllCommands)
+                    || barrier_desc.src_stage.contains(types::BarrierStage::PreRaster)
+                    || barrier_desc.src_stage.contains(types::BarrierStage::AllGraphics)
+                {
+                    access_mask |= vk::AccessFlags2::MEMORY_WRITE;
+                }
 
-                    if let Some(dependency) = barrier_desc.src_dependency {
-                        let dependency: VkBarrierDependency = dependency.into();
-                        barrier = barrier
-                            .src_stage_mask(dependency.stage_mask)
-                            .src_access_mask(dependency.access_mask);
-                    }
+                access_mask
+            };
 
-                    if let Some(dependency) = barrier_desc.dst_dependency {
-                        let dependency: VkBarrierDependency = dependency.into();
-                        barrier = barrier
-                            .dst_stage_mask(dependency.stage_mask)
-                            .dst_access_mask(dependency.access_mask);
-                    }
+            let dst_access_mask = {
+                let mut access_mask = vk::AccessFlags2::empty();
 
-                    buffer_barriers.push(barrier);
-                },
-                types::BarrierType::Image(barrier_info) => {
-                    let texture = barrier_info.texture;
-                    let subresource_range = barrier_info.subresource_range;
-                    let src_dispatcher = barrier_info.src_dispatcher;
-                    let dst_dispatcher = barrier_info.dst_dispatcher;
-                    // Look up image from registry
-                    let vk_image = self.shared.dispatcher.device.resources.textures
-                        .with(texture, |slot| slot.image)
-                        .unwrap_or(vk::Image::null());
-                    let mut barrier = vk::ImageMemoryBarrier2::default()
-                        .image(vk_image)
-                        .subresource_range(subresource_range.into());
+                if barrier_desc.dst_stage.contains(types::BarrierStage::Transfer) {
+                    access_mask |= vk::AccessFlags2::TRANSFER_READ;
+                }
 
-                    if let Some(family_idx) = src_dispatcher {
-                        barrier = barrier.src_queue_family_index(family_idx);
-                        if family_idx == self.shared.dispatcher.family_index {
-                            if let Some(sem_handle) = barrier_desc.semaphore {
-                                let semaphore: vk::Semaphore = sem_handle.into();
-                                self.shared.signal_semaphores.write().unwrap().push(semaphore);
-                            }
-                        }
-                    }
+                if barrier_desc.dst_stage.contains(types::BarrierStage::ComputeShader)
+                    || barrier_desc.dst_stage.contains(types::BarrierStage::VertexShader)
+                    || barrier_desc.dst_stage.contains(types::BarrierStage::FragmentShader)
+                    || barrier_desc.dst_stage.contains(types::BarrierStage::MeshShader)
+                    || barrier_desc.dst_stage.contains(types::BarrierStage::TaskShader)
+                    || barrier_desc.dst_stage.contains(types::BarrierStage::RayTracing)
+                {
+                    access_mask |= vk::AccessFlags2::SHADER_READ
+                        | vk::AccessFlags2::UNIFORM_READ
+                        | vk::AccessFlags2::INPUT_ATTACHMENT_READ;
+                }
 
-                    if let Some(family_idx) = dst_dispatcher {
-                        barrier = barrier.dst_queue_family_index(family_idx);
-                        if family_idx == self.shared.dispatcher.family_index {
-                            if let Some(sem_handle) = barrier_desc.semaphore {
-                                let semaphore: vk::Semaphore = sem_handle.into();
-                                self.shared.wait_semaphores.write().unwrap().push(semaphore);
-                            }
-                        }
-                    }
+                if barrier_desc.dst_stage.contains(types::BarrierStage::VertexInput) {
+                    access_mask |= vk::AccessFlags2::VERTEX_ATTRIBUTE_READ
+                        | vk::AccessFlags2::INDEX_READ;
+                }
 
-                    // AIDEV-NOTE: Image layout transitions require setting both old_layout and new_layout
-                    // for Vulkan barriers to actually transition image layouts between usages.
-                    // This fixes VUID-vkCmdDraw-None-09600 where images remain in wrong layout.
-                    if let Some(dependency) = barrier_desc.src_dependency {
-                        let dependency: VkBarrierDependency = dependency.into();
-                        barrier = barrier
-                            .src_stage_mask(dependency.stage_mask)
-                            .src_access_mask(dependency.access_mask)
-                            .old_layout(dependency.image_layout);
-                    }
+                if barrier_desc.dst_stage.contains(types::BarrierStage::FragmentTests) {
+                    access_mask |= vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ
+                }
 
-                    if let Some(dependency) = barrier_desc.dst_dependency {
-                        let dependency: VkBarrierDependency = dependency.into();
-                        barrier = barrier
-                            .dst_stage_mask(dependency.stage_mask)
-                            .dst_access_mask(dependency.access_mask)
-                            .new_layout(dependency.image_layout);
-                    }
+                if barrier_desc.dst_stage.contains(types::BarrierStage::ColorOut) {
+                    access_mask |= vk::AccessFlags2::COLOR_ATTACHMENT_READ
+                        | vk::AccessFlags2::COLOR_ATTACHMENT_READ_NONCOHERENT_EXT;
+                }
 
-                    image_barriers.push(barrier);
-                },
-            }
-        }
+                if barrier_desc.dst_stage.contains(types::BarrierStage::AccelerationStruct) {
+                    access_mask |= vk::AccessFlags2::ACCELERATION_STRUCTURE_READ_KHR;
+                }
 
-        let dependency_info = vk::DependencyInfo::default()
-            .memory_barriers(&memory_barriers)
-            .buffer_memory_barriers(&buffer_barriers)
-            .image_memory_barriers(&image_barriers);
+                if barrier_desc.dst_stage.contains(types::BarrierStage::DrawIndirect) {
+                    access_mask |= vk::AccessFlags2::INDIRECT_COMMAND_READ;
+                }
 
+                if barrier_desc.dst_stage.contains(types::BarrierStage::Host) {
+                    access_mask |= vk::AccessFlags2::HOST_READ;
+                }
+
+                if barrier_desc.dst_stage.contains(types::BarrierStage::AllCommands)
+                    || barrier_desc.dst_stage.contains(types::BarrierStage::PreRaster)
+                    || barrier_desc.dst_stage.contains(types::BarrierStage::AllGraphics)
+                {
+                    access_mask |= vk::AccessFlags2::MEMORY_READ;
+                }
+
+                if barrier_desc.hazard_mask.contains(types::BarrierHazard::IndirectCommands) {
+                    access_mask |= vk::AccessFlags2::INDIRECT_COMMAND_READ;
+                }
+
+                if barrier_desc.hazard_mask.contains(types::BarrierHazard::Descriptors) {
+                    access_mask |= vk::AccessFlags2::DESCRIPTOR_BUFFER_READ_EXT;
+                }
+
+                if barrier_desc.hazard_mask.contains(types::BarrierHazard::DepthStencil) {
+                    access_mask |= vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ
+                        | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE;
+                }
+
+                access_mask
+            };
+
+            vk::MemoryBarrier2::default()
+                .src_stage_mask(src_stage)
+                .dst_stage_mask(dst_stage)
+                .src_access_mask(src_access_mask)
+                .dst_access_mask(dst_access_mask)
+        })
+        .collect::<Vec<_>>();
+
+        let dependency_info = vk::DependencyInfo::default().memory_barriers(&barriers);
         unsafe {
-            self.shared
-                .dispatcher
-                .device
-                .device
-                .cmd_pipeline_barrier2(self.shared.dispatch_span.command_buffer, &dependency_info);
+            self.shared.device.device
+                .cmd_pipeline_barrier2(self.shared.command_buffer, &dependency_info);
         }
 
         Ok(())
     }
 
-    fn upload_texture(
+    fn copy_buffer(
         &mut self,
-        upload_desc: &types::TextureUploadDesc,
+        copy_desc: &types::BufferCopyDesc,
+    ) -> Result<(), Box<dyn Error>> {
+        let regions = copy_desc
+            .regions
+            .iter()
+            .map(|region| {
+                vk::BufferCopy2::default()
+                    .src_offset(region.src_offset)
+                    .dst_offset(region.dst_offset)
+                    .size(region.size)
+            })
+            .collect::<Vec<_>>();
+
+        let vk_buffer_src = self.shared.device.resources.buffers
+            .get(&copy_desc.src_buffer.data())
+            .ok_or("Failed to find src buffer for copy")?
+            .buffer;
+
+        let vk_buffer_dst = self.shared.device.resources.buffers
+            .get(&copy_desc.dst_buffer.data())
+            .ok_or("Failed to find src buffer for copy")?
+            .buffer;
+
+        let copy_info = vk::CopyBufferInfo2::default()
+            .src_buffer(vk_buffer_src)
+            .dst_buffer(vk_buffer_dst)
+            .regions(&regions);
+
+        unsafe {
+            self.shared.device.device
+                .cmd_copy_buffer2(self.shared.command_buffer, &copy_info);
+        }
+
+        Ok(())
+    }
+
+    fn copy_texture(
+        &mut self,
+        upload_desc: &types::TextureCopyDesc,
     ) -> Result<(), Box<dyn Error>> {
         // Look up Vulkan handles from registry
-        let vk_image = self.shared.dispatcher.device.resources.textures
+        let vk_image = self.shared.device.resources.textures
             .with(upload_desc.texture, |slot| slot.image)
             .ok_or("Failed to find texture for upload")?;
-        let vk_buffer = self.shared.dispatcher.device.resources.buffers
-            .with(upload_desc.buffer, |slot| slot.buffer)
-            .ok_or("Failed to find buffer for upload")?;
+
+        let vk_buffer = self.shared.device.resources.buffers
+            .get(&upload_desc.buffer.data())
+            .ok_or("Failed to find buffer for upload")?
+            .buffer;
 
         let mut aspect_mask = vk::ImageAspectFlags::empty();
         for region in upload_desc.regions.iter() {
             aspect_mask |= region.image_subresource.aspect_mask.into();
         }
 
-        let min_mip_level = upload_desc
-            .regions
+        let min_mip_level = upload_desc.regions
             .iter()
             .map(|region| region.image_subresource.mip_level)
             .min()
             .unwrap();
-        let max_mip_level = upload_desc
-            .regions
+        let max_mip_level = upload_desc.regions
             .iter()
             .map(|region| region.image_subresource.mip_level)
             .max()
             .unwrap();
-        let min_layer = upload_desc
-            .regions
+        let min_layer = upload_desc.regions
             .iter()
             .map(|region| region.image_subresource.layer_range.first)
             .min()
             .unwrap();
-        let max_layer = upload_desc
-            .regions
+        let max_layer = upload_desc.regions
             .iter()
             .map(|region| region.image_subresource.layer_range)
             .map(|range| range.first + range.length)
@@ -513,11 +473,8 @@ impl Span for VulkanSpan {
         let dependency_info = vk::DependencyInfo::default().image_memory_barriers(&barrier_arr);
 
         unsafe {
-            self.shared
-                .dispatcher
-                .device
-                .device
-                .cmd_pipeline_barrier2(self.shared.dispatch_span.command_buffer, &dependency_info);
+            self.shared.device.device
+                .cmd_pipeline_barrier2(self.shared.command_buffer, &dependency_info);
         }
 
         let copy_regions = upload_desc
@@ -550,11 +507,10 @@ impl Span for VulkanSpan {
             .regions(&copy_regions);
 
         unsafe {
-            self.shared
-                .dispatcher
-                .device
-                .device
-                .cmd_copy_buffer_to_image2(self.shared.dispatch_span.command_buffer, &copy_buffer_to_image_info);
+            self.shared.device.device.cmd_copy_buffer_to_image2(
+                self.shared.command_buffer,
+                &copy_buffer_to_image_info,
+            );
         }
 
         Ok(())
@@ -562,64 +518,82 @@ impl Span for VulkanSpan {
 
     fn dispatch_compute(
         &self,
-        desc: types::ComputeDispatchDesc,
+        dispatch_desc: types::ComputeDispatchDesc,
     ) -> Result<(), Box<dyn Error>> {
-        let vk_pipeline: vk::Pipeline = desc.shader.into();
-
+        let device = &self.shared.device.device;
         unsafe {
-            self.shared.dispatcher.device.device.cmd_bind_pipeline(
-                self.shared.dispatch_span.command_buffer,
+            device.cmd_bind_pipeline(
+                self.shared.command_buffer,
                 vk::PipelineBindPoint::COMPUTE,
-                vk_pipeline,
+                dispatch_desc.shader.into(),
             );
 
-            // Bind descriptor sets if any
-            for (set_index, bind_group_handle) in desc.bind_groups.iter().enumerate() {
-                let descriptor_set: vk::DescriptorSet = (*bind_group_handle).into();
-                let pipeline_layout: vk::PipelineLayout = desc.shader.into();
-
-                self.shared.dispatcher.device.device.cmd_bind_descriptor_sets(
-                    self.shared.dispatch_span.command_buffer,
-                    vk::PipelineBindPoint::COMPUTE,
-                    pipeline_layout,
-                    set_index as u32,
-                    &[descriptor_set],
-                    &[],
+            if let Some(push_data) = dispatch_desc.push_data.as_ref() {
+                device.cmd_push_constants(
+                    self.shared.command_buffer,
+                    self.shared.device.pipeline_layout,
+                    vk::ShaderStageFlags::ALL,
+                    0,
+                    push_data.bytes.as_slice(),
                 );
             }
 
-            self.shared.dispatcher.device.device.cmd_dispatch(
-                self.shared.dispatch_span.command_buffer,
-                desc.workgroups[0],
-                desc.workgroups[1],
-                desc.workgroups[2],
+            device.cmd_dispatch(
+                self.shared.command_buffer,
+                dispatch_desc.workgroups[0],
+                dispatch_desc.workgroups[1],
+                dispatch_desc.workgroups[2],
             );
-
-            // AIDEV-NOTE: Add memory barrier after compute dispatch to ensure proper synchronization
-            // This ensures compute writes are visible to subsequent operations
-            let memory_barrier = vk::MemoryBarrier2::default()
-                .src_stage_mask(vk::PipelineStageFlags2::COMPUTE_SHADER)
-                .src_access_mask(vk::AccessFlags2::SHADER_WRITE)
-                .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE);
-
-            let dependency_info = vk::DependencyInfo::default().memory_barriers(std::slice::from_ref(&memory_barrier));
-
-            self.shared
-                .dispatcher
-                .device
-                .device
-                .cmd_pipeline_barrier2(self.shared.dispatch_span.command_buffer, &dependency_info);
         }
 
         Ok(())
     }
 
-    fn allocate_temp_buffer(
-        &mut self,
-        size: u32,
-    ) -> Result<temp_allocator::TempBuffer, Box<dyn Error>> {
-        let mut temp_allocator = self.shared.temp_allocator.write().unwrap();
-        temp_allocator.allocate(size)
+    fn dispatch_compute_indirect(
+        &self,
+        dispatch_desc: types::ComputeIndirectDispatchDesc,
+    ) -> Result<(), Box<dyn Error>> {
+        let device = &self.shared.device.device;
+        let vk_buffer = self.shared.device.resources.buffers
+            .get(&dispatch_desc.indirect_buffer.data())
+            .ok_or("Failed to find buffer for indirect dispatch")?
+            .buffer;
+
+        unsafe {
+            device.cmd_bind_pipeline(
+                self.shared.command_buffer,
+                vk::PipelineBindPoint::COMPUTE,
+                dispatch_desc.shader.into(),
+            );
+
+            if let Some(push_data) = dispatch_desc.push_data.as_ref() {
+                device.cmd_push_constants(
+                    self.shared.command_buffer,
+                    self.shared.device.pipeline_layout,
+                    vk::ShaderStageFlags::ALL,
+                    0,
+                    push_data.bytes.as_slice(),
+                );
+            }
+
+            device.cmd_dispatch_indirect(
+                self.shared.command_buffer,
+                vk_buffer,
+                dispatch_desc.indirect_offset,
+            );
+        }
+
+        Ok(())
+    }
+}
+
+impl Drop for CommandBufferShared {
+    fn drop(&mut self) {
+        debug!("Dropping Vulkan command buffer");
+        unsafe {
+            self.device.device.destroy_semaphore(self.image_acquired, None);
+            self.device.device.destroy_semaphore(self.image_rendered, None);
+            self.device.device.destroy_command_pool(self.command_pool, None);
+        }
     }
 }

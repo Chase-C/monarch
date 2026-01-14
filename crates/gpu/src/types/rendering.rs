@@ -207,15 +207,31 @@ pub enum WrapMode {
     ClampToBorder,
 }
 
-/// Vertex input data frequency for vertex attributes
+/// Mipmap filtering mode for texture sampling between mip levels
 ///
-/// Determines how vertex data advances through the vertex buffer during rendering.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum InputRate {
-    /// Advance per vertex (standard vertex attributes)
-    Vertex,
-    /// Advance per instance (for instanced rendering)
-    Instance,
+/// Controls how texel values are interpolated when sampling between mipmap levels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum MipmapMode {
+    /// Nearest neighbor sampling (sharp transitions between mip levels)
+    Nearest,
+    /// Linear interpolation between mip levels (smooth transitions)
+    #[default]
+    Linear,
+}
+
+/// Border color for ClampToBorder wrap mode
+///
+/// Defines the color used when texture coordinates fall outside [0,1]
+/// and the wrap mode is set to ClampToBorder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum BorderColor {
+    /// Transparent black (0, 0, 0, 0)
+    TransparentBlack,
+    /// Opaque black (0, 0, 0, 1)
+    #[default]
+    OpaqueBlack,
+    /// Opaque white (1, 1, 1, 1)
+    OpaqueWhite,
 }
 
 /// Primitive assembly topology for vertex data interpretation
@@ -484,23 +500,6 @@ impl Default for DepthTarget {
             texture: Default::default(),
         }
     }
-}
-
-/// Configuration for a render subpass within a render pass
-///
-/// Defines which attachments a subpass reads from and writes to.
-/// Enables advanced rendering techniques like deferred shading by allowing
-/// multiple subpasses to share attachment data efficiently.
-#[derive(Debug, Clone, PartialEq, Default, monarch_builder_macro::ChainableBuilder)]
-pub struct SubpassDesc<'a> {
-    /// Whether this subpass writes to the depth/stencil attachment
-    pub depth_target: bool,
-    /// Whether this subpass reads from the depth attachment as input (for techniques like depth peeling)
-    pub depth_input: bool,
-    /// Indices of color attachments this subpass renders to
-    pub color_targets: &'a [usize],
-    /// Indices of color attachments this subpass reads as input (for deferred shading, post-processing)
-    pub color_inputs: &'a [usize],
 }
 
 /// Viewport transformation configuration for screen space mapping

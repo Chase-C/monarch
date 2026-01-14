@@ -1,17 +1,24 @@
 use ash::vk;
-use log::debug;
+use log::{debug, warn};
 use std::{
-    collections::VecDeque,
     error::Error,
-    sync::{Arc, RwLock},
+    sync::{Arc, Mutex, RwLock, atomic::{AtomicU64, Ordering}},
 };
 
-use crate::{Api, Dispatcher, allocate, temp_allocator, types};
+use crate::{
+    Api,
+    Dispatcher,
+    allocate,
+    types,
+    vulkan::{
+        descriptor_buffer::BindlessDescriptors,
+        span::{SemaphoreData, VulkanCommandBuffer},
+    },
+};
 
 use super::{
     VulkanApi,
     allocate::VulkanAllocator,
-    span::{SpanShared, SwapchainSpan, VulkanSpan},
     renderer::DeviceShared,
 };
 
@@ -20,122 +27,227 @@ pub struct VulkanDispatcher {
     pub(crate) shared: Arc<DispatcherShared>,
 }
 
+pub(crate) const NUM_COMMAND_BUFFERS: usize = 2;
+
 pub(crate) struct DispatcherShared {
     pub(crate) device: Arc<DeviceShared>,
+    pub(crate) descriptors: Arc<BindlessDescriptors>,
     pub(crate) allocator: Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
+    pub(crate) frame_number: AtomicU64,
+    pub(crate) timeline: vk::Semaphore,
     pub(crate) _capabilities: types::DispatchCapabilities,
     pub(crate) _priority: types::Priority,
     pub(crate) queue: vk::Queue,
     pub(crate) family_index: u32,
     pub(crate) _queue_index: u32,
-    pub(crate) temp_allocator_pool: RwLock<Vec<temp_allocator::TempAllocator>>,
-    pub(crate) temp_allocator_block_size: u32,
-    pub(crate) spans: RwLock<VecDeque<VulkanDispatchSpan>>,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct VulkanDispatchSpan {
-    pub(crate) command_pool: vk::CommandPool,
-    pub(crate) command_buffer: vk::CommandBuffer,
-    //pub(crate) secondary_buffers: Vec<vk::CommandBuffer>,
-    pub(crate) sync_objects: SyncObjects,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct SyncObjects {
-    pub(crate) image_acquired: types::Handle<types::Semaphore>,
-    pub(crate) render_finished: types::Handle<types::Semaphore>,
-    pub(crate) in_flight_fence: vk::Fence,
+    pub(crate) command_buffers: [Mutex<Option<VulkanCommandBuffer>>; NUM_COMMAND_BUFFERS],
 }
 
 impl Dispatcher for VulkanDispatcher {
     type A = VulkanApi;
 
-    fn begin_span(
+    fn begin_command_buffer(
         &self,
-        desc: types::BeginSpanDesc<<Self::A as Api>::Swapchain>,
-    ) -> Result<<Self::A as Api>::Span, Box<dyn Error>> {
+    ) -> Result<<Self::A as Api>::CommandBuffer, Box<dyn Error>> {
+        let frame_number = self.shared.frame_number.load(Ordering::Relaxed);
         let device = &self.shared.device.device;
-        let span = self
-            .shared
-            .spans
-            .write()
-            .unwrap()
-            .pop_front()
-            .ok_or("No available spans")?;
+        let command_idx = (frame_number % NUM_COMMAND_BUFFERS as u64) as usize;
+        let command_buffer = self.shared.command_buffers[command_idx]
+            .lock()
+            .map_err(|_| "Failed to lock command buffer mutex")?
+            .take()
+            .ok_or("No available command buffer")?;
 
-        unsafe {
-            device.wait_for_fences(&[span.sync_objects.in_flight_fence], true, u64::MAX)?;
-            device.reset_fences(&[span.sync_objects.in_flight_fence])?;
-            device.reset_command_pool(span.command_pool, vk::CommandPoolResetFlags::RELEASE_RESOURCES)?;
+        let wait_to_frame = frame_number.saturating_sub(NUM_COMMAND_BUFFERS as _);
+        let completed_frame = unsafe { device.get_semaphore_counter_value(self.shared.timeline).unwrap() };
+    
+        // Only block host if the GPU is falling behind
+        if completed_frame < wait_to_frame {
+            let semaphores = [self.shared.timeline];
+            let values = [wait_to_frame];
+            let wait_info = vk::SemaphoreWaitInfo::default()
+                .semaphores(&semaphores)
+                .values(&values);
+
+            unsafe { device.wait_semaphores(&wait_info, u64::MAX).unwrap(); }
+        } else {
+            warn!("VulkanDispatcher: GPU is falling behind! (completed_frame: {}, wait_to_frame: {})", completed_frame, wait_to_frame);
         }
 
         unsafe {
-            device.begin_command_buffer(span.command_buffer, &vk::CommandBufferBeginInfo::default())?;
+            device.reset_command_pool(
+                command_buffer.shared.command_pool,
+                vk::CommandPoolResetFlags::RELEASE_RESOURCES,
+            )?;
+
+            device.begin_command_buffer(
+                command_buffer.shared.command_buffer,
+                &vk::CommandBufferBeginInfo::default(),
+            )?;
         }
 
-        // Acquire a TempAllocator from the pool or create a new one
-        let temp_allocator = {
-            let mut pool = self.shared.temp_allocator_pool.write().unwrap();
-            if let Some(mut allocator) = pool.pop() {
-                allocator.reset();
-                allocator
-            } else {
-                temp_allocator::TempAllocator::new(
-                    self.shared.temp_allocator_block_size,
-                    self.shared.device.clone(),
-                    self.shared.allocator.clone(),
-                )?
+        let binding_infos = [
+            vk::DescriptorBufferBindingInfoEXT::default()
+                .address(self.shared.descriptors.sampler_and_images.device_address)
+                .usage(
+                    vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT |
+                    vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT,
+                ),
+            vk::DescriptorBufferBindingInfoEXT::default()
+                .address(self.shared.descriptors.storage_images.device_address)
+                .usage(vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT),
+            vk::DescriptorBufferBindingInfoEXT::default()
+                .address(self.shared.descriptors.acceleration_structures.device_address)
+                .usage(vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT),
+        ];
+
+        unsafe {
+            self.shared.device.descriptor_buffer_ext.cmd_bind_descriptor_buffers(
+                command_buffer.shared.command_buffer,
+                &binding_infos,
+            );
+        }
+
+        let buffer_indices = [0u32, 1, 2];
+        let offsets = [0u64, 0, 0];
+
+        unsafe {
+            self.shared.device.descriptor_buffer_ext.cmd_set_descriptor_buffer_offsets(
+                command_buffer.shared.command_buffer,
+                vk::PipelineBindPoint::GRAPHICS,
+                self.shared.device.pipeline_layout,
+                0,
+                &buffer_indices,
+                &offsets,
+            );
+
+            self.shared.device.descriptor_buffer_ext.cmd_set_descriptor_buffer_offsets(
+                command_buffer.shared.command_buffer,
+                vk::PipelineBindPoint::COMPUTE,
+                self.shared.device.pipeline_layout,
+                0,
+                &buffer_indices,
+                &offsets,
+            );
+        }
+
+        {
+            let mut mutable_state = command_buffer.shared.mutable_state.write()
+                .map_err(|_| "Failed to lock command buffer mutable state")?;
+
+            mutable_state.frame_number = frame_number;
+            mutable_state.signal_semaphores.clear();
+            mutable_state.wait_semaphores.clear();
+            mutable_state.swapchain_opt = None;
+
+            mutable_state.signal_semaphores.push(SemaphoreData {
+                semaphore: self.shared.timeline,
+                value: frame_number,
+                stage_mask: vk::PipelineStageFlags2::ALL_COMMANDS,
+            });
+        }
+
+        Ok(command_buffer)
+    }
+
+    fn submit_command_buffer(
+        &self,
+        command_buffer: <Self::A as Api>::CommandBuffer,
+    ) -> Result<(), Box<dyn Error>> {
+        let mutable_state = command_buffer.shared.mutable_state
+            .read()
+            .map_err(|_| "Failed to lock command buffer mutable state")?;
+
+        if let Some(swap) = mutable_state.swapchain_opt.as_ref() {
+            let image_memory_barrier = vk::ImageMemoryBarrier2::default()
+                .old_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+                .new_layout(vk::ImageLayout::PRESENT_SRC_KHR)
+                .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
+                .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
+                .dst_access_mask(vk::AccessFlags2::NONE)
+                .dst_stage_mask(vk::PipelineStageFlags2::NONE)
+                .image(swap.swapchain_image.image)
+                .subresource_range(vk::ImageSubresourceRange {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    level_count: 1,
+                    layer_count: 1,
+                    ..Default::default()
+                });
+
+            let barrier = [image_memory_barrier];
+            let dependency_info = vk::DependencyInfo::default()
+                .image_memory_barriers(&barrier);
+
+            unsafe {
+                self.shared.device.device.cmd_pipeline_barrier2(
+                    command_buffer.shared.command_buffer,
+                    &dependency_info,
+                );
             }
-        };
+        }
 
-        let swapchain_opt = desc
-            .swapchain
-            .map(|swapchain| -> Result<SwapchainSpan, Box<dyn Error>> {
-                let acquire_semaphore: vk::Semaphore = span.sync_objects.image_acquired.into();
-                let swapchain_image = swapchain.shared.pop_next_image(&acquire_semaphore)?;
-
-                let image_memory_barrier = vk::ImageMemoryBarrier2::default()
-                    .old_layout(vk::ImageLayout::UNDEFINED)
-                    .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-                    .src_access_mask(vk::AccessFlags2::NONE)
-                    .src_stage_mask(vk::PipelineStageFlags2::NONE)
-                    .dst_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
-                    .dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-                    .image(swapchain_image.image)
-                    .subresource_range(vk::ImageSubresourceRange {
-                        aspect_mask: vk::ImageAspectFlags::COLOR,
-                        level_count: 1,
-                        layer_count: 1,
-                        ..Default::default()
-                    });
-
-                let barriers = [image_memory_barrier];
-                let dependency_info = vk::DependencyInfo::default().image_memory_barriers(&barriers);
-
-                unsafe {
-                    device.cmd_pipeline_barrier2(span.command_buffer, &dependency_info);
-                }
-
-                Ok(SwapchainSpan {
-                    swapchain: swapchain.shared.clone(),
-                    swapchain_image,
-                })
+        let wait_infos = mutable_state.wait_semaphores
+            .iter()
+            .map(|semaphore_data| {
+                vk::SemaphoreSubmitInfo::default()
+                    .semaphore(semaphore_data.semaphore)
+                    .value(semaphore_data.value)
+                    .stage_mask(semaphore_data.stage_mask)
             })
-            .transpose()?;
+            .collect::<Vec<_>>();
 
-        #[allow(clippy::arc_with_non_send_sync)]
-        Ok(VulkanSpan {
-            shared: Arc::new(SpanShared {
-                dispatcher: self.shared.clone(),
-                dispatch_span: span,
-                queue: self.shared.queue,
-                signal_semaphores: RwLock::new(Vec::new()),
-                wait_semaphores: RwLock::new(Vec::new()),
-                temp_allocator: RwLock::new(temp_allocator),
-                swapchain_opt,
-            }),
-        })
+        let signal_infos = mutable_state.signal_semaphores
+            .iter()
+            .map(|semaphore_data| {
+                vk::SemaphoreSubmitInfo::default()
+                    .semaphore(semaphore_data.semaphore)
+                    .value(semaphore_data.value)
+                    .stage_mask(semaphore_data.stage_mask)
+            })
+            .collect::<Vec<_>>();
+
+        let command_infos = [
+            vk::CommandBufferSubmitInfo::default()
+                .command_buffer(command_buffer.shared.command_buffer)
+        ];
+
+        let submit_info = vk::SubmitInfo2::default()
+            .wait_semaphore_infos(&wait_infos)
+            .command_buffer_infos(&command_infos)
+            .signal_semaphore_infos(&signal_infos);
+
+        unsafe {
+            self.shared.device.device.end_command_buffer(command_buffer.shared.command_buffer)?;
+            self.shared.device.device.queue_submit2(self.shared.queue, &[submit_info], vk::Fence::null())?;
+        }
+
+        if let Some(swap) = mutable_state.swapchain_opt.as_ref() {
+            let wait_semaphors = [command_buffer.shared.image_rendered];
+            let swapchains = [swap.swapchain.swapchain];
+            let image_indices = [swap.swapchain_image.image_index];
+            let present_info = vk::PresentInfoKHR::default()
+                .wait_semaphores(&wait_semaphors) // &base.rendering_complete_semaphore)
+                .swapchains(&swapchains)
+                .image_indices(&image_indices);
+
+            unsafe {
+                swap.swapchain.swapchain_loader
+                    .queue_present(self.shared.queue, &present_info)?;
+            }
+
+            swap.swapchain.push_image(swap.swapchain_image)?;
+        }
+
+        self.shared.frame_number.fetch_max(mutable_state.frame_number + 1, Ordering::Relaxed);
+        drop(mutable_state);
+
+        let buffer_idx = command_buffer.shared.buffer_index;
+        self.shared.command_buffers[buffer_idx]
+            .lock()
+            .map_err(|_| "Failed to lock command buffer mutex")?
+            .replace(command_buffer);
+
+        Ok(())
     }
 
     fn tag(&self) -> types::DispatcherTag {
@@ -145,17 +257,10 @@ impl Dispatcher for VulkanDispatcher {
 
 impl Drop for DispatcherShared {
     fn drop(&mut self) {
+        debug!("Dropping Vulkan dispatcher");
         unsafe {
-            debug!("Dropping Vulkan dispatcher");
             self.device.device.device_wait_idle().unwrap();
-
-            let spans = self.spans.read().unwrap();
-            spans.iter().for_each(|span| {
-                self.device.device.destroy_command_pool(span.command_pool, None);
-                self.device
-                    .device
-                    .destroy_fence(span.sync_objects.in_flight_fence, None);
-            });
+            self.device.device.destroy_semaphore(self.timeline, None);
         }
     }
 }

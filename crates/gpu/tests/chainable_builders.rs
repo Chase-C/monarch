@@ -38,13 +38,13 @@ fn test_sampler_desc_ash_style() {
         .mag_filter(Filter::Linear)
         .min_filter(Filter::Linear)
         .wrap_mode(WrapMode::Repeat)
-        .enable_anisotropy(true);
+        .anisotropy(Some(16.0));
     
     assert_eq!(sampler_desc.debug_name.as_deref(), Some("linear_sampler"));
     assert_eq!(sampler_desc.mag_filter, Filter::Linear);
     assert_eq!(sampler_desc.min_filter, Filter::Linear);
     assert_eq!(sampler_desc.wrap_mode, WrapMode::Repeat);
-    assert_eq!(sampler_desc.enable_anisotropy, true);
+    assert_eq!(sampler_desc.anisotropy, Some(16.0));
 }
 
 #[test] 

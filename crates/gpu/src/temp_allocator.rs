@@ -6,12 +6,12 @@ use crate::{
     types,
     vulkan::{
         allocate::VulkanAllocator,
+        metadata::BufferMetadata,
         renderer::DeviceShared,
-        registry::BufferSlot,
     },
 };
 
-use ash::vk;
+use ash::{vk, vk::Handle};
 
 pub struct TempBuffer {
     pub buffer: types::Handle<types::Buffer>,
@@ -52,13 +52,14 @@ impl TempAllocator {
         
         // Create initial memory block and determine alignment
         let initial_block = temp_allocator.create_memory_block()?;
-
+        
         // Determine alignment from buffer memory requirements
-        let mem_reqs = temp_allocator.device.resources.buffers
-            .with(initial_block.buffer, |slot| unsafe {
-                temp_allocator.device.device.get_buffer_memory_requirements(slot.buffer)
-            })
-            .ok_or("Failed to get buffer memory requirements")?;
+        let mem_reqs = unsafe { 
+            temp_allocator.device.device.get_buffer_memory_requirements(
+                ash::vk::Buffer::from_raw(initial_block.buffer.data())
+            )
+        };
+
         temp_allocator.alignment = mem_reqs.alignment as u32;
         temp_allocator.blocks.push(initial_block);
         
@@ -164,18 +165,21 @@ impl TempAllocator {
             )
         };
 
-        // Get mapped pointer before moving allocation into slot
+        // Get mapped pointer before moving allocation into metadata
         let mapped_slab = allocation.mapped_slab()
             .ok_or("Temp buffer is not mappable")?;
 
-        // Allocate handle in registry
-        let handle = self.device.resources.buffers.allocate(BufferSlot {
-            buffer,
-            device_address,
-            allocation: Some(allocation),
-            size: self.block_size as u64,
-            debug_name: Some("Temp Buffer Block".to_string()),
-        });
+        // Store buffer metadata
+        let handle = types::Handle::new(device_address);
+        self.device.resources.buffers.insert(
+            handle.data(),
+            BufferMetadata {
+                buffer,
+                allocation: Some(allocation),
+                size: self.block_size as u64,
+                debug_name: Some("Temp Buffer Block".to_string()),
+            }
+        );
 
         Ok(MemoryBlock {
             buffer: handle,

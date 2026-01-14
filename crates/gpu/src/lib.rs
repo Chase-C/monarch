@@ -14,7 +14,7 @@ pub use vulkan::VulkanApi;
 pub use vulkan::renderer::VulkanRenderer;
 
 pub mod traits {
-    pub use crate::monarch::{Api, Dispatcher, Span, PassRenderer, Renderer, ResourceManager, Surface, Swapchain};
+    pub use crate::monarch::{Api, Dispatcher, CommandBuffer, PassRenderer, Renderer, ResourceManager, Surface, Swapchain};
 }
 
 #[cfg(test)]
@@ -34,17 +34,16 @@ mod tests {
                 .byte_code(&[0x03, 0x02, 0x23, 0x07]) // Mock SPIR-V header
                 .entry_point("main"),
         ];
-        let _shader_desc = PipelineDesc::default()
+        let _shader_desc = ShaderDesc::default()
             .debug_name("test_mesh".to_string())
             .pipeline_type(PipelineType::Mesh)
             .stages(&stages)
-            .bind_groups(&[])
             .graphics_state(GraphicsStateDesc::default());
 
         let _draw_desc = MeshDrawDesc {
-            shader: Handle::new([0, 0]),
+            shader: Handle::new(0),
+            push_data: None,
             workgroups: [1, 1, 1],
-            bind_groups: &[],
         };
 
         // If we reach here, the API structures are properly defined

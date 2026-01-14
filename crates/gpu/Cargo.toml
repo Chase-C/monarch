@@ -20,6 +20,7 @@ slotmap = "1.0.6"
 structopt = "0.3.26"
 test-log = "0.2.13"
 thiserror = "1.0.40"
+smallvec = "1.15.1"
 
 [dev-dependencies]
 glam = "0.27.0"

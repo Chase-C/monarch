@@ -4,10 +4,10 @@ use ash::vk;
 
 use crate::{monarch::PassRenderer, types};
 
-use super::{VulkanApi, span::SpanShared};
+use super::{VulkanApi, span::CommandBufferShared};
 
 pub struct VulkanPassRenderer {
-    pub(crate) span: Arc<SpanShared>,
+    pub(crate) command_buffer: Arc<CommandBufferShared>,
 }
 
 impl PassRenderer for VulkanPassRenderer {
@@ -15,75 +15,116 @@ impl PassRenderer for VulkanPassRenderer {
 
     fn draw(
         &self,
-        draw_desc: &types::GraphicsDrawDesc,
+        draw_desc: &types::DrawDesc,
     ) -> Result<(), Box<dyn Error>> {
-        let device = &self.span.dispatcher.device.device;
+        let device = &self.command_buffer.device.device;
 
         unsafe {
             device.cmd_bind_pipeline(
-                self.span.dispatch_span.command_buffer,
+                self.command_buffer.command_buffer,
                 vk::PipelineBindPoint::GRAPHICS,
                 draw_desc.shader.into(),
             );
 
-            // Bind descriptor sets if any
-            for (set_index, bind_group_handle) in draw_desc.bind_groups.iter().enumerate() {
-                let descriptor_set: vk::DescriptorSet = (*bind_group_handle).into();
-                device.cmd_bind_descriptor_sets(
-                    self.span.dispatch_span.command_buffer,
-                    vk::PipelineBindPoint::GRAPHICS,
-                    draw_desc.shader.into(),
-                    set_index as u32,
-                    &[descriptor_set],
-                    &[],
+            if let Some(push_data) = draw_desc.push_data.as_ref() {
+                device.cmd_push_constants(
+                    self.command_buffer.command_buffer,
+                    self.command_buffer.device.pipeline_layout,
+                    vk::ShaderStageFlags::ALL,
+                    0,
+                    push_data.bytes.as_slice(),
                 );
             }
 
-            if let Some(vertex_buffer) = draw_desc.vertex_buffer {
-                // Look up vertex buffer from registry
-                if let Some(vk_buffer) = self.span.dispatcher.device.resources.buffers
-                    .with(vertex_buffer, |slot| slot.buffer)
-                {
-                    device.cmd_bind_vertex_buffers(
-                        self.span.dispatch_span.command_buffer,
-                        0,
-                        &[vk_buffer],
-                        &[0],
-                    );
-                }
+            let index_buffer = draw_desc.index_buffer.unwrap_or(self.command_buffer.default_index_buffer);
+            // Look up index buffer from registry
+            if let Some(vk_buffer) = self.command_buffer.device.resources.buffers
+                .get(&index_buffer.data())
+                .map(|slot| slot.buffer)
+            {
+                device.cmd_bind_index_buffer(
+                    self.command_buffer.command_buffer,
+                    vk_buffer,
+                    0,
+                    vk::IndexType::UINT32,
+                );
+            } else {
+                return Err("Invalid index buffer handle".into());
             }
 
+            device.cmd_draw_indexed(
+                self.command_buffer.command_buffer,
+                draw_desc.index_count,
+                1,
+                draw_desc.index_offset,
+                draw_desc.vertex_offset as _,
+                0,
+            );
+        }
+
+        Ok(())
+    }
+
+    fn draw_indirect(
+        &self,
+        draw_desc: &types::IndirectDrawDesc,
+    ) -> Result<(), Box<dyn Error>> {
+        let device = &self.command_buffer.device.device;
+        unsafe {
+            device.cmd_bind_pipeline(
+                self.command_buffer.command_buffer,
+                vk::PipelineBindPoint::GRAPHICS,
+                draw_desc.shader.into(),
+            );
+
+            if let Some(push_data) = draw_desc.push_data.as_ref() {
+                device.cmd_push_constants(
+                    self.command_buffer.command_buffer,
+                    self.command_buffer.device.pipeline_layout,
+                    vk::ShaderStageFlags::ALL,
+                    0,
+                    push_data.bytes.as_slice(),
+                );
+            }
+
+            // Bind index buffer
             if let Some(index_buffer) = draw_desc.index_buffer {
-                // Look up index buffer from registry
-                if let Some(vk_buffer) = self.span.dispatcher.device.resources.buffers
-                    .with(index_buffer, |slot| slot.buffer)
+                if let Some(vk_buffer) = self.command_buffer.device.resources.buffers
+                    .get(&index_buffer.data())
+                    .map(|slot| slot.buffer)
                 {
                     device.cmd_bind_index_buffer(
-                        self.span.dispatch_span.command_buffer,
+                        self.command_buffer.command_buffer,
                         vk_buffer,
                         0,
                         vk::IndexType::UINT32,
                     );
                 }
-
-                device.cmd_draw_indexed(
-                    self.span.dispatch_span.command_buffer,
-                    draw_desc.triangles * 3,
-                    1,
-                    draw_desc.index_offset,
-                    draw_desc.vertex_offset as _,
-                    0,
-                );
-            } else {
-                device.cmd_draw(
-                    self.span.dispatch_span.command_buffer,
-                    draw_desc.triangles * 3,
-                    1,
-                    draw_desc.vertex_offset as _,
-                    0,
-                );
             }
+
+            // Get draw and count buffer handles from registry
+            let draw_buffer = self.command_buffer.device.resources.buffers
+                .get(&draw_desc.draw_buffer.data())
+                .map(|slot| slot.buffer)
+                .ok_or("Invalid draw buffer handle")?;
+
+            let count_buffer = self.command_buffer.device.resources.buffers
+                .get(&draw_desc.count_buffer.data())
+                .map(|slot| slot.buffer)
+                .ok_or("Invalid draw buffer handle")?;
+
+            // Issue indirect draw with count
+            device.cmd_draw_indexed_indirect_count(
+                self.command_buffer.command_buffer,
+                draw_buffer,
+                draw_desc.draw_offset,
+                count_buffer,
+                draw_desc.count_offset,
+                draw_desc.max_draw_count,
+                draw_desc.stride,
+            );
         }
+
         Ok(())
     }
 
@@ -91,32 +132,28 @@ impl PassRenderer for VulkanPassRenderer {
         &self,
         draw_desc: &types::MeshDrawDesc,
     ) -> Result<(), Box<dyn Error>> {
-        let device = &self.span.dispatcher.device.device;
-
+        let device = &self.command_buffer.device.device;
         unsafe {
             device.cmd_bind_pipeline(
-                self.span.dispatch_span.command_buffer,
+                self.command_buffer.command_buffer,
                 vk::PipelineBindPoint::GRAPHICS,
                 draw_desc.shader.into(),
             );
 
-            // Bind descriptor sets if any
-            for (set_index, bind_group_handle) in draw_desc.bind_groups.iter().enumerate() {
-                let descriptor_set: vk::DescriptorSet = (*bind_group_handle).into();
-                device.cmd_bind_descriptor_sets(
-                    self.span.dispatch_span.command_buffer,
-                    vk::PipelineBindPoint::GRAPHICS,
-                    draw_desc.shader.into(),
-                    set_index as u32,
-                    &[descriptor_set],
-                    &[],
+            if let Some(push_data) = draw_desc.push_data.as_ref() {
+                device.cmd_push_constants(
+                    self.command_buffer.command_buffer,
+                    self.command_buffer.device.pipeline_layout,
+                    vk::ShaderStageFlags::ALL,
+                    0,
+                    push_data.bytes.as_slice(),
                 );
             }
 
             // Use mesh shader extension to draw mesh tasks
-            if let Some(mesh_ext) = &self.span.dispatcher.device.mesh_shader_ext {
+            if let Some(mesh_ext) = &self.command_buffer.device.mesh_shader_ext {
                 mesh_ext.cmd_draw_mesh_tasks(
-                    self.span.dispatch_span.command_buffer,
+                    self.command_buffer.command_buffer,
                     draw_desc.workgroups[0],
                     draw_desc.workgroups[1],
                     draw_desc.workgroups[2],
@@ -131,78 +168,50 @@ impl PassRenderer for VulkanPassRenderer {
         Ok(())
     }
 
-    fn draw_indirect(
+    fn draw_mesh_indirect(
         &self,
-        draw_desc: &types::IndirectDrawDesc,
+        draw_desc: &types::MeshIndirectDrawDesc,
     ) -> Result<(), Box<dyn Error>> {
-        let device = &self.span.dispatcher.device.device;
-
+        let device = &self.command_buffer.device.device;
         unsafe {
             device.cmd_bind_pipeline(
-                self.span.dispatch_span.command_buffer,
+                self.command_buffer.command_buffer,
                 vk::PipelineBindPoint::GRAPHICS,
                 draw_desc.shader.into(),
             );
 
-            // Bind descriptor sets if any
-            for (set_index, bind_group_handle) in draw_desc.bind_groups.iter().enumerate() {
-                let descriptor_set: vk::DescriptorSet = (*bind_group_handle).into();
-                device.cmd_bind_descriptor_sets(
-                    self.span.dispatch_span.command_buffer,
-                    vk::PipelineBindPoint::GRAPHICS,
-                    draw_desc.shader.into(),
-                    set_index as u32,
-                    &[descriptor_set],
-                    &[],
+            if let Some(push_data) = draw_desc.push_data.as_ref() {
+                device.cmd_push_constants(
+                    self.command_buffer.command_buffer,
+                    self.command_buffer.device.pipeline_layout,
+                    vk::ShaderStageFlags::ALL,
+                    0,
+                    push_data.bytes.as_slice(),
                 );
             }
 
-            // Bind vertex buffer
-            if let Some(vertex_buffer) = draw_desc.vertex_buffer {
-                if let Some(vk_buffer) = self.span.dispatcher.device.resources.buffers
-                    .with(vertex_buffer, |slot| slot.buffer)
-                {
-                    device.cmd_bind_vertex_buffers(
-                        self.span.dispatch_span.command_buffer,
-                        0,
-                        &[vk_buffer],
-                        &[0],
-                    );
-                }
+            // Use mesh shader extension to draw mesh tasks
+            if let Some(mesh_ext) = &self.command_buffer.device.mesh_shader_ext {
+                mesh_ext.cmd_draw_mesh_tasks_indirect_count(
+                    self.command_buffer.command_buffer,
+                    self.command_buffer.device.resources.buffers
+                        .get(&draw_desc.draw_buffer.data())
+                        .map(|slot| slot.buffer)
+                        .ok_or("Invalid draw buffer handle")?,
+                    draw_desc.draw_offset,
+                    self.command_buffer.device.resources.buffers
+                        .get(&draw_desc.count_buffer.data())
+                        .map(|slot| slot.buffer)
+                        .ok_or("Invalid count buffer handle")?,
+                    draw_desc.count_offset,
+                    draw_desc.max_draw_count,
+                    draw_desc.stride,
+                );
+            } else {
+                return Err(
+                    "Mesh shader drawing requires VK_EXT_mesh_shader extension which is not loaded".into(),
+                );
             }
-
-            // Bind index buffer
-            if let Some(index_buffer) = draw_desc.index_buffer {
-                if let Some(vk_buffer) = self.span.dispatcher.device.resources.buffers
-                    .with(index_buffer, |slot| slot.buffer)
-                {
-                    device.cmd_bind_index_buffer(
-                        self.span.dispatch_span.command_buffer,
-                        vk_buffer,
-                        0,
-                        vk::IndexType::UINT32,
-                    );
-                }
-            }
-
-            // Get draw and count buffer handles from registry
-            let draw_buffer = self.span.dispatcher.device.resources.buffers
-                .with(draw_desc.draw_buffer, |slot| slot.buffer)
-                .ok_or("Invalid draw buffer handle")?;
-            let count_buffer = self.span.dispatcher.device.resources.buffers
-                .with(draw_desc.count_buffer, |slot| slot.buffer)
-                .ok_or("Invalid count buffer handle")?;
-
-            // Issue indirect draw with count
-            device.cmd_draw_indexed_indirect_count(
-                self.span.dispatch_span.command_buffer,
-                draw_buffer,
-                draw_desc.draw_offset,
-                count_buffer,
-                draw_desc.count_offset,
-                draw_desc.max_draw_count,
-                draw_desc.stride,
-            );
         }
 
         Ok(())

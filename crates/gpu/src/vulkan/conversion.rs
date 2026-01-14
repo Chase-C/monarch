@@ -332,11 +332,21 @@ impl From<types::WrapMode> for vk::SamplerAddressMode {
     }
 }
 
-impl From<types::InputRate> for vk::VertexInputRate {
-    fn from(input_rate: types::InputRate) -> Self {
-        match input_rate {
-            types::InputRate::Vertex => vk::VertexInputRate::VERTEX,
-            types::InputRate::Instance => vk::VertexInputRate::INSTANCE,
+impl From<types::MipmapMode> for vk::SamplerMipmapMode {
+    fn from(mipmap_mode: types::MipmapMode) -> Self {
+        match mipmap_mode {
+            types::MipmapMode::Nearest => vk::SamplerMipmapMode::NEAREST,
+            types::MipmapMode::Linear => vk::SamplerMipmapMode::LINEAR,
+        }
+    }
+}
+
+impl From<types::BorderColor> for vk::BorderColor {
+    fn from(border_color: types::BorderColor) -> Self {
+        match border_color {
+            types::BorderColor::TransparentBlack => vk::BorderColor::FLOAT_TRANSPARENT_BLACK,
+            types::BorderColor::OpaqueBlack => vk::BorderColor::FLOAT_OPAQUE_BLACK,
+            types::BorderColor::OpaqueWhite => vk::BorderColor::FLOAT_OPAQUE_WHITE,
         }
     }
 }
@@ -463,25 +473,6 @@ impl From<types::LogicOp> for vk::LogicOp {
     }
 }
 
-impl From<types::BindingType> for vk::DescriptorType {
-    fn from(binding_type: types::BindingType) -> Self {
-        match binding_type {
-            types::BindingType::Sampler => vk::DescriptorType::SAMPLER,
-            types::BindingType::CombinedImageSampler => vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
-            types::BindingType::SampledImage => vk::DescriptorType::SAMPLED_IMAGE,
-            types::BindingType::StorageImage => vk::DescriptorType::STORAGE_IMAGE,
-            types::BindingType::UniformTexelBuffer => vk::DescriptorType::UNIFORM_TEXEL_BUFFER,
-            types::BindingType::StorageTexelBuffer => vk::DescriptorType::STORAGE_TEXEL_BUFFER,
-            types::BindingType::UniformBuffer => vk::DescriptorType::UNIFORM_BUFFER,
-            types::BindingType::StorageBuffer => vk::DescriptorType::STORAGE_BUFFER,
-            types::BindingType::InputAttachment => vk::DescriptorType::INPUT_ATTACHMENT,
-        }
-    }
-}
-
-// AIDEV-NOTE: This conversion must handle all shader stage types defined in types::ShaderStage.
-// Missing a stage here will result in zero/empty flags being passed to Vulkan, causing validation
-// errors like "stage is zero" when creating pipelines.
 impl From<types::ShaderStage> for vk::ShaderStageFlags {
     fn from(shader_stage: types::ShaderStage) -> Self {
         let mut flags = vk::ShaderStageFlags::empty();
@@ -523,15 +514,6 @@ impl From<types::Viewport> for vk::Viewport {
     }
 }
 
-// impl From<types::DispatcherDesc> for FrameType {
-//     fn from(desc: types::DispatcherDesc) -> Self {
-//         Self {
-//             capabilities: desc.capabilities,
-//             priority:     desc.priority,
-//         }
-//     }
-// }
-
 impl From<types::DispatchCapabilities> for vk::QueueFlags {
     fn from(capabilities: types::DispatchCapabilities) -> Self {
         let mut flags = vk::QueueFlags::empty();
@@ -564,258 +546,76 @@ impl From<vk::QueueFlags> for types::DispatchCapabilities {
     }
 }
 
-impl From<types::BarrierDependency> for VkBarrierDependency {
-    fn from(dependency: types::BarrierDependency) -> Self {
-        match dependency {
-            types::BarrierDependency::None => Self {
-                stage_mask: vk::PipelineStageFlags2::empty(),
-                access_mask: vk::AccessFlags2::empty(),
-                image_layout: vk::ImageLayout::UNDEFINED,
-            },
-            // TODO: Waiting on next ash release for VK_EXT_device_generated_commands
-            types::BarrierDependency::ReadCommandBuffer => Self {
-                stage_mask: vk::PipelineStageFlags2::empty(),
-                access_mask: vk::AccessFlags2::empty(),
-                image_layout: vk::ImageLayout::UNDEFINED,
-            },
-            types::BarrierDependency::ReadIndirectBuffer => Self {
-                stage_mask: vk::PipelineStageFlags2::DRAW_INDIRECT,
-                access_mask: vk::AccessFlags2::INDIRECT_COMMAND_READ,
-                image_layout: vk::ImageLayout::UNDEFINED,
-            },
-            types::BarrierDependency::ReadIndexBuffer => Self {
-                stage_mask: vk::PipelineStageFlags2::VERTEX_INPUT,
-                access_mask: vk::AccessFlags2::INDEX_READ,
-                image_layout: vk::ImageLayout::UNDEFINED,
-            },
-            types::BarrierDependency::ReadVertexBuffer => Self {
-                stage_mask: vk::PipelineStageFlags2::VERTEX_INPUT,
-                access_mask: vk::AccessFlags2::VERTEX_ATTRIBUTE_READ,
-                image_layout: vk::ImageLayout::UNDEFINED,
-            },
-            types::BarrierDependency::ReadVertexShaderUniformBuffer => Self {
-                stage_mask: vk::PipelineStageFlags2::VERTEX_SHADER,
-                access_mask: vk::AccessFlags2::UNIFORM_READ,
-                image_layout: vk::ImageLayout::UNDEFINED,
-            },
-            types::BarrierDependency::ReadVertexShaderSampledImageOrTexelUniform => Self {
-                stage_mask: vk::PipelineStageFlags2::VERTEX_SHADER,
-                access_mask: vk::AccessFlags2::SHADER_READ,
-                image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            },
-            types::BarrierDependency::ReadVertexShader => Self {
-                stage_mask: vk::PipelineStageFlags2::VERTEX_SHADER,
-                access_mask: vk::AccessFlags2::SHADER_READ,
-                image_layout: vk::ImageLayout::GENERAL,
-            },
-            types::BarrierDependency::ReadFragmentShaderUniformBuffer => Self {
-                stage_mask: vk::PipelineStageFlags2::FRAGMENT_SHADER,
-                access_mask: vk::AccessFlags2::UNIFORM_READ,
-                image_layout: vk::ImageLayout::UNDEFINED,
-            },
-            types::BarrierDependency::ReadFragmentShaderSampledImageOrTexelUniform => Self {
-                stage_mask: vk::PipelineStageFlags2::FRAGMENT_SHADER,
-                access_mask: vk::AccessFlags2::SHADER_READ,
-                image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            },
-            types::BarrierDependency::ReadFragmentShaderColorInputAttachment => Self {
-                stage_mask: vk::PipelineStageFlags2::FRAGMENT_SHADER,
-                access_mask: vk::AccessFlags2::INPUT_ATTACHMENT_READ,
-                image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            },
-            types::BarrierDependency::ReadFragmentShaderDepthStencilInputAttachment => Self {
-                stage_mask: vk::PipelineStageFlags2::FRAGMENT_SHADER,
-                access_mask: vk::AccessFlags2::INPUT_ATTACHMENT_READ,
-                image_layout: vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL,
-            },
-            types::BarrierDependency::ReadFragmentShader => Self {
-                stage_mask: vk::PipelineStageFlags2::FRAGMENT_SHADER,
-                access_mask: vk::AccessFlags2::SHADER_READ,
-                image_layout: vk::ImageLayout::GENERAL,
-            },
-            types::BarrierDependency::ReadComputeShaderUniformBuffer => Self {
-                stage_mask: vk::PipelineStageFlags2::COMPUTE_SHADER,
-                access_mask: vk::AccessFlags2::UNIFORM_READ,
-                image_layout: vk::ImageLayout::UNDEFINED,
-            },
-            types::BarrierDependency::ReadComputeShaderSampledImageOrTexelUniform => Self {
-                stage_mask: vk::PipelineStageFlags2::COMPUTE_SHADER,
-                access_mask: vk::AccessFlags2::SHADER_READ,
-                image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            },
-            types::BarrierDependency::ReadComputeShader => Self {
-                stage_mask: vk::PipelineStageFlags2::COMPUTE_SHADER,
-                access_mask: vk::AccessFlags2::SHADER_READ,
-                image_layout: vk::ImageLayout::GENERAL,
-            },
-            types::BarrierDependency::ReadTaskShaderUniformBuffer => Self {
-                stage_mask: vk::PipelineStageFlags2::TASK_SHADER_EXT,
-                access_mask: vk::AccessFlags2::UNIFORM_READ,
-                image_layout: vk::ImageLayout::UNDEFINED,
-            },
-            types::BarrierDependency::ReadTaskShaderSampledImageOrTexelUniform => Self {
-                stage_mask: vk::PipelineStageFlags2::TASK_SHADER_EXT,
-                access_mask: vk::AccessFlags2::SHADER_READ,
-                image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            },
-            types::BarrierDependency::ReadTaskShader => Self {
-                stage_mask: vk::PipelineStageFlags2::TASK_SHADER_EXT,
-                access_mask: vk::AccessFlags2::SHADER_READ,
-                image_layout: vk::ImageLayout::GENERAL,
-            },
-            types::BarrierDependency::ReadMeshShaderUniformBuffer => Self {
-                stage_mask: vk::PipelineStageFlags2::MESH_SHADER_EXT,
-                access_mask: vk::AccessFlags2::UNIFORM_READ,
-                image_layout: vk::ImageLayout::UNDEFINED,
-            },
-            types::BarrierDependency::ReadMeshShaderSampledImageOrTexelUniform => Self {
-                stage_mask: vk::PipelineStageFlags2::MESH_SHADER_EXT,
-                access_mask: vk::AccessFlags2::SHADER_READ,
-                image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            },
-            types::BarrierDependency::ReadMeshShader => Self {
-                stage_mask: vk::PipelineStageFlags2::MESH_SHADER_EXT,
-                access_mask: vk::AccessFlags2::SHADER_READ,
-                image_layout: vk::ImageLayout::GENERAL,
-            },
-            types::BarrierDependency::ReadShaderUniformBuffer => Self {
-                stage_mask: vk::PipelineStageFlags2::ALL_COMMANDS,
-                access_mask: vk::AccessFlags2::UNIFORM_READ,
-                image_layout: vk::ImageLayout::UNDEFINED,
-            },
-            types::BarrierDependency::ReadShaderUniformBufferOrVertexBuffer => Self {
-                stage_mask: vk::PipelineStageFlags2::ALL_COMMANDS,
-                access_mask: vk::AccessFlags2::UNIFORM_READ | vk::AccessFlags2::VERTEX_ATTRIBUTE_READ,
-                image_layout: vk::ImageLayout::UNDEFINED,
-            },
-            types::BarrierDependency::ReadShaderSampledImageOrTexelUniform => Self {
-                stage_mask: vk::PipelineStageFlags2::ALL_COMMANDS,
-                access_mask: vk::AccessFlags2::SHADER_READ,
-                image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            },
-            types::BarrierDependency::ReadShader => Self {
-                stage_mask: vk::PipelineStageFlags2::ALL_COMMANDS,
-                access_mask: vk::AccessFlags2::SHADER_READ,
-                image_layout: vk::ImageLayout::GENERAL,
-            },
-            types::BarrierDependency::ReadColorAttachment => Self {
-                stage_mask: vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-                access_mask: vk::AccessFlags2::COLOR_ATTACHMENT_READ,
-                image_layout: vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-            },
-            types::BarrierDependency::ReadColorAttachmentAdvancedBlending => Self {
-                stage_mask: vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-                access_mask: vk::AccessFlags2::COLOR_ATTACHMENT_READ_NONCOHERENT_EXT,
-                image_layout: vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-            },
-            types::BarrierDependency::ReadDepthStencilAttachment => Self {
-                stage_mask: vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
-                    | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
-                access_mask: vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ,
-                image_layout: vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-            },
-            types::BarrierDependency::ReadTransfer => Self {
-                stage_mask: vk::PipelineStageFlags2::TRANSFER,
-                access_mask: vk::AccessFlags2::TRANSFER_READ,
-                image_layout: vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-            },
-            types::BarrierDependency::ReadHost => Self {
-                stage_mask: vk::PipelineStageFlags2::HOST,
-                access_mask: vk::AccessFlags2::HOST_READ,
-                image_layout: vk::ImageLayout::GENERAL,
-            },
-            // TODO: Waiting on next ash release for VK_EXT_device_generated_commands
-            types::BarrierDependency::WriteCommandBuffer => Self {
-                stage_mask: vk::PipelineStageFlags2::empty(),
-                access_mask: vk::AccessFlags2::empty(),
-                image_layout: vk::ImageLayout::UNDEFINED,
-            },
-            types::BarrierDependency::WriteVertexShader => Self {
-                stage_mask: vk::PipelineStageFlags2::VERTEX_SHADER,
-                access_mask: vk::AccessFlags2::SHADER_WRITE,
-                image_layout: vk::ImageLayout::GENERAL,
-            },
-            types::BarrierDependency::WriteTaskShader => Self {
-                stage_mask: vk::PipelineStageFlags2::TASK_SHADER_EXT,
-                access_mask: vk::AccessFlags2::SHADER_WRITE,
-                image_layout: vk::ImageLayout::GENERAL,
-            },
-            types::BarrierDependency::WriteMeshShader => Self {
-                stage_mask: vk::PipelineStageFlags2::MESH_SHADER_EXT,
-                access_mask: vk::AccessFlags2::SHADER_WRITE,
-                image_layout: vk::ImageLayout::GENERAL,
-            },
-            types::BarrierDependency::WriteFragmentShader => Self {
-                stage_mask: vk::PipelineStageFlags2::FRAGMENT_SHADER,
-                access_mask: vk::AccessFlags2::SHADER_WRITE,
-                image_layout: vk::ImageLayout::GENERAL,
-            },
-            types::BarrierDependency::WriteComputeShader => Self {
-                stage_mask: vk::PipelineStageFlags2::COMPUTE_SHADER,
-                access_mask: vk::AccessFlags2::SHADER_WRITE,
-                image_layout: vk::ImageLayout::GENERAL,
-            },
-            types::BarrierDependency::WriteAnyShader => Self {
-                stage_mask: vk::PipelineStageFlags2::ALL_COMMANDS,
-                access_mask: vk::AccessFlags2::SHADER_WRITE,
-                image_layout: vk::ImageLayout::GENERAL,
-            },
-            types::BarrierDependency::WriteColorAttachment => Self {
-                stage_mask: vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-                access_mask: vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-                image_layout: vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-            },
-            types::BarrierDependency::WriteDepthStencilAttachment => Self {
-                stage_mask: vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
-                    | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
-                access_mask: vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
-                image_layout: vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-            },
-            types::BarrierDependency::WriteDepthAttachment => Self {
-                stage_mask: vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
-                    | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
-                access_mask: vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE
-                    | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ,
-                image_layout: vk::ImageLayout::DEPTH_ATTACHMENT_STENCIL_READ_ONLY_OPTIMAL,
-            },
-            types::BarrierDependency::WriteStencilAttachment => Self {
-                stage_mask: vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
-                    | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS,
-                access_mask: vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE
-                    | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ,
-                image_layout: vk::ImageLayout::DEPTH_READ_ONLY_STENCIL_ATTACHMENT_OPTIMAL,
-            },
-            types::BarrierDependency::WriteTransfer => Self {
-                stage_mask: vk::PipelineStageFlags2::TRANSFER,
-                access_mask: vk::AccessFlags2::TRANSFER_WRITE,
-                image_layout: vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-            },
-            types::BarrierDependency::WriteHost => Self {
-                stage_mask: vk::PipelineStageFlags2::HOST,
-                access_mask: vk::AccessFlags2::HOST_WRITE,
-                image_layout: vk::ImageLayout::GENERAL,
-            },
-            types::BarrierDependency::WriteHostPreinitialized => Self {
-                stage_mask: vk::PipelineStageFlags2::HOST,
-                access_mask: vk::AccessFlags2::HOST_WRITE,
-                image_layout: vk::ImageLayout::PREINITIALIZED,
-            },
-            types::BarrierDependency::ReadWriteColorAttachment => Self {
-                stage_mask: vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
-                access_mask: vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-                image_layout: vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-            },
-            types::BarrierDependency::Present => Self {
-                stage_mask: vk::PipelineStageFlags2::empty(),
-                access_mask: vk::AccessFlags2::empty(),
-                image_layout: vk::ImageLayout::PRESENT_SRC_KHR,
-            },
-            types::BarrierDependency::General => Self {
-                stage_mask: vk::PipelineStageFlags2::ALL_COMMANDS,
-                access_mask: vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE,
-                image_layout: vk::ImageLayout::GENERAL,
-            },
+impl From<types::BarrierStage> for vk::PipelineStageFlags2 {
+    fn from(stage: types::BarrierStage) -> Self {
+        let mut flags = vk::PipelineStageFlags2::empty();
+
+        if stage.contains(types::BarrierStage::Transfer) {
+            flags |= vk::PipelineStageFlags2::TRANSFER;
         }
+
+        if stage.contains(types::BarrierStage::VertexInput) {
+            flags |= vk::PipelineStageFlags2::VERTEX_INPUT;
+        }
+
+        if stage.contains(types::BarrierStage::VertexShader) {
+            flags |= vk::PipelineStageFlags2::VERTEX_SHADER;
+        }
+
+        if stage.contains(types::BarrierStage::FragmentShader) {
+            flags |= vk::PipelineStageFlags2::FRAGMENT_SHADER;
+        }
+
+        if stage.contains(types::BarrierStage::FragmentTests) {
+            flags |= vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
+                | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS;
+        }
+
+        if stage.contains(types::BarrierStage::ColorOut) {
+            flags |= vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT;
+        }
+
+        if stage.contains(types::BarrierStage::MeshShader) {
+            flags |= vk::PipelineStageFlags2::MESH_SHADER_EXT
+        }
+
+        if stage.contains(types::BarrierStage::TaskShader) {
+            flags |= vk::PipelineStageFlags2::TASK_SHADER_EXT;
+        }
+
+        if stage.contains(types::BarrierStage::ComputeShader) {
+            flags |= vk::PipelineStageFlags2::COMPUTE_SHADER;
+        }
+
+        if stage.contains(types::BarrierStage::RayTracing) {
+            flags |= vk::PipelineStageFlags2::RAY_TRACING_SHADER_KHR;
+        }
+
+        if stage.contains(types::BarrierStage::AccelerationStruct) {
+            flags |= vk::PipelineStageFlags2::ACCELERATION_STRUCTURE_BUILD_KHR;
+        }
+
+        if stage.contains(types::BarrierStage::DrawIndirect) {
+            flags |= vk::PipelineStageFlags2::DRAW_INDIRECT;
+        }
+
+        if stage.contains(types::BarrierStage::Host) {
+            flags |= vk::PipelineStageFlags2::HOST;
+        }
+
+        if stage.contains(types::BarrierStage::AllCommands) {
+            flags |= vk::PipelineStageFlags2::ALL_COMMANDS;
+        }
+
+        if stage.contains(types::BarrierStage::PreRaster) {
+            flags |= vk::PipelineStageFlags2::PRE_RASTERIZATION_SHADERS;
+        }
+
+        if stage.contains(types::BarrierStage::AllGraphics) {
+            flags |= vk::PipelineStageFlags2::ALL_GRAPHICS;
+        }
+
+        flags
     }
 }
 
@@ -843,65 +643,13 @@ impl From<types::ImageAspect> for vk::ImageAspectFlags {
     }
 }
 
-impl From<types::ImageSubresourceRange> for vk::ImageSubresourceRange {
-    fn from(subresource_range: types::ImageSubresourceRange) -> Self {
-        let mut range = Self::default().aspect_mask(subresource_range.aspect_mask.into());
-
-        if let Some(mip_range) = subresource_range.mip_range {
-            range = range
-                .base_mip_level(mip_range.first as u32)
-                .level_count(mip_range.length as u32);
-        } else {
-            range = range.base_mip_level(0).level_count(vk::REMAINING_MIP_LEVELS);
-        }
-
-        if let Some(layer_range) = subresource_range.layer_range {
-            range = range
-                .base_array_layer(layer_range.first as u32)
-                .layer_count(layer_range.length as u32);
-        } else {
-            range = range.base_array_layer(0).layer_count(vk::REMAINING_ARRAY_LAYERS);
-        }
-
-        range
-    }
-}
-
 // Handle conversions for zero-cost handle architecture
-//
-// NOTE: Buffer and Texture handles are now generational indices (u32) that must be
-// looked up in the resource registry to get the actual Vulkan handles. Direct
-// conversion is no longer supported - use registry.get(handle) instead.
-
-// BindGroup conversions - primary conversion to DescriptorSet
-impl From<types::Handle<types::BindGroup>> for vk::DescriptorSet {
-    #[inline(always)]
-    fn from(handle: types::Handle<types::BindGroup>) -> Self {
-        VkHandle::from_raw(handle.data()[0])
-    }
-}
-
-// Additional BindGroup conversion for DescriptorPool access
-impl From<types::Handle<types::BindGroup>> for vk::DescriptorPool {
-    #[inline(always)]
-    fn from(handle: types::Handle<types::BindGroup>) -> Self {
-        VkHandle::from_raw(handle.data()[1])
-    }
-}
 
 // Shader conversions - primary conversion to Pipeline
 impl From<types::Handle<types::Shader>> for vk::Pipeline {
     #[inline(always)]
     fn from(handle: types::Handle<types::Shader>) -> Self {
-        VkHandle::from_raw(handle.data()[0])
-    }
-}
-
-// Additional Shader conversion for PipelineLayout access
-impl From<types::Handle<types::Shader>> for vk::PipelineLayout {
-    #[inline(always)]
-    fn from(handle: types::Handle<types::Shader>) -> Self {
-        VkHandle::from_raw(handle.data()[1])
+        VkHandle::from_raw(handle.data())
     }
 }
 
@@ -909,14 +657,6 @@ impl From<types::Handle<types::Shader>> for vk::PipelineLayout {
 impl From<types::Handle<types::Semaphore>> for vk::Semaphore {
     #[inline(always)]
     fn from(handle: types::Handle<types::Semaphore>) -> Self {
-        VkHandle::from_raw(handle.data())
-    }
-}
-
-// BindGroupLayout conversions
-impl From<types::Handle<types::BindGroupLayout>> for vk::DescriptorSetLayout {
-    #[inline(always)]
-    fn from(handle: types::Handle<types::BindGroupLayout>) -> Self {
         VkHandle::from_raw(handle.data())
     }
 }
