@@ -1,14 +1,14 @@
 use ash::ext::debug_utils;
 use ash::ext::descriptor_buffer;
 use ash::ext::mesh_shader;
-use ash::khr::{buffer_device_address, dynamic_rendering, surface, swapchain, synchronization2};
-use ash::vk::{self, Handle as VkHandle};
+use ash::khr::{acceleration_structure, buffer_device_address, deferred_host_operations, dynamic_rendering, surface, swapchain, synchronization2, timeline_semaphore};
+use ash::vk;
 
-use log::debug;
+use log::{debug, error, trace, warn};
 
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
-use dashmap::DashMap;
+use slotmap::{DefaultKey, SlotMap};
 
 use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
@@ -34,7 +34,7 @@ use crate::{
 
 use super::{
     metadata::*,
-    registry::{SyncRegistry, TextureSlot},
+    //registry::{SyncRegistry, TextureSlot},
     VulkanApi,
     allocate::VulkanAllocator,
     descriptor_buffer::{BindlessDescriptors, DescriptorBufferProperties},
@@ -64,7 +64,7 @@ pub(crate) struct DeviceShared {
     pub(crate) physical_device: vk::PhysicalDevice,
     pub(crate) _memory_properties: vk::PhysicalDeviceMemoryProperties,
     pub(crate) pipeline_layout: vk::PipelineLayout,
-    pub(crate) resources: VulkanResources,
+    pub(crate) resources: RwLock<VulkanResources>,
     pub(crate) mesh_shader_ext: Option<mesh_shader::Device>,
     pub(crate) descriptor_buffer_ext: descriptor_buffer::Device,
     pub(crate) capabilities: DeviceCapabilities,
@@ -80,22 +80,19 @@ struct QueueDesc {
 
 // Resource storage - bindless resources use registries, others use DashMaps
 pub(crate) struct VulkanResources {
-    // Bindless resources use generational registries
-    pub(crate) textures: SyncRegistry<Texture>,
-
-    // Non-bindless resources keep DashMap-based metadata storage
-    pub(crate) buffers: DashMap<u64, BufferMetadata>,
-    pub(crate) shaders: DashMap<u64, ShaderMetadata>,
-    pub(crate) semaphores: DashMap<u64, SemaphoreMetadata>,
+    pub(crate) buffers: SlotMap<DefaultKey, BufferMetadata>,
+    pub(crate) textures: SlotMap<DefaultKey, TextureMetadata>,
+    pub(crate) shaders: SlotMap<DefaultKey, ShaderMetadata>,
+    pub(crate) semaphores: SlotMap<DefaultKey, SemaphoreMetadata>,
 }
 
 impl Default for VulkanResources {
     fn default() -> Self {
         Self {
-            textures: SyncRegistry::<Texture>::new(1024),
-            buffers: DashMap::new(),
-            shaders: DashMap::new(),
-            semaphores: DashMap::new(),
+            buffers: SlotMap::new(),
+            textures: SlotMap::new(),
+            shaders: SlotMap::new(),
+            semaphores: SlotMap::new(),
         }
     }
 }
@@ -604,6 +601,7 @@ impl Renderer for VulkanRenderer {
             dynamic_rendering::NAME.as_ptr(),
             swapchain::NAME.as_ptr(),
             synchronization2::NAME.as_ptr(),
+            timeline_semaphore::NAME.as_ptr(),
         ];
 
         Self::validate_device_extensions(&self.renderer.instance, *physical_device, &required_extensions)
@@ -655,10 +653,33 @@ impl Renderer for VulkanRenderer {
             },
         };
 
+        // Check acceleration structure availability (optional extension)
+        // VK_KHR_acceleration_structure requires VK_KHR_deferred_host_operations
+        let accel_struct_name = unsafe { CStr::from_ptr(acceleration_structure::NAME.as_ptr()) }
+            .to_string_lossy()
+            .to_string();
+        let deferred_host_ops_name = unsafe { CStr::from_ptr(deferred_host_operations::NAME.as_ptr()) }
+            .to_string_lossy()
+            .to_string();
+        let accel_struct_available = available_extension_names.contains(&accel_struct_name);
+        let deferred_host_ops_available = available_extension_names.contains(&deferred_host_ops_name);
+        let enable_acceleration_structures = accel_struct_available && deferred_host_ops_available;
+        if enable_acceleration_structures {
+            debug!("Acceleration structure extension available and enabled");
+        } else if accel_struct_available {
+            debug!("Acceleration structure extension available but missing dependency VK_KHR_deferred_host_operations");
+        } else {
+            debug!("Acceleration structure extension not available on this device");
+        }
+
         // Build final extension list
         let mut device_extension_names_raw = required_extensions;
         if enable_mesh_shaders {
             device_extension_names_raw.push(mesh_shader::NAME.as_ptr());
+        }
+        if enable_acceleration_structures {
+            device_extension_names_raw.push(acceleration_structure::NAME.as_ptr());
+            device_extension_names_raw.push(deferred_host_operations::NAME.as_ptr());
         }
 
         let features = vk::PhysicalDeviceFeatures::default()
@@ -674,16 +695,24 @@ impl Renderer for VulkanRenderer {
         let mut synchronization2_feature = vk::PhysicalDeviceSynchronization2Features::default()
             .synchronization2(true);
 
+        let mut timeline_semaphore_feature = vk::PhysicalDeviceTimelineSemaphoreFeatures::default()
+            .timeline_semaphore(true);
+
         let mut mesh_shader_features = vk::PhysicalDeviceMeshShaderFeaturesEXT::default()
             .mesh_shader(true)
             .task_shader(true);
+
+        let mut acceleration_structure_feature = vk::PhysicalDeviceAccelerationStructureFeaturesKHR::default()
+            .acceleration_structure(true);
 
         // Descriptor buffer features
         let mut descriptor_buffer_feature = vk::PhysicalDeviceDescriptorBufferFeaturesEXT::default()
             .descriptor_buffer(true);
 
-        // Skip feature validation for now since we handle optional features at extension level
-        // TODO: Could add granular feature validation here in the future if needed
+        // Descriptor indexing features - required for PARTIALLY_BOUND flag in descriptor set layouts
+        let mut descriptor_indexing_features = vk::PhysicalDeviceDescriptorIndexingFeatures::default()
+            .descriptor_binding_partially_bound(true)
+            .runtime_descriptor_array(true);
 
         // Build device create info with conditional feature chaining
         let mut device_create_info = vk::DeviceCreateInfo::default()
@@ -692,25 +721,30 @@ impl Renderer for VulkanRenderer {
             .enabled_features(&features)
             .push_next(&mut dynamic_rendering_feature)
             .push_next(&mut synchronization2_feature)
+            .push_next(&mut timeline_semaphore_feature)
             .push_next(&mut buffer_device_address_feature)
-            .push_next(&mut descriptor_buffer_feature);
+            .push_next(&mut descriptor_buffer_feature)
+            .push_next(&mut descriptor_indexing_features);
 
         // Only add mesh shader features if the extension is enabled
         if enable_mesh_shaders {
             device_create_info = device_create_info.push_next(&mut mesh_shader_features);
         }
 
+        // Only add acceleration structure features if the extension is enabled
+        if enable_acceleration_structures {
+            device_create_info = device_create_info.push_next(&mut acceleration_structure_feature);
+        }
+
         let device = unsafe {
-            self.renderer
-                .instance
+            self.renderer.instance
                 .create_device(*physical_device, &device_create_info, None)
                 .map_err(|source| DeviceCreationError::VulkanDeviceCreation { source })
                 .map_err(|e| Box::new(e) as Box<dyn Error>)?
         };
 
         let memory_properties = unsafe {
-            self.renderer
-                .instance
+            self.renderer.instance
                 .get_physical_device_memory_properties(*physical_device)
         };
 
@@ -728,15 +762,19 @@ impl Renderer for VulkanRenderer {
             &device,
             *physical_device,
             immutable_samplers,
+            enable_acceleration_structures,
         )?;
 
         debug!("Descriptor buffer properties: {:?}", descriptor_buffer_props);
 
-        let descriptor_set_layouts = [
+        // Build descriptor set layouts - acceleration structures is optional
+        let mut descriptor_set_layouts = vec![
             descriptor_buffer_props.sampler_and_images,
             descriptor_buffer_props.storage_images,
-            descriptor_buffer_props.acceleration_structures,
         ];
+        if let Some(accel_layout) = descriptor_buffer_props.acceleration_structures {
+            descriptor_set_layouts.push(accel_layout);
+        }
 
         let push_constant_ranges = [
             vk::PushConstantRange::default()
@@ -759,7 +797,7 @@ impl Renderer for VulkanRenderer {
             _memory_properties: memory_properties,
             pipeline_layout,
             renderer: self.renderer.clone(),
-            resources: VulkanResources::default(),
+            resources: RwLock::new(VulkanResources::default()),
             mesh_shader_ext,
             descriptor_buffer_ext,
             capabilities: DeviceCapabilities {
@@ -790,6 +828,7 @@ impl Renderer for VulkanRenderer {
             size: buffer_size,
             usage: BufferUsage::Index,
             location: MemoryLocation::CpuToGpu,
+            scheme: BufferScheme::Dedicated,
         })?;
 
         // Create 0, 1, 2, 3...
@@ -798,7 +837,7 @@ impl Renderer for VulkanRenderer {
             slice: &indices,
             buffer: default_index_buffer,
             offset: 0,
-        });
+        })?;
 
         let device = &device_shared.device;
         let dispatchers = dispatch_queues
@@ -823,10 +862,9 @@ impl Renderer for VulkanRenderer {
                         device.allocate_command_buffers(&buffer_create_info)?[0]
                     };
 
-                    let (image_acquired, image_rendered) = unsafe { (
-                        device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
-                        device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?,
-                    ) };
+                    let image_acquired = unsafe {
+                        device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?
+                    };
 
                     let temp_allocator = RwLock::new(temp_allocator::TempAllocator::new(
                         16 * 1024 * 1024, // 16MB blocks
@@ -844,7 +882,6 @@ impl Renderer for VulkanRenderer {
                             temp_allocator,
                             default_index_buffer,
                             image_acquired,
-                            image_rendered,
                             mutable_state: RwLock::new(CommandBufferMutable {
                                 frame_number: 0,
                                 signal_semaphores: Vec::new(),
@@ -876,7 +913,7 @@ impl Renderer for VulkanRenderer {
                         device: device_shared.clone(),
                         descriptors: descriptors.clone(),
                         allocator: allocator.clone(),
-                        frame_number: AtomicU64::new(0),
+                        frame_number: AtomicU64::new(1),
                         timeline,
                         _capabilities: slot.capabilities,
                         _priority: slot.priority,
@@ -902,16 +939,12 @@ impl Renderer for VulkanRenderer {
         let old_swapchain = create_desc.old_swapchain;
 
         let surface_formats = unsafe {
-            surface
-                .shared
-                .surface_loader
+            surface.shared.surface_loader
                 .get_physical_device_surface_formats(resource_manager.device.physical_device, surface.shared.surface)?
         };
 
         let surface_capabilities = unsafe {
-            surface
-                .shared
-                .surface_loader
+            surface.shared.surface_loader
                 .get_physical_device_surface_capabilities(resource_manager.device.physical_device, surface.shared.surface)?
         };
 
@@ -947,9 +980,7 @@ impl Renderer for VulkanRenderer {
         let swapchain_create_info = if let Some(old_swapchain) = old_swapchain {
             unsafe {
                 for image in old_swapchain.shared.images.write().unwrap().iter() {
-                    resource_manager
-                        .device
-                        .device
+                    resource_manager.device.device
                         .destroy_image_view(image.image_view, None);
                 }
             }
@@ -986,15 +1017,16 @@ impl Renderer for VulkanRenderer {
                     .image(*image);
 
                 let image_view = unsafe {
-                    resource_manager
-                        .device
-                        .device
-                        .create_image_view(&create_view_info, None)
-                        .unwrap()
+                    resource_manager.device.device
+                        .create_image_view(&create_view_info, None)?
                 };
 
                 // Allocate handle in registry for swapchain image
-                let image_handle = resource_manager.device.resources.textures.allocate(TextureSlot {
+                let mut resources = resource_manager.device.resources
+                    .write()
+                    .map_err(|_| "Failed to lock resource registry for writing")?;
+
+                let key = resources.textures.insert(TextureMetadata {
                     image: *image,
                     image_view,
                     allocation: None, // Swapchain images don't have separate allocations
@@ -1003,15 +1035,21 @@ impl Renderer for VulkanRenderer {
                     swapchain_image: true,
                 });
 
-                SwapchainImage {
+                let image_rendered = unsafe {
+                    resource_manager.device.device
+                        .create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?
+                };
+
+                Ok(SwapchainImage {
                     image: *image,
-                    image_handle,
+                    image_handle: Handle::new(key),
                     image_view,
                     image_extent: create_desc.extent.into(),
                     image_index: idx as _,
-                }
+                    image_rendered,
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
 
         Ok(VulkanSwapchain {
             shared: Arc::new(SwapchainShared {
@@ -1047,34 +1085,28 @@ impl Drop for DeviceShared {
             self.device.device_wait_idle().unwrap();
             self.device.destroy_pipeline_layout(self.pipeline_layout, None);
 
-            self.resources.shaders.iter().for_each(|entry| {
-                let (handle_raw, metadata) = entry.pair();
-                metadata.shader_modules.iter().for_each(|module| {
+            let resources = self.resources.read().unwrap();
+            resources.shaders.values().for_each(|shader_metadata| {
+                shader_metadata.shader_modules.iter().for_each(|module| {
                     self.device.destroy_shader_module(*module, None);
                 });
 
-                let pipeline = vk::Pipeline::from_raw(*handle_raw);
-                self.device.destroy_pipeline(pipeline, None);
+                self.device.destroy_pipeline(shader_metadata.pipeline, None);
             });
 
-            self.resources.buffers.iter().for_each(|entry| {
-                self.device.destroy_buffer(entry.buffer, None);
+            resources.buffers.values().for_each(|buffer_metadata| {
+                self.device.destroy_buffer(buffer_metadata.buffer, None);
             });
 
-            // Cleanup textures from registry
-            self.resources.textures.iter_with(|registry| {
-                for (_handle, slot) in registry.iter() {
-                    if !slot.swapchain_image {
-                        self.device.destroy_image_view(slot.image_view, None);
-                        self.device.destroy_image(slot.image, None);
-                    }
-                }
-            });
+            resources.textures.values()
+                .filter(|meta| !meta.swapchain_image)
+                .for_each(|texture_metadata| {
+                    self.device.destroy_image_view(texture_metadata.image_view, None);
+                    self.device.destroy_image(texture_metadata.image, None);
+                });
 
-            self.resources.semaphores.iter().for_each(|entry| {
-                let (handle_raw, _metadata) = entry.pair();
-                use ash::vk::Handle as VkHandle;
-                self.device.destroy_semaphore(vk::Semaphore::from_raw(*handle_raw), None);
+            resources.semaphores.values().for_each(|semaphore_metadata| {
+                self.device.destroy_semaphore(semaphore_metadata.semaphore, None);
             });
 
             self.device.destroy_device(None);
@@ -1103,14 +1135,54 @@ unsafe extern "system" fn vulkan_debug_callback(
         CStr::from_ptr(callback_data.p_message).to_string_lossy()
     };
 
-    debug!(
-        "[{:?}] ({:?} - {} [{}]): {}",
-        message_severity,
-        message_type,
-        message_id_name,
-        &message_id_number.to_string(),
-        message,
-    );
+    match message_severity {
+        vk::DebugUtilsMessageSeverityFlagsEXT::VERBOSE => {
+            trace!(
+                "({:?} - {} [{}]): {}",
+                message_type,
+                message_id_name,
+                &message_id_number.to_string(),
+                message,
+            );
+        },
+        vk::DebugUtilsMessageSeverityFlagsEXT::INFO => {
+            debug!(
+                "({:?} - {} [{}]): {}",
+                message_type,
+                message_id_name,
+                &message_id_number.to_string(),
+                message,
+            );
+        },
+        vk::DebugUtilsMessageSeverityFlagsEXT::WARNING => {
+            warn!(
+                "({:?} - {} [{}]): {}",
+                message_type,
+                message_id_name,
+                &message_id_number.to_string(),
+                message,
+            );
+        },
+        vk::DebugUtilsMessageSeverityFlagsEXT::ERROR => {
+            error!(
+                "({:?} - {} [{}]): {}",
+                message_type,
+                message_id_name,
+                &message_id_number.to_string(),
+                message,
+            );
+        },
+        _ => {
+            debug!(
+                "[{:?}] ({:?} - {} [{}]): {}",
+                message_severity,
+                message_type,
+                message_id_name,
+                &message_id_number.to_string(),
+                message,
+            );
+        },
+    }
 
     vk::FALSE
 }

@@ -90,67 +90,13 @@ pub trait Resource {
     type HandleData: Copy + Send + Sync + 'static;
 }
 
-/// Marker trait for bindless resources that use generational indices.
-/// These resources have HandleData = u32 with packed index + generation.
-pub trait BindlessResource: Resource<HandleData = u32> {
-    /// Number of bits used for the index (default: 16 = 65536 resources)
-    const INDEX_BITS: u32 = 16;
-    /// Number of bits used for generation (default: 14 = 16384 generations)
-    const GEN_BITS: u32 = 14;
-    /// Number of bits used for read/write flag
-    const RW_BITS: u32 = 1;
-    /// Number of miscellaneous bits
-    const MISC_BITS: u32 = 1;
-    /// Mask for extracting the index
-    const INDEX_MASK: u32 = (1 << Self::INDEX_BITS) - 1;
-    /// Mask for extracting the generation (after shifting)
-    const GEN_MASK: u32 = (1 << Self::GEN_BITS) - 1;
-}
-
-
-impl BindlessResource for Texture {}
-
-impl<T: BindlessResource> Handle<T> {
-    /// Extract the index portion of a bindless handle
-    #[inline(always)]
-    pub fn index(&self) -> u32 {
-        self.data & T::INDEX_MASK
-    }
-
-    /// Extract the generation portion of a bindless handle
-    #[inline(always)]
-    pub fn generation(&self) -> u32 {
-        (self.data >> T::INDEX_BITS) & T::GEN_MASK
-    }
-
-    /// Create a bindless handle from index and generation parts
-    #[inline(always)]
-    pub fn from_parts(index: u32, generation: u32) -> Self {
-        debug_assert!(index <= T::INDEX_MASK, "Index exceeds maximum bindless slots");
-        debug_assert!(generation <= T::GEN_MASK, "Generation exceeds maximum");
-        Self::new((generation << T::INDEX_BITS) | (index & T::INDEX_MASK))
-    }
-
-    /// Returns a null/invalid handle (index 0, generation 0)
-    #[inline(always)]
-    pub fn null() -> Self {
-        Self::new(0)
-    }
-
-    /// Check if this is a null handle
-    #[inline(always)]
-    pub fn is_null(&self) -> bool {
-        self.data == 0
-    }
-}
-
 /// Marker type for GPU buffer resources
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Buffer;
 
 // Buffers are exclusively referenced by their 64-bit device address
 impl Resource for Buffer {
-    type HandleData = u64;
+    type HandleData = slotmap::DefaultKey;
 }
 
 /// Marker type for GPU texture/image resources (2D/3D textures, render targets, depth buffers)
@@ -159,7 +105,7 @@ pub struct Texture;
 
 // Bindless resources use packed u32 (20-bit index + 12-bit generation)
 impl Resource for Texture {
-    type HandleData = u32;  // Generational index for bindless access
+    type HandleData = slotmap::DefaultKey;
 }
 
 /// Marker type for GPU sampler resources, parameterized by index.
@@ -186,23 +132,7 @@ impl<const INDEX: usize> Handle<Sampler<INDEX>> {
 pub struct Shader;
 
 impl Resource for Shader {
-    type HandleData = u64;  // vk::Pipeline
-}
-
-/// Marker type for render pass instances defining a complete rendering operation
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct RenderPass;
-
-impl Resource for RenderPass {
-    type HandleData = u64;  // Placeholder for now
-}
-
-/// Marker type for render pass layouts defining attachment formats and load/store operations
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct RenderPassLayout;
-
-impl Resource for RenderPassLayout {
-    type HandleData = u64;  // Placeholder for now
+    type HandleData = slotmap::DefaultKey;
 }
 
 /// Marker type for GPU synchronization semaphores used for timeline synchronization
@@ -210,17 +140,7 @@ impl Resource for RenderPassLayout {
 pub struct Semaphore;
 
 impl Resource for Semaphore {
-    type HandleData = u64;  // vk::Semaphore
-}
-
-/// Union type for GPU resources that require dedicated memory allocation.
-///
-/// Used internally by the resource manager to track memory-backed resources
-/// for cleanup and memory management operations.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum MemoryResource {
-    Buffer(Handle<Buffer>),
-    Texture(Handle<Texture>),
+    type HandleData = slotmap::DefaultKey;
 }
 
 /// Configuration for texture sampling behavior.
@@ -302,6 +222,12 @@ impl Default for TextureDesc {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BufferScheme {
+    Dedicated,
+    Managed,
+}
+
 /// Configuration for creating GPU buffers.
 ///
 /// Defines all properties needed to allocate GPU buffer memory including size,
@@ -319,6 +245,7 @@ pub struct BufferDesc {
     /// Memory allocation strategy (GPU-only, CPU-visible, etc.)
     pub location: MemoryLocation,
     //pub default_data: Option<Vec<u8>>,
+    pub scheme: BufferScheme,
 }
 
 impl Default for BufferDesc {
@@ -328,6 +255,7 @@ impl Default for BufferDesc {
             size: 0,
             usage: BufferUsage::Vertex,
             location: MemoryLocation::GpuOnly,
+            scheme: BufferScheme::Managed,
         }
     }
 }
@@ -466,9 +394,7 @@ impl Default for TextureCopyRegion {
 }
 
 // Ensure handle sizes meet expectations
-// Bindless resources (Buffer, Texture) use 4-byte generational indices
-const _: () = assert!(std::mem::size_of::<Handle<Buffer>>() == 8);
-const _: () = assert!(std::mem::size_of::<Handle<Texture>>() == 4);
-// Non-bindless resources retain raw Vulkan handles
-const _: () = assert!(std::mem::size_of::<Handle<Semaphore>>() == 8);
-const _: () = assert!(std::mem::size_of::<Handle<Shader>>() == 8);
+const _: () = assert!(std::mem::size_of::<Handle<Buffer>>() == std::mem::size_of::<slotmap::DefaultKey>());
+const _: () = assert!(std::mem::size_of::<Handle<Texture>>() == std::mem::size_of::<slotmap::DefaultKey>());
+const _: () = assert!(std::mem::size_of::<Handle<Semaphore>>() == std::mem::size_of::<slotmap::DefaultKey>());
+const _: () = assert!(std::mem::size_of::<Handle<Shader>>() == std::mem::size_of::<slotmap::DefaultKey>());

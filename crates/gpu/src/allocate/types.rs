@@ -48,7 +48,10 @@ pub struct AllocationCreateDesc<'a, Buffer, Texture> {
 }
 
 pub type Alignment = u32;
-pub type HeapType = (MemoryLocation, Alignment);
+/// Key for block heaps: (location, alignment, memory_type_index)
+/// Including memory_type ensures buffers with different memory requirements
+/// don't share incompatible memory blocks.
+pub type HeapType = (MemoryLocation, Alignment, u32);
 
 // Wrapper type to only mark a raw pointer [`Send`] + [`Sync`] without having to
 // mark the entire [`Allocation`] as such, instead relying on the compiler to
@@ -70,7 +73,7 @@ pub trait DeviceMemory: Copy {
 pub trait DeviceAllocator {
     type Memory: DeviceMemory + Debug;
     type MemoryRequirements: DeviceMemoryRequirements + Copy + Debug;
-    type MemoryType: Copy + Debug;
+    type MemoryType: Copy + Debug + std::hash::Hash + Eq + Into<u32>;
 
     type Buffer;
     type Texture;

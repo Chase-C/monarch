@@ -35,6 +35,7 @@ pub(crate) struct SwapchainImage {
     pub(crate) image_view: vk::ImageView,
     pub(crate) image_extent: vk::Extent2D,
     pub(crate) image_index: u32,
+    pub(crate) image_rendered: vk::Semaphore,
 }
 
 impl Swapchain for VulkanSwapchain {
@@ -99,6 +100,7 @@ impl Drop for SwapchainShared {
             self.device.device.device_wait_idle().unwrap();
             for image in images.iter() {
                 self.device.device.destroy_image_view(image.image_view, None);
+                self.device.device.destroy_semaphore(image.image_rendered, None);
             }
 
             self.swapchain_loader.destroy_swapchain(self.swapchain, None);

@@ -111,25 +111,35 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
                 self.frame += 1;
                 let state = self.state.as_mut().unwrap();
-                let span = state
-                    .dispatcher
-                    .begin_span(monarch_gpu::CommandBufferDesc::default()
-                        .swapchain(Some(state.swapchain.clone())))
-                    .expect("Failed to begin span");
+                let mut command_buffer = state.dispatcher
+                    .begin_command_buffer()
+                    .expect("Failed to begin command buffer");
 
-                let span_image = span.swapchain_image();
-                let pass_renderer = span
+                let span_image = command_buffer
+                    .bind_swapchain(&state.swapchain)
+                    .expect("Failed to bind swapchain image");
+
+                let pass_renderer = command_buffer
                     .begin_rendering(monarch_gpu::PassRendererDesc::default()
                         .draw_area(monarch_gpu::DrawArea::default().draw_count(1))
                         .color_attachments(&[span_image]))
                     .expect("Failed to begin rendering");
 
                 pass_renderer
-                    .draw(&monarch_gpu::GraphicsDrawDesc::new(state.shader).triangles(1))
+                    .draw(&monarch_gpu::DrawDesc {
+                        shader: state.shader,
+                        index_count: 3,
+                        ..Default::default()
+                    })
                     .expect("Failed to draw");
 
-                span.end_rendering(pass_renderer).expect("Failed to end rendering");
-                span.submit().expect("Failed to submit span");
+                command_buffer
+                    .end_rendering(pass_renderer)
+                    .expect("Failed to end rendering");
+
+                state.dispatcher
+                    .submit_command_buffer(command_buffer)
+                    .expect("Failed to submit command buffer");
             },
             _ => (),
         }

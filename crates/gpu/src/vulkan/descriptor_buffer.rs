@@ -139,6 +139,8 @@ const DEFAULT_SAMPLERS: [SamplerDesc; DEFAULT_SAMPLER_COUNT] = [
 ];
 
 pub(crate) struct BindlessDescriptors {
+    device: Arc<DeviceShared>,
+    allocator: Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
     pub(crate) properties: DescriptorBufferProperties,
     /// Set 0: Samplers (binding 0) + Sampled images (binding 1)
     pub(crate) sampler_and_images: DescriptorSetBuffer,
@@ -147,8 +149,8 @@ pub(crate) struct BindlessDescriptors {
     /// Set 1: Storage images (binding 0)
     pub(crate) storage_images: DescriptorSetBuffer,
     pub(crate) storage_image_offset: u64,
-    /// Set 2: Acceleration structures (binding 0)
-    pub(crate) acceleration_structures: DescriptorSetBuffer,
+    /// Set 2: Acceleration structures (binding 0) - optional, only if extension is supported
+    pub(crate) acceleration_structures: Option<DescriptorSetBuffer>,
     pub(crate) accel_struct_offset: u64,
 }
 
@@ -165,7 +167,7 @@ pub(crate) struct DescriptorBufferProperties {
     pub(crate) offset_alignment: u64,
     pub(crate) sampler_and_images: vk::DescriptorSetLayout,
     pub(crate) storage_images: vk::DescriptorSetLayout,
-    pub(crate) acceleration_structures: vk::DescriptorSetLayout,
+    pub(crate) acceleration_structures: Option<vk::DescriptorSetLayout>,
     pub(crate) samplers: Vec<vk::Sampler>,
 }
 
@@ -203,16 +205,22 @@ impl BindlessDescriptors {
             (buffer, binding_offset)
         };
         
-        let (acceleration_structures, accel_offset) = unsafe {
-            let layout_size = device.descriptor_buffer_ext.get_descriptor_set_layout_size(properties.acceleration_structures);
-            let binding_offset = device.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(properties.acceleration_structures, 0);
-            let aligned_size = layout_size.next_multiple_of(properties.offset_alignment);
-            let usage = vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT;
-            let buffer = DescriptorSetBuffer::allocate(device.clone(), allocator.clone(), aligned_size, usage, properties.acceleration_structures)?;
-            (buffer, binding_offset)
+        let (acceleration_structures, accel_offset) = if let Some(accel_layout) = properties.acceleration_structures {
+            unsafe {
+                let layout_size = device.descriptor_buffer_ext.get_descriptor_set_layout_size(accel_layout);
+                let binding_offset = device.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(accel_layout, 0);
+                let aligned_size = layout_size.next_multiple_of(properties.offset_alignment);
+                let usage = vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT;
+                let buffer = DescriptorSetBuffer::allocate(device.clone(), allocator.clone(), aligned_size, usage, accel_layout)?;
+                (Some(buffer), binding_offset)
+            }
+        } else {
+            (None, 0)
         };
-        
+
         let mut result = Self {
+            device: device.clone(),
+            allocator: allocator.clone(),
             properties,
             sampler_and_images,
             sampler_offset: sampler_offset,
@@ -300,30 +308,49 @@ impl BindlessDescriptors {
         index: u32,
         accel_struct_address: vk::DeviceAddress,
     ) {
+        let Some(ref mut accel_buffer) = self.acceleration_structures else {
+            return; // Acceleration structures not supported
+        };
+
         let descriptor_info = vk::DescriptorGetInfoEXT::default()
             .ty(vk::DescriptorType::ACCELERATION_STRUCTURE_KHR)
             .data(vk::DescriptorDataEXT { acceleration_structure: accel_struct_address });
-        
+
         let offset = self.accel_struct_offset as usize
             + (index as usize * self.properties.acceleration_structure_size);
-        
+
         unsafe {
-            let dst = self.acceleration_structures.mapped_slab.base_ptr_mut().add(offset);
+            let dst = accel_buffer.mapped_slab.base_ptr_mut().add(offset);
             ext.get_descriptor(
                 &descriptor_info,
                 std::slice::from_raw_parts_mut(dst, self.properties.acceleration_structure_size),
             );
         }
     }
-    
-    pub unsafe fn destroy(&mut self, device: &ash::Device) {
+}
+
+impl Drop for BindlessDescriptors {
+    fn drop(&mut self) {
+        // Destroy samplers
         for &sampler in &self.properties.samplers {
-            device.destroy_sampler(sampler, None);
+            unsafe { self.device.device.destroy_sampler(sampler, None); }
         }
 
-        //self.sampler_and_images.destroy(device);
-        //self.acceleration_structures.destroy(device);
-        //self.storage_images.destroy(device);
+        // Destroy descriptor set buffers (each destroys its buffer + layout)
+        let _ = self.sampler_and_images.destroy(
+            self.device.clone(),
+            self.allocator.clone(),
+        );
+        let _ = self.storage_images.destroy(
+            self.device.clone(),
+            self.allocator.clone(),
+        );
+        if let Some(ref accel) = self.acceleration_structures {
+            let _ = accel.destroy(
+                self.device.clone(),
+                self.allocator.clone(),
+            );
+        }
     }
 }
 
@@ -333,6 +360,7 @@ impl DescriptorBufferProperties {
         device: &ash::Device,
         physical_device: vk::PhysicalDevice,
         sampler_descs: Option<&[SamplerDesc]>,
+        enable_acceleration_structures: bool,
     ) -> Result<Self, Box<dyn Error>> {
         let mut props = vk::PhysicalDeviceDescriptorBufferPropertiesEXT::default();
         let mut props2 = vk::PhysicalDeviceProperties2::default().push_next(&mut props);
@@ -387,7 +415,7 @@ impl DescriptorBufferProperties {
 
             let binding_flags = [
                 vk::DescriptorBindingFlags::empty(),
-                vk::DescriptorBindingFlags::PARTIALLY_BOUND | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND,
+                vk::DescriptorBindingFlags::PARTIALLY_BOUND,
             ];
 
             let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default()
@@ -408,11 +436,7 @@ impl DescriptorBufferProperties {
                 .descriptor_count(num_images)
                 .stage_flags(vk::ShaderStageFlags::ALL)];
 
-            let binding_flags = [
-                vk::DescriptorBindingFlags::PARTIALLY_BOUND |
-                vk::DescriptorBindingFlags::UPDATE_AFTER_BIND
-            ];
-
+            let binding_flags = [ vk::DescriptorBindingFlags::PARTIALLY_BOUND ];
             let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default()
                 .binding_flags(&binding_flags);
 
@@ -424,18 +448,14 @@ impl DescriptorBufferProperties {
             unsafe { device.create_descriptor_set_layout(&layout_info, None)? }
         };
 
-        let acceleration_structures = {
+        let acceleration_structures = if enable_acceleration_structures {
             let bindings = [vk::DescriptorSetLayoutBinding::default()
                 .binding(0)
                 .descriptor_type(vk::DescriptorType::ACCELERATION_STRUCTURE_KHR)
                 .descriptor_count(MAX_ACCELERATION_STRUCTURES)
                 .stage_flags(vk::ShaderStageFlags::ALL)];
 
-            let binding_flags = [
-                vk::DescriptorBindingFlags::PARTIALLY_BOUND |
-                vk::DescriptorBindingFlags::UPDATE_AFTER_BIND
-            ];
-
+            let binding_flags = [ vk::DescriptorBindingFlags::PARTIALLY_BOUND ];
             let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default()
                 .binding_flags(&binding_flags);
 
@@ -444,13 +464,15 @@ impl DescriptorBufferProperties {
                 .flags(vk::DescriptorSetLayoutCreateFlags::DESCRIPTOR_BUFFER_EXT)
                 .push_next(&mut flags_info);
 
-            unsafe { device.create_descriptor_set_layout(&layout_info, None)? }
+            Some(unsafe { device.create_descriptor_set_layout(&layout_info, None)? })
+        } else {
+            None
         };
 
         Ok(Self {
             num_samplers,
             num_images,
-            num_acceleration_structures: MAX_ACCELERATION_STRUCTURES,
+            num_acceleration_structures: if enable_acceleration_structures { MAX_ACCELERATION_STRUCTURES } else { 0 },
             sampler_size: props.sampler_descriptor_size,
             sampled_image_size: props.sampled_image_descriptor_size,
             storage_image_size: props.storage_image_descriptor_size,
@@ -474,17 +496,18 @@ impl DescriptorSetBuffer {
     ) -> Result<Self, Box<dyn Error>> {
         let buffer_create_info = vk::BufferCreateInfo::default()
             .size(size)
-            .usage(usage | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS | vk::BufferUsageFlags::TRANSFER_DST)
+            .usage(usage | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS)
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
 
         let buffer = unsafe { device.device.create_buffer(&buffer_create_info, None)? };
 
         let mut allocator = allocator.write().unwrap();
+        // Use dedicated allocation to ensure correct memory type for descriptor buffers
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
-            name: "Unnamed Buffer".into(),
+            name: "Descriptor Buffer".into(),
             location: crate::MemoryLocation::CpuToGpu,
             layout: allocate::MemoryLayout::Linear,
-            scheme: allocate::AllocationScheme::ManagedBuffer(buffer),
+            scheme: allocate::AllocationScheme::DedicatedBuffer(buffer),
         })?;
 
         unsafe {

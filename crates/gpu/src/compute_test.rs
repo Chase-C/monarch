@@ -51,7 +51,7 @@ mod tests {
 
     #[test]
     fn test_compute_dispatch_desc() {
-        let shader_handle = Handle::new(0);
+        let shader_handle = Handle::new(slotmap::DefaultKey::default());
         let dispatch_desc = ComputeDispatchDesc {
             shader: shader_handle,
             push_data: None,

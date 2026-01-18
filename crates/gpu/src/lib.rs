@@ -41,7 +41,7 @@ mod tests {
             .graphics_state(GraphicsStateDesc::default());
 
         let _draw_desc = MeshDrawDesc {
-            shader: Handle::new(0),
+            shader: Handle::new(slotmap::DefaultKey::default()),
             push_data: None,
             workgroups: [1, 1, 1],
         };

@@ -1,5 +1,4 @@
 use ash::{util::read_spv, vk};
-use ash::vk::Handle as VkHandle;
 use std::{
     error::Error,
     ffi::CString,
@@ -7,13 +6,21 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use crate::vulkan::metadata::{BufferMetadata, SemaphoreMetadata};
-use crate::{allocate, monarch::ResourceManager, types};
+use crate::{
+    allocate,
+    monarch::ResourceManager,
+    types,
+};
 
 use super::{
     VulkanApi,
     allocate::VulkanAllocator,
-    registry::TextureSlot,
+    metadata::{
+        BufferMetadata,
+        SemaphoreMetadata,
+        ShaderMetadata,
+        TextureMetadata,
+    },
     renderer::DeviceShared,
 };
 
@@ -236,32 +243,30 @@ impl ResourceManager for VulkanResourceManager {
                 .expect("Unable to create graphics pipeline")
         };
 
-        let graphic_pipeline = graphics_pipelines[0];
-
-        // Create handle with pipeline as primary, pipeline_layout as secondary
-        let handle = types::Handle::new(graphic_pipeline.as_raw());
-        self.device.resources.shaders.insert(
-            handle.data(), // Use primary handle (pipeline) as key
-            super::metadata::ShaderMetadata {
+        let graphics_pipeline = graphics_pipelines[0];
+        let mut resources = self.device.resources.write().unwrap();
+        let key = resources.shaders.insert(
+            ShaderMetadata {
+                pipeline: graphics_pipeline,
                 shader_modules,
                 _debug_name: Some("Pipeline".into()),
             }
         );
 
-        Ok(handle)
+        Ok(types::Handle::new(key))
     }
 
     fn destroy_shader(
         &mut self,
         shader: types::Handle<types::Shader>,
     ) -> Result<(), Box<dyn Error>> {
-        let (_, shader_metadata) = self.device.resources.shaders.remove(&shader.data())
+        let mut resources = self.device.resources.write().unwrap();
+        let shader_metadata = resources.shaders
+            .remove(shader.data())
             .ok_or("Unable to find shader for destruction")?;
 
         unsafe {
-            let pipeline = vk::Pipeline::from_raw(shader.data());
-            self.device.device.destroy_pipeline(pipeline, None);
-
+            self.device.device.destroy_pipeline(shader_metadata.pipeline, None);
             for module in shader_metadata.shader_modules {
                 self.device.device.destroy_shader_module(module, None);
             }
@@ -279,14 +284,23 @@ impl ResourceManager for VulkanResourceManager {
             .usage(buffer_desc.usage.into())
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
 
-        let buffer = unsafe { self.device.device.create_buffer(&buffer_create_info, None)? };
+        let buffer = unsafe {
+            self.device.device.create_buffer(&buffer_create_info, None)?
+        };
 
         let mut allocator = self.allocator.write().unwrap();
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
             name: &buffer_desc.debug_name.clone().unwrap_or("Unnamed Buffer".into()),
             location: buffer_desc.location,
             layout: allocate::MemoryLayout::Linear,
-            scheme: allocate::AllocationScheme::ManagedBuffer(buffer),
+            scheme: match buffer_desc.scheme {
+                types::BufferScheme::Managed => {
+                    allocate::AllocationScheme::ManagedBuffer(buffer)
+                },
+                types::BufferScheme::Dedicated => {
+                    allocate::AllocationScheme::DedicatedBuffer(buffer)
+                },
+            },
         })?;
 
         unsafe {
@@ -304,26 +318,26 @@ impl ResourceManager for VulkanResourceManager {
             )
         };
 
-        let size = allocation.size() as u64;
-        let handle = types::Handle::new(device_address);
-        self.device.resources.buffers.insert(
-            handle.data(),
+        let mut resources = self.device.resources.write().unwrap();
+        let key = resources.buffers.insert(
             BufferMetadata {
                 buffer,
-                allocation: Some(allocation),
-                size,
+                allocation,
+                device_address,
                 debug_name: buffer_desc.debug_name.clone(),
             },
         );
 
-        Ok(handle)
+        Ok(types::Handle::new(key))
     }
 
     fn destroy_buffer(
         &mut self,
         buffer: types::Handle<types::Buffer>,
     ) -> Result<(), Box<dyn Error>> {
-        let (_, buffer_metadata) = self.device.resources.buffers.remove(&buffer.data())
+        let mut resources = self.device.resources.write().unwrap();
+        let buffer_metadata = resources.buffers
+            .remove(buffer.data())
             .ok_or("Unable to find buffer for destruction")?;
 
         unsafe {
@@ -331,10 +345,8 @@ impl ResourceManager for VulkanResourceManager {
         }
 
         // Free memory allocation
-        if let Some(allocation) = buffer_metadata.allocation {
-            let mut allocator = self.allocator.write().unwrap();
-            allocator.free(allocation)?;
-        }
+        let mut allocator = self.allocator.write().unwrap();
+        allocator.free(buffer_metadata.allocation)?;
 
         Ok(())
     }
@@ -400,7 +412,8 @@ impl ResourceManager for VulkanResourceManager {
         let image_view = unsafe { self.device.device.create_image_view(&image_view_create_info, None)? };
 
         // Allocate in registry, returning generational handle
-        let handle = self.device.resources.textures.allocate(TextureSlot {
+        let mut resources = self.device.resources.write().unwrap();
+        let key = resources.textures.insert(TextureMetadata {
             image,
             image_view,
             allocation: Some(allocation),
@@ -409,23 +422,25 @@ impl ResourceManager for VulkanResourceManager {
             swapchain_image: false,
         });
 
-        Ok(handle)
+        Ok(types::Handle::new(key))
     }
 
     fn destroy_texture(
         &mut self,
         texture: types::Handle<types::Texture>,
     ) -> Result<(), Box<dyn Error>> {
-        let slot = self.device.resources.textures.free(texture)
+        let mut resources = self.device.resources.write().unwrap();
+        let texture_metadata = resources.textures
+            .remove(texture.data())
             .ok_or("Unable to find texture for destruction")?;
 
         unsafe {
-            self.device.device.destroy_image_view(slot.image_view, None);
-            self.device.device.destroy_image(slot.image, None);
+            self.device.device.destroy_image_view(texture_metadata.image_view, None);
+            self.device.device.destroy_image(texture_metadata.image, None);
         }
 
         // Free memory allocation
-        if let Some(allocation) = slot.allocation {
+        if let Some(allocation) = texture_metadata.allocation {
             let mut allocator = self.allocator.write().unwrap();
             allocator.free(allocation)?;
         }
@@ -444,28 +459,26 @@ impl ResourceManager for VulkanResourceManager {
         let semaphore_info = vk::SemaphoreCreateInfo::default().push_next(&mut timeline_info);
         let semaphore = unsafe { self.device.device.create_semaphore(&semaphore_info, None)? };
 
-        let handle = types::Handle::new(semaphore.as_raw());
-        self.device.resources.semaphores.insert(
-            handle.data(),
-            SemaphoreMetadata {
-                _debug_name: semaphore_desc.debug_name.clone(),
-            }
-        );
+        let mut resources = self.device.resources.write().unwrap();
+        let key = resources.semaphores.insert(SemaphoreMetadata {
+            semaphore,
+            _debug_name: semaphore_desc.debug_name.clone(),
+        });
 
-        Ok(handle)
+        Ok(types::Handle::new(key))
     }
 
     fn destroy_semaphore(
         &mut self,
         semaphore: types::Handle<types::Semaphore>,
     ) -> Result<(), Box<dyn Error>> {
-        let (_, _semaphore_metadata) = self.device.resources.semaphores
-            .remove(&semaphore.data())
+        let mut resources = self.device.resources.write().unwrap();
+        let semaphore_metadata = resources.semaphores
+            .remove(semaphore.data())
             .ok_or("Unable to find semaphore for destruction")?;
 
         unsafe {
-            let vk_semaphore = vk::Semaphore::from_raw(semaphore.data());
-            self.device.device.destroy_semaphore(vk_semaphore, None);
+            self.device.device.destroy_semaphore(semaphore_metadata.semaphore, None);
         }
 
         Ok(())
@@ -475,14 +488,15 @@ impl ResourceManager for VulkanResourceManager {
         &self,
         copy_desc: types::SliceToBufferCopyDesc<'a, T>,
     ) -> Result<(), Box<dyn Error>> {
-        if let Some(buffer_metadata) = self.device.resources.buffers.get(&copy_desc.buffer.data()) {
-            let result = buffer_metadata.allocation.as_ref()
-                .and_then(|alloc| alloc.mapped_slab())
+        let resources = self.device.resources.read().unwrap();
+        if let Some(buffer_metadata) = resources.buffers.get(copy_desc.buffer.data()) {
+            let result = buffer_metadata.allocation
+                .mapped_slab()
                 .map(|mut slab| presser::copy_from_slice_to_offset(
                     copy_desc.slice,
                     &mut slab,
-                    copy_desc.offset)
-                );
+                    copy_desc.offset
+                ));
 
             match result {
                 Some(Ok(_)) => Ok(()),
@@ -538,16 +552,14 @@ impl VulkanResourceManager {
         let compute_pipeline = compute_pipelines[0];
 
         // Create handle with pipeline as primary, pipeline_layout as secondary
-        let handle = types::Handle::new(compute_pipeline.as_raw());
-        self.device.resources.shaders.insert(
-            handle.data(),
-            super::metadata::ShaderMetadata {
-                shader_modules: vec![shader_module],
-                _debug_name: None, // TODO: Add debug name parameter to compute pipeline
-           }
-        );
+        let mut resources = self.device.resources.write().unwrap();
+        let key = resources.shaders.insert(ShaderMetadata {
+            pipeline: compute_pipeline,
+            shader_modules: vec![shader_module],
+            _debug_name: None, // TODO: Add debug name parameter to compute pipeline
+        });
 
-        Ok(handle)
+        Ok(types::Handle::new(key))
     }
 }
 

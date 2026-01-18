@@ -62,7 +62,7 @@ impl<Memory: DeviceMemory> Allocation<Memory> {
         match &self.sub_allocation {
             SubAllocation::Offset(_) => {
                 // Scale offset from alignment units back to bytes for offset allocator
-                let (_, alignment) = self.heap_type;
+                let (_, alignment, _) = self.heap_type;
                 self.sub_allocation.offset() * alignment
             },
             _ => {

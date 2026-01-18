@@ -11,7 +11,7 @@ use crate::{
     },
 };
 
-use ash::{vk, vk::Handle};
+use ash::vk;
 
 pub struct TempBuffer {
     pub buffer: types::Handle<types::Buffer>,
@@ -22,6 +22,7 @@ pub struct TempBuffer {
 pub(crate) struct MemoryBlock {
     pub(crate) buffer: types::Handle<types::Buffer>,
     pub(crate) data: MappedAllocation,
+    pub(crate) alignment: u32,
 }
 
 pub(crate) struct TempAllocator {
@@ -52,15 +53,8 @@ impl TempAllocator {
         
         // Create initial memory block and determine alignment
         let initial_block = temp_allocator.create_memory_block()?;
-        
-        // Determine alignment from buffer memory requirements
-        let mem_reqs = unsafe { 
-            temp_allocator.device.device.get_buffer_memory_requirements(
-                ash::vk::Buffer::from_raw(initial_block.buffer.data())
-            )
-        };
 
-        temp_allocator.alignment = mem_reqs.alignment as u32;
+        temp_allocator.alignment = initial_block.alignment;
         temp_allocator.blocks.push(initial_block);
         
         Ok(temp_allocator)
@@ -166,24 +160,27 @@ impl TempAllocator {
         };
 
         // Get mapped pointer before moving allocation into metadata
-        let mapped_slab = allocation.mapped_slab()
+        let mapped_slab = allocation
+            .mapped_slab()
             .ok_or("Temp buffer is not mappable")?;
 
-        // Store buffer metadata
-        let handle = types::Handle::new(device_address);
-        self.device.resources.buffers.insert(
-            handle.data(),
-            BufferMetadata {
-                buffer,
-                allocation: Some(allocation),
-                size: self.block_size as u64,
-                debug_name: Some("Temp Buffer Block".to_string()),
-            }
-        );
+        let mem_reqs = unsafe { 
+            self.device.device.get_buffer_memory_requirements(buffer)
+        };
+
+        let mut resources = self.device.resources.write().unwrap();
+        let key = resources.buffers.insert(BufferMetadata {
+            buffer,
+            allocation,
+            device_address,
+            debug_name: Some("Temp Buffer Block".to_string()),
+        });
+
 
         Ok(MemoryBlock {
-            buffer: handle,
+            buffer: types::Handle::new(key),
             data: mapped_slab,
+            alignment: mem_reqs.alignment as u32,
         })
     }
 }

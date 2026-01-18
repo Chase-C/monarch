@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use ash::vk;
+use std::sync::Arc;
 
 use crate::allocate::{
     AllocationError, AllocationScheme, DeviceAllocator, DeviceMemory, DeviceMemoryRequirements, MemoryLocation,
@@ -43,9 +43,7 @@ impl VulkanAllocator {
         physical_device: vk::PhysicalDevice,
     ) -> Self {
         let mem_props = unsafe {
-            device
-                .renderer
-                .instance
+            device.renderer.instance
                 .get_physical_device_memory_properties(physical_device)
         };
 

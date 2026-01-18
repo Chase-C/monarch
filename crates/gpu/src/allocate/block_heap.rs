@@ -28,7 +28,7 @@ impl<D: DeviceAllocator> BlockHeap<D> {
 
         let is_dedicated = create_desc.scheme.is_dedicated();
         let personal_block = size > self.block_size;
-        let heap_type = (create_desc.location, self.alignment);
+        let heap_type = (create_desc.location, self.alignment, self.memory_type.into());
 
         if !is_dedicated || !personal_block {
             // Try to allocate from an existing block

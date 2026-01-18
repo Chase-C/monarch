@@ -69,9 +69,8 @@ impl Dispatcher for VulkanDispatcher {
                 .semaphores(&semaphores)
                 .values(&values);
 
+            warn!("VulkanDispatcher: GPU is falling behind, waiting (completed_frame: {}, wait_to_frame: {})", completed_frame, wait_to_frame);
             unsafe { device.wait_semaphores(&wait_info, u64::MAX).unwrap(); }
-        } else {
-            warn!("VulkanDispatcher: GPU is falling behind! (completed_frame: {}, wait_to_frame: {})", completed_frame, wait_to_frame);
         }
 
         unsafe {
@@ -86,7 +85,8 @@ impl Dispatcher for VulkanDispatcher {
             )?;
         }
 
-        let binding_infos = [
+        // Build descriptor buffer binding infos - acceleration structures is optional
+        let mut binding_infos = vec![
             vk::DescriptorBufferBindingInfoEXT::default()
                 .address(self.shared.descriptors.sampler_and_images.device_address)
                 .usage(
@@ -96,10 +96,20 @@ impl Dispatcher for VulkanDispatcher {
             vk::DescriptorBufferBindingInfoEXT::default()
                 .address(self.shared.descriptors.storage_images.device_address)
                 .usage(vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT),
-            vk::DescriptorBufferBindingInfoEXT::default()
-                .address(self.shared.descriptors.acceleration_structures.device_address)
-                .usage(vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT),
         ];
+
+        let mut buffer_indices: Vec<u32> = vec![0, 1];
+        let mut offsets: Vec<u64> = vec![0, 0];
+
+        if let Some(ref accel_buffer) = self.shared.descriptors.acceleration_structures {
+            binding_infos.push(
+                vk::DescriptorBufferBindingInfoEXT::default()
+                    .address(accel_buffer.device_address)
+                    .usage(vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT),
+            );
+            buffer_indices.push(2);
+            offsets.push(0);
+        }
 
         unsafe {
             self.shared.device.descriptor_buffer_ext.cmd_bind_descriptor_buffers(
@@ -107,9 +117,6 @@ impl Dispatcher for VulkanDispatcher {
                 &binding_infos,
             );
         }
-
-        let buffer_indices = [0u32, 1, 2];
-        let offsets = [0u64, 0, 0];
 
         unsafe {
             self.shared.device.descriptor_buffer_ext.cmd_set_descriptor_buffer_offsets(
@@ -222,7 +229,7 @@ impl Dispatcher for VulkanDispatcher {
         }
 
         if let Some(swap) = mutable_state.swapchain_opt.as_ref() {
-            let wait_semaphors = [command_buffer.shared.image_rendered];
+            let wait_semaphors = [swap.swapchain_image.image_rendered];
             let swapchains = [swap.swapchain.swapchain];
             let image_indices = [swap.swapchain_image.image_index];
             let present_info = vk::PresentInfoKHR::default()

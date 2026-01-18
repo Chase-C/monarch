@@ -14,7 +14,7 @@ pub mod descriptor_buffer;
 pub mod dispatcher;
 pub mod metadata;
 pub mod pass_renderer;
-pub mod registry;
+//pub mod registry;
 pub mod renderer;
 pub mod resource_manager;
 pub mod span;

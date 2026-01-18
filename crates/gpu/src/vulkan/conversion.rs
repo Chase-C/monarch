@@ -198,7 +198,7 @@ impl From<types::ImageUsage> for vk::ImageUsageFlags {
 
 impl From<types::BufferUsage> for vk::BufferUsageFlags {
     fn from(usage: types::BufferUsage) -> Self {
-        let mut flags = vk::BufferUsageFlags::empty();
+        let mut flags = vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS;
 
         if usage.contains(types::BufferUsage::Vertex) {
             flags |= vk::BufferUsageFlags::VERTEX_BUFFER;
@@ -227,9 +227,6 @@ impl From<types::BufferUsage> for vk::BufferUsageFlags {
         if usage.contains(types::BufferUsage::Indirect) {
             flags |= vk::BufferUsageFlags::INDIRECT_BUFFER;
         }
-
-        // Always enable BDA for all buffers to support bindless architecture
-        flags |= vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS;
 
         flags
     }
@@ -640,23 +637,5 @@ impl From<types::ImageAspect> for vk::ImageAspectFlags {
         }
 
         flags
-    }
-}
-
-// Handle conversions for zero-cost handle architecture
-
-// Shader conversions - primary conversion to Pipeline
-impl From<types::Handle<types::Shader>> for vk::Pipeline {
-    #[inline(always)]
-    fn from(handle: types::Handle<types::Shader>) -> Self {
-        VkHandle::from_raw(handle.data())
-    }
-}
-
-// Semaphore conversions
-impl From<types::Handle<types::Semaphore>> for vk::Semaphore {
-    #[inline(always)]
-    fn from(handle: types::Handle<types::Semaphore>) -> Self {
-        VkHandle::from_raw(handle.data())
     }
 }

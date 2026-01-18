@@ -22,7 +22,7 @@ impl<T: Copy + 'static> From<&T> for PushData {
 }
 
 /// Complete draw command description for graphics rendering pipeline.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash)]
 pub struct DrawDesc {
     /// Graphics shader pipeline for shader execution
     pub shader: Handle<Shader>,
