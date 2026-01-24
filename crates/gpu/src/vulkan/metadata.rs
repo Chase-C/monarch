@@ -7,7 +7,7 @@ pub(crate) struct BufferMetadata {
     pub(crate) buffer: vk::Buffer,
     pub(crate) allocation: Allocation<VulkanMemory>,
     pub(crate) device_address: u64,
-    pub(crate) debug_name: Option<String>,
+    pub(crate) _debug_name: Option<String>,
 }
 
 pub(crate) struct TextureMetadata {
@@ -16,7 +16,7 @@ pub(crate) struct TextureMetadata {
     pub(crate) allocation: Option<Allocation<VulkanMemory>>,
     pub(crate) format: vk::Format,
     pub(crate) aspect_mask: vk::ImageAspectFlags,
-    pub(crate) debug_name: Option<String>,
+    pub(crate) _debug_name: Option<String>,
     pub(crate) swapchain_image: bool,
 }
 

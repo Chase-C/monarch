@@ -96,10 +96,10 @@ impl Drop for SwapchainShared {
         debug!("Dropping Vulkan swapchain");
         let images = self.images.read().unwrap();
         unsafe {
-            self.device.device.device_wait_idle().unwrap();
+            self.device.handles.device.device_wait_idle().unwrap();
             for image in images.iter() {
-                self.device.device.destroy_image_view(image.image_view, None);
-                self.device.device.destroy_semaphore(image.image_rendered, None);
+                self.device.handles.device.destroy_image_view(image.image_view, None);
+                self.device.handles.device.destroy_semaphore(image.image_rendered, None);
             }
 
             self.swapchain_loader.destroy_swapchain(self.swapchain, None);

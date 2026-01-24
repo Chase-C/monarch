@@ -54,7 +54,6 @@ pub struct SurfaceDetails {
 ///
 /// Defines all parameters needed to create a swapchain compatible with the target surface,
 /// including format, size, and presentation behavior. Used with `Renderer::create_swapchain()`.
-#[derive(monarch_builder_macro::ChainableBuilder)]
 pub struct SwapchainCreateDesc<A: Api> {
     /// Resource manager for handling swapchain image allocation and cleanup.
     pub resource_manager: A::ResourceManager,
@@ -96,7 +95,6 @@ impl<A: Api> SwapchainCreateDesc<A> {
 ///
 /// Used with `Dispatcher::begin_span()` to acquire the next swapchain image
 /// and prepare for recording commands.
-#[derive(monarch_builder_macro::ChainableBuilder)]
 pub struct CommandBufferDesc<T: Swapchain> {
     /// Swapchain to acquire the next image from for rendering.
     /// If None, the span will not be associated with presentation.

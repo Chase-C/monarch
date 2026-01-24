@@ -147,11 +147,9 @@ impl Resource for Semaphore {
 ///
 /// Defines how the GPU samples textures during rendering, including filtering,
 /// coordinate wrapping, and optional depth comparison for shadow mapping.
-/// Uses chainable builder pattern for ergonomic configuration.
-#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SamplerDesc {
     /// Optional debug name for identification in debugging tools
-    #[builder(into)]
     pub debug_name: Option<String>,
     /// Magnification filter when texture is larger than rendered size
     pub mag_filter: Filter,
@@ -194,11 +192,9 @@ impl Default for SamplerDesc {
 ///
 /// Defines all properties needed to allocate GPU texture memory and create
 /// the underlying image resource. Supports 2D and 3D textures with mipmapping.
-/// Uses chainable builder pattern for ergonomic configuration.
-#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TextureDesc {
     /// Optional debug name for identification in debugging tools
-    #[builder(into)]
     pub debug_name: Option<String>,
     /// Texture dimensions [width, height, depth] - use depth=1 for 2D textures
     pub dimensions: [u32; 3],
@@ -232,11 +228,10 @@ pub enum BufferScheme {
 ///
 /// Defines all properties needed to allocate GPU buffer memory including size,
 /// usage patterns, and memory location strategy. Supports vertex data, uniforms,
-/// staging buffers, and compute storage. Uses chainable builder pattern.
-#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+/// staging buffers, and compute storage.
+#[derive(Debug, Clone, PartialEq)]
 pub struct BufferDesc {
     /// Optional debug name for identification in debugging tools
-    #[builder(into)]
     pub debug_name: Option<String>,
     /// Size of the buffer in bytes
     pub size: usize,
@@ -264,10 +259,9 @@ impl Default for BufferDesc {
 ///
 /// Timeline semaphores provide fine-grained synchronization between GPU operations
 /// and CPU-GPU coordination with incrementing counter values.
-#[derive(Debug, Clone, PartialEq, Default, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct SemaphoreDesc {
     /// Optional debug name for identification in debugging tools
-    #[builder(into)]
     pub debug_name: Option<String>,
     /// Initial timeline value (typically 0)
     pub initial_value: u64,
@@ -277,7 +271,7 @@ pub struct SemaphoreDesc {
 ///
 /// Defines which part of a texture to access during transfer operations,
 /// including specific mipmap levels and array layers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ImageSubresourceLayers {
     /// Which aspect of the image to access (color, depth, stencil)
     pub aspect_mask: ImageAspect,
@@ -291,7 +285,7 @@ pub struct ImageSubresourceLayers {
 ///
 /// Defines a rectangular region within a texture and corresponding buffer layout
 /// for efficient data transfer operations like texture uploads.
-#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TextureCopyRegion {
     /// Byte offset in the source/destination buffer
     pub buffer_offset: u64,
@@ -320,7 +314,7 @@ pub enum TextureCopyDirection {
 /// Describes a complete texture copy operation including source/target
 /// buffer, source/target texture, and one or more copy regions for partial
 /// uploads or mipmap level population.
-#[derive(Debug, Clone, PartialEq, Default, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct TextureCopyDesc<'a> {
     /// Direction of the copy operation
     pub direction: TextureCopyDirection,
@@ -332,7 +326,7 @@ pub struct TextureCopyDesc<'a> {
     pub regions: &'a [TextureCopyRegion],
 }
 
-#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BufferCopyRegion {
     pub src_offset: u64,
     pub dst_offset: u64,

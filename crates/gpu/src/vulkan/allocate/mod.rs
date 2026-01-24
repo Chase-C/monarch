@@ -6,7 +6,7 @@ use crate::allocate::{
     SendSyncPtr,
 };
 
-use super::instance::DeviceShared;
+use super::instance::{DeviceHandles, InstanceShared};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct VulkanMemory {
@@ -33,22 +33,23 @@ impl DeviceMemoryRequirements for VulkanMemoryRequirements {
 }
 
 pub(crate) struct VulkanAllocator {
-    device: Arc<DeviceShared>,
+    device: ash::Device,
     memory_types: Vec<vk::MemoryType>,
 }
 
 impl VulkanAllocator {
-    pub(crate) fn new(
-        device: Arc<DeviceShared>,
-        physical_device: vk::PhysicalDevice,
+    /// Create a new VulkanAllocator from DeviceHandles and InstanceShared
+    pub(crate) fn new_from_handles(
+        handles: &DeviceHandles,
+        instance: &Arc<InstanceShared>,
     ) -> Self {
         let mem_props = unsafe {
-            device.renderer.instance
-                .get_physical_device_memory_properties(physical_device)
+            instance.instance
+                .get_physical_device_memory_properties(handles.physical_device)
         };
 
         let memory_types = mem_props.memory_types[..mem_props.memory_type_count as _].into();
-        Self { device, memory_types }
+        Self { device: handles.device.clone(), memory_types }
     }
 
     fn find_memorytype_index(
@@ -80,11 +81,11 @@ impl DeviceAllocator for VulkanAllocator {
     ) -> Self::MemoryRequirements {
         match scheme {
             AllocationScheme::DedicatedBuffer(buffer) | AllocationScheme::ManagedBuffer(buffer) => {
-                let requirements = unsafe { self.device.device.get_buffer_memory_requirements(*buffer) };
+                let requirements = unsafe { self.device.get_buffer_memory_requirements(*buffer) };
                 VulkanMemoryRequirements(requirements)
             },
             AllocationScheme::DedicatedImage(image) | AllocationScheme::ManagedImage(image) => {
-                let requirements = unsafe { self.device.device.get_image_memory_requirements(*image) };
+                let requirements = unsafe { self.device.get_image_memory_requirements(*image) };
                 VulkanMemoryRequirements(requirements)
             },
         }
@@ -154,7 +155,7 @@ impl DeviceAllocator for VulkanAllocator {
             };
 
             let device_memory =
-                unsafe { self.device.device.allocate_memory(&alloc_info, None) }.map_err(|e| match e {
+                unsafe { self.device.allocate_memory(&alloc_info, None) }.map_err(|e| match e {
                     vk::Result::ERROR_OUT_OF_DEVICE_MEMORY => AllocationError::OutOfMemory,
                     e => AllocationError::Internal(format!("Unexpected error in vkAllocateMemory: {:?}", e)),
                 })?;
@@ -165,10 +166,9 @@ impl DeviceAllocator for VulkanAllocator {
         let mapped_ptr = mapped
             .then(|| unsafe {
                 self.device
-                    .device
                     .map_memory(device_memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())
                     .map_err(|e| {
-                        self.device.device.free_memory(device_memory, None);
+                        self.device.free_memory(device_memory, None);
                         AllocationError::FailedToMap(e.to_string())
                     })
                     .and_then(|p| {
@@ -190,9 +190,9 @@ impl DeviceAllocator for VulkanAllocator {
         memory: Self::Memory,
     ) {
         if memory.mapped_ptr.is_some() {
-            unsafe { self.device.device.unmap_memory(memory.device_memory) };
+            unsafe { self.device.unmap_memory(memory.device_memory) };
         }
 
-        unsafe { self.device.device.free_memory(memory.device_memory, None) };
+        unsafe { self.device.free_memory(memory.device_memory, None) };
     }
 }

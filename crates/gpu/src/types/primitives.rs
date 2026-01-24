@@ -65,7 +65,7 @@ pub struct Range<T> {
 /// Two-dimensional size specification for images, surfaces, and viewports
 ///
 /// Used extensively for swapchain dimensions, texture sizes, and render target extents.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Extent2D<T> {
     /// Width in pixels or other units
     pub width: T,
@@ -89,7 +89,7 @@ pub struct Offset2D<T> {
 ///
 /// Also used as a 3D offset when all dimensions represent positions
 /// rather than sizes (e.g., texture copy operations).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Extent3D<T> {
     /// Width in pixels or other units
     pub width: T,

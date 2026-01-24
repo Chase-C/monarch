@@ -410,7 +410,7 @@ pub enum LogicOp {
 ///
 /// Specifies how to handle loading and storing color data when rendering
 /// to a texture attachment. Used with render passes to control data flow.
-#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ColorTarget {
     /// How to load existing color data
     pub load_op: LoadOp,
@@ -445,7 +445,7 @@ impl Default for ColorTarget {
 ///
 /// Manages depth testing and stencil operations for 3D rendering.
 /// Separate load/store operations for depth and stencil data allow fine-grained control.
-#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DepthTarget {
     /// How to load existing depth data
     pub load_op: LoadOp,
@@ -484,7 +484,7 @@ impl Default for DepthTarget {
 ///
 /// Defines how normalized device coordinates (-1 to 1) are mapped to screen pixels.
 /// The depth range controls Z-buffer precision distribution.
-#[derive(Debug, Clone, Copy, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Viewport {
     /// Screen bounds for viewport transformation
     pub bounds: Rect2D<f32, f32>,
@@ -498,7 +498,7 @@ pub struct Viewport {
 ///
 /// Specifies the region and constraints for draw operations.
 /// Used to optimize rendering by limiting work to specific screen regions.
-#[derive(Debug, Clone, Copy, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DrawArea {
     /// Expected number of draw calls in this area (used for optimization hints)
     pub draw_count: u32,
@@ -525,7 +525,7 @@ impl Default for DrawArea {
 ///
 /// Defines the complete rendering setup including draw area, color targets,
 /// and optional depth buffer. Used with `begin_rendering()` to start a render pass.
-#[derive(Debug, Clone, PartialEq, Default, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct PassRendererDesc<'a> {
     /// Drawing area and viewport configuration for this render pass
     pub draw_area: DrawArea,

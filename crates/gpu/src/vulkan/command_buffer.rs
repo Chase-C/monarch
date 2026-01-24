@@ -24,6 +24,7 @@ pub(crate) struct CommandBufferShared {
     pub(crate) family_index: u32,
     pub(crate) command_pool: vk::CommandPool,
     pub(crate) command_buffer: vk::CommandBuffer,
+    #[allow(dead_code)]
     pub(crate) temp_allocator: RwLock<temp_allocator::TempAllocator>,
     pub(crate) default_index_buffer: types::Handle<types::Buffer>,
     pub(crate) image_acquired: vk::Semaphore,
@@ -50,12 +51,13 @@ pub(crate) struct SwapchainData {
 
 impl CommandBuffer for VulkanCommandBuffer {
     type A = VulkanApi;
+    type PassRenderer<'a> = VulkanPassRenderer<'a> where Self: 'a;
 
     fn begin_rendering(
         &self,
         desc: types::PassRendererDesc,
-    ) -> Result<<Self::A as Api>::PassRenderer, Box<dyn Error>> {
-        let device = &self.shared.device.device;
+    ) -> Result<Self::PassRenderer<'_>, Box<dyn Error>> {
+        let device = &self.shared.device.handles.device;
         let mutable_state = self.shared.mutable_state.read()
             .map_err(|_| "Failed to lock command buffer mutable state")?;
 
@@ -161,16 +163,18 @@ impl CommandBuffer for VulkanCommandBuffer {
         }
 
         Ok(VulkanPassRenderer {
-            command_buffer: self.shared.clone(),
+            context: &self.shared.device,
+            command_buffer: self.shared.command_buffer,
+            default_index_buffer: self.shared.default_index_buffer,
         })
     }
 
     fn end_rendering(
         &self,
-        _renderer: <Self::A as Api>::PassRenderer,
+        _renderer: Self::PassRenderer<'_>,
     ) -> Result<(), Box<dyn Error>> {
         unsafe {
-            self.shared.device.device
+            self.shared.device.handles.device
                 .cmd_end_rendering(self.shared.command_buffer);
         }
 
@@ -202,7 +206,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             .image_memory_barriers(&barriers);
 
         unsafe {
-            self.shared.device.device.cmd_pipeline_barrier2(
+            self.shared.device.handles.device.cmd_pipeline_barrier2(
                 self.shared.command_buffer,
                 &dependency_info,
             );
@@ -358,7 +362,7 @@ impl CommandBuffer for VulkanCommandBuffer {
 
         let dependency_info = vk::DependencyInfo::default().memory_barriers(&barriers);
         unsafe {
-            self.shared.device.device
+            self.shared.device.handles.device
                 .cmd_pipeline_barrier2(self.shared.command_buffer, &dependency_info);
         }
 
@@ -502,7 +506,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             .image_memory_barriers(&image_barriers);
 
         unsafe {
-            self.shared.device.device
+            self.shared.device.handles.device
                 .cmd_pipeline_barrier2(self.shared.command_buffer, &dependency_info);
         }
 
@@ -541,7 +545,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             .regions(&regions);
 
         unsafe {
-            self.shared.device.device
+            self.shared.device.handles.device
                 .cmd_copy_buffer2(self.shared.command_buffer, &copy_info);
         }
 
@@ -613,7 +617,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             .image_memory_barriers(&barrier_arr);
 
         unsafe {
-            self.shared.device.device
+            self.shared.device.handles.device
                 .cmd_pipeline_barrier2(self.shared.command_buffer, &dependency_info);
         }
 
@@ -647,7 +651,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             .regions(&copy_regions);
 
         unsafe {
-            self.shared.device.device.cmd_copy_buffer_to_image2(
+            self.shared.device.handles.device.cmd_copy_buffer_to_image2(
                 self.shared.command_buffer,
                 &copy_buffer_to_image_info,
             );
@@ -660,7 +664,7 @@ impl CommandBuffer for VulkanCommandBuffer {
         &self,
         dispatch_desc: types::ComputeDispatchDesc,
     ) -> Result<(), Box<dyn Error>> {
-        let device = &self.shared.device.device;
+        let device = &self.shared.device.handles.device;
         let resources = &self.shared.device.resources.read()
             .map_err(|_| "Failed to lock device resources")?;
 
@@ -678,7 +682,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             if let Some(push_data) = dispatch_desc.push_data.as_ref() {
                 device.cmd_push_constants(
                     self.shared.command_buffer,
-                    self.shared.device.pipeline_layout,
+                    self.shared.device.handles.pipeline_layout,
                     vk::ShaderStageFlags::ALL,
                     0,
                     push_data.bytes.as_slice(),
@@ -700,7 +704,7 @@ impl CommandBuffer for VulkanCommandBuffer {
         &self,
         dispatch_desc: types::ComputeIndirectDispatchDesc,
     ) -> Result<(), Box<dyn Error>> {
-        let device = &self.shared.device.device;
+        let device = &self.shared.device.handles.device;
         let resources = &self.shared.device.resources.read()
             .map_err(|_| "Failed to lock device resources")?;
 
@@ -722,7 +726,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             if let Some(push_data) = dispatch_desc.push_data.as_ref() {
                 device.cmd_push_constants(
                     self.shared.command_buffer,
-                    self.shared.device.pipeline_layout,
+                    self.shared.device.handles.pipeline_layout,
                     vk::ShaderStageFlags::ALL,
                     0,
                     push_data.bytes.as_slice(),
@@ -748,9 +752,9 @@ impl Drop for CommandBufferShared {
             // Using device_wait_idle() rather than timeline semaphore wait because
             // if the command buffer was taken but never submitted (e.g., process
             // killed mid-frame), waiting on the timeline would hang forever.
-            let _ = self.device.device.device_wait_idle();
-            self.device.device.destroy_semaphore(self.image_acquired, None);
-            self.device.device.destroy_command_pool(self.command_pool, None);
+            let _ = self.device.handles.device.device_wait_idle();
+            self.device.handles.device.destroy_semaphore(self.image_acquired, None);
+            self.device.handles.device.destroy_command_pool(self.command_pool, None);
         }
     }
 }

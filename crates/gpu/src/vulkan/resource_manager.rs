@@ -4,7 +4,7 @@ use std::{
     error::Error,
     ffi::CString,
     io::Cursor,
-    sync::{Arc, RwLock},
+    sync::Arc,
 };
 
 use crate::{
@@ -15,8 +15,6 @@ use crate::{
 
 use super::{
     VulkanApi,
-    allocate::VulkanAllocator,
-    descriptor_buffer::BindlessDescriptors,
     metadata::{
         BufferMetadata,
         SemaphoreMetadata,
@@ -26,11 +24,11 @@ use super::{
     instance::DeviceShared,
 };
 
+/// Resource manager for creating and destroying GPU resources.
+/// Accesses allocator and descriptors through the DeviceContext.
 #[derive(Clone)]
 pub struct VulkanResourceManager {
     pub(crate) device: Arc<DeviceShared>,
-    pub(crate) allocator: Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
-    pub(crate) descriptors: Arc<RwLock<BindlessDescriptors>>,
 }
 
 impl ResourceManager for VulkanResourceManager {
@@ -57,7 +55,7 @@ impl ResourceManager for VulkanResourceManager {
                 let entry_point_name = CString::new(entry.entry_point.clone())?;
                 let name_pointer = entry_point_name.as_ptr();
                 let shader_module = unsafe {
-                    self.device.device.create_shader_module(&shader_info, None)?
+                    self.device.handles.device.create_shader_module(&shader_info, None)?
                 };
 
                 shader_modules.push(shader_module);
@@ -237,11 +235,11 @@ impl ResourceManager for VulkanResourceManager {
             .depth_stencil_state(&depth_state_info)
             .color_blend_state(&color_blend_state)
             .dynamic_state(&dynamic_state_info)
-            .layout(self.device.pipeline_layout)
+            .layout(self.device.handles.pipeline_layout)
             .push_next(&mut rendering_create_info);
 
         let graphics_pipelines = unsafe {
-            self.device.device
+            self.device.handles.device
                 .create_graphics_pipelines(vk::PipelineCache::null(), &[graphic_pipeline_info], None)
                 .expect("Unable to create graphics pipeline")
         };
@@ -269,9 +267,9 @@ impl ResourceManager for VulkanResourceManager {
             .ok_or("Unable to find shader for destruction")?;
 
         unsafe {
-            self.device.device.destroy_pipeline(shader_metadata.pipeline, None);
+            self.device.handles.device.destroy_pipeline(shader_metadata.pipeline, None);
             for module in shader_metadata.shader_modules {
-                self.device.device.destroy_shader_module(module, None);
+                self.device.handles.device.destroy_shader_module(module, None);
             }
         }
 
@@ -288,10 +286,10 @@ impl ResourceManager for VulkanResourceManager {
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
 
         let buffer = unsafe {
-            self.device.device.create_buffer(&buffer_create_info, None)?
+            self.device.handles.device.create_buffer(&buffer_create_info, None)?
         };
 
-        let mut allocator = self.allocator.write().unwrap();
+        let mut allocator = self.device.allocator.write().unwrap();
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
             name: &buffer_desc.debug_name.clone().unwrap_or("Unnamed Buffer".into()),
             location: buffer_desc.location,
@@ -307,7 +305,7 @@ impl ResourceManager for VulkanResourceManager {
         })?;
 
         unsafe {
-            self.device.device.bind_buffer_memory(
+            self.device.handles.device.bind_buffer_memory(
                 buffer,
                 allocation.memory().device_memory,
                 allocation.offset() as _,
@@ -316,7 +314,7 @@ impl ResourceManager for VulkanResourceManager {
 
         // Get buffer device address for BDA/bindless access
         let device_address = unsafe {
-            self.device.device.get_buffer_device_address(
+            self.device.handles.device.get_buffer_device_address(
                 &vk::BufferDeviceAddressInfo::default().buffer(buffer)
             )
         };
@@ -327,7 +325,7 @@ impl ResourceManager for VulkanResourceManager {
                 buffer,
                 allocation,
                 device_address,
-                debug_name: buffer_desc.debug_name.clone(),
+                _debug_name: buffer_desc.debug_name.clone(),
             },
         );
 
@@ -344,11 +342,11 @@ impl ResourceManager for VulkanResourceManager {
             .ok_or("Unable to find buffer for destruction")?;
 
         unsafe {
-            self.device.device.destroy_buffer(buffer_metadata.buffer, None);
+            self.device.handles.device.destroy_buffer(buffer_metadata.buffer, None);
         }
 
         // Free memory allocation
-        let mut allocator = self.allocator.write().unwrap();
+        let mut allocator = self.device.allocator.write().unwrap();
         allocator.free(buffer_metadata.allocation)?;
 
         Ok(())
@@ -395,9 +393,9 @@ impl ResourceManager for VulkanResourceManager {
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .initial_layout(vk::ImageLayout::UNDEFINED);
 
-        let image = unsafe { self.device.device.create_image(&image_create_info, None)? };
+        let image = unsafe { self.device.handles.device.create_image(&image_create_info, None)? };
 
-        let mut allocator = self.allocator.write().unwrap();
+        let mut allocator = self.device.allocator.write().unwrap();
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
             name: &texture_desc.debug_name.clone().unwrap_or("Unnamed Texture".into()),
             location: allocate::MemoryLocation::GpuOnly,
@@ -406,7 +404,7 @@ impl ResourceManager for VulkanResourceManager {
         })?;
 
         unsafe {
-            self.device.device.bind_image_memory(
+            self.device.handles.device.bind_image_memory(
                 image,
                 allocation.memory().device_memory,
                 allocation.offset() as _,
@@ -425,7 +423,7 @@ impl ResourceManager for VulkanResourceManager {
                 layer_count: 1,
             });
 
-        let image_view = unsafe { self.device.device.create_image_view(&image_view_create_info, None)? };
+        let image_view = unsafe { self.device.handles.device.create_image_view(&image_view_create_info, None)? };
 
         // Allocate in registry, returning generational handle
         let mut resources = self.device.resources.write().unwrap();
@@ -435,7 +433,7 @@ impl ResourceManager for VulkanResourceManager {
             allocation: Some(allocation),
             format: texture_desc.format.into(),
             aspect_mask: texture_desc.format.aspects().into(),
-            debug_name: texture_desc.debug_name.clone(),
+            _debug_name: texture_desc.debug_name.clone(),
             swapchain_image: false,
         });
 
@@ -444,10 +442,10 @@ impl ResourceManager for VulkanResourceManager {
         if !texture_desc.format.has_depth() {
             // Get the index from the slotmap key (lower 32 bits of as_ffi())
             let index = key.data().as_ffi() as u32;
-            let mut descriptors = self.descriptors.write()
+            let mut descriptors = self.device.descriptors.write()
                 .map_err(|_| "Failed to lock descriptors for writing")?;
             descriptors.write_image(
-                &self.device.descriptor_buffer_ext,
+                &self.device.handles.descriptor_buffer_ext,
                 index,
                 image_view,
                 vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -467,13 +465,13 @@ impl ResourceManager for VulkanResourceManager {
             .ok_or("Unable to find texture for destruction")?;
 
         unsafe {
-            self.device.device.destroy_image_view(texture_metadata.image_view, None);
-            self.device.device.destroy_image(texture_metadata.image, None);
+            self.device.handles.device.destroy_image_view(texture_metadata.image_view, None);
+            self.device.handles.device.destroy_image(texture_metadata.image, None);
         }
 
         // Free memory allocation
         if let Some(allocation) = texture_metadata.allocation {
-            let mut allocator = self.allocator.write().unwrap();
+            let mut allocator = self.device.allocator.write().unwrap();
             allocator.free(allocation)?;
         }
 
@@ -489,7 +487,7 @@ impl ResourceManager for VulkanResourceManager {
             .initial_value(semaphore_desc.initial_value);
 
         let semaphore_info = vk::SemaphoreCreateInfo::default().push_next(&mut timeline_info);
-        let semaphore = unsafe { self.device.device.create_semaphore(&semaphore_info, None)? };
+        let semaphore = unsafe { self.device.handles.device.create_semaphore(&semaphore_info, None)? };
 
         let mut resources = self.device.resources.write().unwrap();
         let key = resources.semaphores.insert(SemaphoreMetadata {
@@ -510,7 +508,7 @@ impl ResourceManager for VulkanResourceManager {
             .ok_or("Unable to find semaphore for destruction")?;
 
         unsafe {
-            self.device.device.destroy_semaphore(semaphore_metadata.semaphore, None);
+            self.device.handles.device.destroy_semaphore(semaphore_metadata.semaphore, None);
         }
 
         Ok(())
@@ -568,7 +566,7 @@ impl VulkanResourceManager {
         let code = read_spv(&mut spv)?;
         let shader_info = vk::ShaderModuleCreateInfo::default().code(&code);
         let entry_point_name = CString::new(compute_entry.entry_point.clone())?;
-        let shader_module = unsafe { self.device.device.create_shader_module(&shader_info, None)? };
+        let shader_module = unsafe { self.device.handles.device.create_shader_module(&shader_info, None)? };
 
         let shader_stage_create_info = vk::PipelineShaderStageCreateInfo {
             module: shader_module,
@@ -580,10 +578,10 @@ impl VulkanResourceManager {
         let compute_pipeline_create_info = vk::ComputePipelineCreateInfo::default()
             .flags(vk::PipelineCreateFlags::DESCRIPTOR_BUFFER_EXT)
             .stage(shader_stage_create_info)
-            .layout(self.device.pipeline_layout);
+            .layout(self.device.handles.pipeline_layout);
 
         let compute_pipelines = unsafe {
-            self.device.device
+            self.device.handles.device
                 .create_compute_pipelines(
                     vk::PipelineCache::null(),
                     &[compute_pipeline_create_info],
@@ -628,7 +626,7 @@ impl ResourceManagerShared {
                     self.device.create_buffer(&buffer_create_info, None)?
                 };
 
-                let allocation = self.allocator.allocate(allocate::AllocationCreateDesc {
+                let allocation = self.device.allocator.allocate(allocate::AllocationCreateDesc {
                     name:     &"Monarch Temp Buffer",
                     location: types::MemoryLocation::CpuToGpu.into(),
                     layout:   allocate::MemoryLayout::Linear,
@@ -669,7 +667,7 @@ impl ResourceManagerShared {
 
         /*
         let staging_buffer = self.create_buffer(&types::BufferDesc {
-            debug_name: Some("Staging Buffer".into()),
+            _debug_name: Some("Staging Buffer".into()),
             size:       upload_desc.data.len() as _,
             usage:      types::BufferUsage::TransferSrc,
             location:   types::MemoryLocation::CpuToGpu,

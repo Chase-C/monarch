@@ -1,16 +1,15 @@
 struct Vertex {
     float4 pos;
     float2 uv;
-    float2 _padding;
 };
 
-struct UniformBuffer {
+struct MvpBuffer {
     float4x4 mvpMatrix;
 };
 
 struct PushConstants {
     Ptr<Vertex> vertexBuffer;
-    Ptr<UniformBuffer> uniformBuffer;
+    Ptr<MvpBuffer> mvpBuffer;
     uint textureIndex;
     uint samplerIndex;
 };
@@ -32,10 +31,10 @@ struct VertexOutput {
 [shader("vertex")]
 VertexOutput vertexMain(uint vertexId : SV_VertexID) {
     Vertex vertex = pushConstants.vertexBuffer[vertexId];
-    UniformBuffer ubo = *pushConstants.uniformBuffer;
+    MvpBuffer mvp = *pushConstants.mvpBuffer;
 
     VertexOutput output;
-    output.position = mul(ubo.mvpMatrix, vertex.pos);
+    output.position = mul(mvp.mvpMatrix, vertex.pos);
     output.uv = vertex.uv;
     return output;
 }

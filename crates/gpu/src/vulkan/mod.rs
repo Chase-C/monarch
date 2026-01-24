@@ -30,7 +30,6 @@ impl Api for VulkanApi {
     type Swapchain = swapchain::VulkanSwapchain;
     type Dispatcher = dispatcher::VulkanDispatcher;
     type CommandBuffer = command_buffer::VulkanCommandBuffer;
-    type PassRenderer = pass_renderer::VulkanPassRenderer;
 
     fn initialize(create_desc: RendererCreateDesc) -> Result<Self::Instance, Box<dyn Error>> {
         instance::VulkanInstance::initialize(create_desc)
