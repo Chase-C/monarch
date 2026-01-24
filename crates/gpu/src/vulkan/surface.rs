@@ -4,9 +4,8 @@ use ash::khr::surface;
 use ash::vk;
 use log::debug;
 
-use crate::monarch::Surface;
-
-use super::{VulkanApi, renderer::RendererShared};
+use crate::gpu::Surface;
+use super::{VulkanApi, instance::InstanceShared};
 
 #[derive(Clone)]
 pub struct VulkanSurface {
@@ -14,7 +13,7 @@ pub struct VulkanSurface {
 }
 
 pub(crate) struct SurfaceShared {
-    pub(crate) _renderer: Arc<RendererShared>,
+    pub(crate) _renderer: Arc<InstanceShared>,
     pub(crate) surface_loader: surface::Instance,
     pub(crate) surface: vk::SurfaceKHR,
 }

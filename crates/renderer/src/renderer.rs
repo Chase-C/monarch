@@ -4,11 +4,11 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use monarch_gpu::{
     Api, BindGroup, BindGroupLayout, Buffer, Handle,
-    traits::{Dispatcher, Renderer as GpuRenderer, ResourceManager, Swapchain},
+    traits::{Dispatcher, Instance as GpuRenderer, ResourceManager, Swapchain},
     types::{
         commands::{BindGroupDesc, Binding},
         device::{DeviceCreateDesc, DispatchCapabilities, DispatcherDesc, RendererCreateDesc},
-        presentation::{BeginSpanDesc, PresentMode, SwapchainCreateDesc},
+        presentation::{CommandBufferDesc, PresentMode, SwapchainCreateDesc},
         primitives::{DeviceType, Extent2D},
         rendering::{BufferUsage, ImageFormat},
         shaders::{BindGroupLayoutDesc, BindingLayout, BindingType, ShaderStage},
@@ -99,7 +99,7 @@ pub trait Renderer {
 /// ```
 pub struct DefaultRenderer<A: Api> {
     /// Underlying API renderer for device/surface management.
-    renderer: A::Renderer,
+    renderer: A::Instance,
     /// Resource manager for creating GPU resources.
     resource_manager: A::ResourceManager,
     /// Swapchain for presentation.
@@ -122,6 +122,18 @@ pub struct DefaultRenderer<A: Api> {
     model_buffer: Handle<Buffer>,
     /// Scene bind group containing all three buffers.
     scene_bind_group: Handle<BindGroup>,
+
+    // GPU-driven rendering infrastructure
+    /// Manager for indirect draw command buffers.
+    indirect_manager: crate::gpu_driven::IndirectCommandManager,
+    /// GPU frustum culling compute pass.
+    culling_pass: crate::gpu_driven::FrustumCullingPass,
+    /// Scene data buffer for GPU-driven rendering (double-buffered).
+    scene_data_buffers: [Handle<Buffer>; 2],
+    /// Transform buffer for per-instance model matrices (double-buffered).
+    transform_buffers: [Handle<Buffer>; 2],
+    /// Current frame index for GPU-driven buffers.
+    gpu_frame_index: usize,
 }
 
 /// Configuration for creating a [`DefaultRenderer`].
@@ -317,6 +329,56 @@ impl<A: Api> DefaultRenderer<A> {
             )
             .map_err(|e| RenderError::InitializationFailed(e.to_string()))?;
 
+        // Initialize GPU-driven rendering infrastructure
+        use crate::gpu_driven::{IndirectCommandManager, IndirectCommandManagerDesc, FrustumCullingPass, SceneDataGpu};
+
+        let indirect_manager = IndirectCommandManager::new::<A>(
+            &mut resource_manager,
+            &IndirectCommandManagerDesc::default(),
+        ).map_err(|e| RenderError::InitializationFailed(e.to_string()))?;
+
+        let culling_pass = FrustumCullingPass::new::<A>(
+            &mut resource_manager,
+        ).map_err(|e| RenderError::InitializationFailed(e.to_string()))?;
+
+        // Create scene data buffers (double-buffered)
+        let scene_data_size = std::mem::size_of::<SceneDataGpu>();
+        let scene_data_buffers = [
+            resource_manager.create_buffer(
+                &BufferDesc::default()
+                    .debug_name("scene_data[0]")
+                    .size(scene_data_size)
+                    .usage(BufferUsage::Uniform | BufferUsage::Storage)
+                    .location(MemoryLocation::CpuToGpu),
+            ).map_err(|e| RenderError::InitializationFailed(e.to_string()))?,
+            resource_manager.create_buffer(
+                &BufferDesc::default()
+                    .debug_name("scene_data[1]")
+                    .size(scene_data_size)
+                    .usage(BufferUsage::Uniform | BufferUsage::Storage)
+                    .location(MemoryLocation::CpuToGpu),
+            ).map_err(|e| RenderError::InitializationFailed(e.to_string()))?,
+        ];
+
+        // Create transform buffers (double-buffered, sized for max draws)
+        let transform_size = std::mem::size_of::<glam::Mat4>() * indirect_manager.max_draws() as usize;
+        let transform_buffers = [
+            resource_manager.create_buffer(
+                &BufferDesc::default()
+                    .debug_name("transforms[0]")
+                    .size(transform_size)
+                    .usage(BufferUsage::Storage)
+                    .location(MemoryLocation::CpuToGpu),
+            ).map_err(|e| RenderError::InitializationFailed(e.to_string()))?,
+            resource_manager.create_buffer(
+                &BufferDesc::default()
+                    .debug_name("transforms[1]")
+                    .size(transform_size)
+                    .usage(BufferUsage::Storage)
+                    .location(MemoryLocation::CpuToGpu),
+            ).map_err(|e| RenderError::InitializationFailed(e.to_string()))?,
+        ];
+
         Ok(Self {
             renderer,
             resource_manager,
@@ -329,11 +391,16 @@ impl<A: Api> DefaultRenderer<A> {
             light_buffer,
             model_buffer,
             scene_bind_group,
+            indirect_manager,
+            culling_pass,
+            scene_data_buffers,
+            transform_buffers,
+            gpu_frame_index: 0,
         })
     }
 
     /// Access the underlying GPU API renderer.
-    pub fn gpu_renderer(&self) -> &A::Renderer {
+    pub fn gpu_renderer(&self) -> &A::Instance {
         &self.renderer
     }
 
@@ -378,6 +445,58 @@ impl<A: Api> DefaultRenderer<A> {
             .copy_slice_to_buffer(self.model_buffer, &[*model])
             .map_err(|e| RenderError::DrawFailed(e.to_string()))
     }
+
+    // GPU-driven rendering methods
+
+    /// Get the indirect command manager for GPU-driven rendering.
+    pub fn indirect_manager(&self) -> &crate::gpu_driven::IndirectCommandManager {
+        &self.indirect_manager
+    }
+
+    /// Get mutable access to the indirect command manager.
+    pub fn indirect_manager_mut(&mut self) -> &mut crate::gpu_driven::IndirectCommandManager {
+        &mut self.indirect_manager
+    }
+
+    /// Get the frustum culling pass.
+    pub fn culling_pass(&self) -> &crate::gpu_driven::FrustumCullingPass {
+        &self.culling_pass
+    }
+
+    /// Get mutable access to the frustum culling pass.
+    pub fn culling_pass_mut(&mut self) -> &mut crate::gpu_driven::FrustumCullingPass {
+        &mut self.culling_pass
+    }
+
+    /// Get the current GPU frame index.
+    pub fn gpu_frame_index(&self) -> usize {
+        self.gpu_frame_index
+    }
+
+    /// Get the scene data buffer for the current frame.
+    pub fn scene_data_buffer(&self) -> Handle<Buffer> {
+        self.scene_data_buffers[self.gpu_frame_index]
+    }
+
+    /// Get the transform buffer for the current frame.
+    pub fn transform_buffer(&self) -> Handle<Buffer> {
+        self.transform_buffers[self.gpu_frame_index]
+    }
+
+    /// Advance to the next GPU frame.
+    ///
+    /// Call this at the end of each frame to cycle double-buffered resources.
+    pub fn advance_gpu_frame(&mut self) {
+        self.gpu_frame_index = (self.gpu_frame_index + 1) % 2;
+        self.indirect_manager.end_frame();
+    }
+
+    /// Begin a new GPU-driven frame.
+    ///
+    /// Resets the indirect command manager for new draw submissions.
+    pub fn begin_gpu_frame(&mut self) {
+        self.indirect_manager.begin_frame();
+    }
 }
 
 impl<A: Api> Renderer for DefaultRenderer<A> {
@@ -386,7 +505,7 @@ impl<A: Api> Renderer for DefaultRenderer<A> {
     fn begin_frame(&self) -> Result<Frame<'_, A>, RenderError> {
         let span = self
             .dispatcher
-            .begin_span(BeginSpanDesc::default().swapchain(Some(self.swapchain.clone())))
+            .begin_span(CommandBufferDesc::default().swapchain(Some(self.swapchain.clone())))
             .map_err(|e| RenderError::FrameBeginFailed(e.to_string()))?;
 
         Ok(Frame::new(span, self))
@@ -480,12 +599,17 @@ impl<A: Api> Renderer for DefaultRenderer<A> {
             None
         };
 
+        // Use provided bounds or default to a unit sphere at origin.
+        // For accurate culling, users should provide explicit bounds via MeshDesc.
+        let bounds = desc.bounds.unwrap_or_default();
+
         Ok(Mesh::new(
             vertex_buffer,
             index_buffer,
             desc.vertices.len() as u32,
             desc.indices,
             desc.usage,
+            bounds,
             desc.debug_name,
         ))
     }

@@ -7,9 +7,8 @@ use std::{
     sync::{Arc, RwLock, atomic},
 };
 
-use crate::{monarch::Swapchain, types};
-
-use super::{VulkanApi, renderer::DeviceShared, surface::SurfaceShared};
+use crate::{gpu::Swapchain, types};
+use super::{VulkanApi, instance::DeviceShared, surface::SurfaceShared};
 
 #[derive(Clone)]
 pub struct VulkanSwapchain {
@@ -35,6 +34,7 @@ pub(crate) struct SwapchainImage {
     pub(crate) image_view: vk::ImageView,
     pub(crate) image_extent: vk::Extent2D,
     pub(crate) image_index: u32,
+    pub(crate) image_rendered: vk::Semaphore,
 }
 
 impl Swapchain for VulkanSwapchain {
@@ -50,7 +50,7 @@ impl Swapchain for VulkanSwapchain {
 }
 
 impl SwapchainShared {
-    pub(crate) fn pop_next_image(
+    pub(crate) fn acquire_image(
         &self,
         acquire_semaphore: &vk::Semaphore,
     ) -> Result<SwapchainImage, Box<dyn Error>> {
@@ -63,7 +63,10 @@ impl SwapchainShared {
             )?
         };
 
-        let mut images = self.images.write().unwrap();
+        let mut images = self.images
+            .write()
+            .map_err(|_| "Failed to acquire write lock on swapchain images")?;
+
         if let Some(index) = images.iter().position(|image| image.image_index == image_index) {
             Ok(images.swap_remove(index))
         } else {
@@ -75,7 +78,10 @@ impl SwapchainShared {
         &self,
         image: SwapchainImage,
     ) -> Result<(), Box<dyn Error>> {
-        let mut images = self.images.write().unwrap();
+        let mut images = self.images
+            .write()
+            .map_err(|_| "Failed to acquire write lock on swapchain images")?;
+
         images.push(image);
         Ok(())
     }
@@ -93,6 +99,7 @@ impl Drop for SwapchainShared {
             self.device.device.device_wait_idle().unwrap();
             for image in images.iter() {
                 self.device.device.destroy_image_view(image.image_view, None);
+                self.device.device.destroy_semaphore(image.image_rendered, None);
             }
 
             self.swapchain_loader.destroy_swapchain(self.swapchain, None);

@@ -51,7 +51,7 @@ impl<L: DispatcherList> Device<L> for VulkanDevice<L> {
                 self.shared.clone(),
                 self.shared.physical_device,
             ),
-            buffer_device_address: false,
+            buffer_device_address: true,
             allocation_sizes: Default::default(),
         })));
 
@@ -150,10 +150,6 @@ impl Drop for DeviceShared {
                 .filter(|(_, texture)| !texture.swapchain_image)
                 .for_each(|(_, texture)| {
                     self.device.destroy_image_view(texture.image_view, None);
-                    if let Some(sampler) = texture.sampler {
-                        self.device.destroy_sampler(sampler, None);
-                    }
-
                     self.device.destroy_image(texture.image, None);
                 });
 

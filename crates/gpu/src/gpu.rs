@@ -12,7 +12,7 @@
  * - [`Renderer`]: Handles device enumeration, surface creation, and high-level resource management
  * - [`ResourceManager`]: Creates and manages GPU resources (buffers, textures, shaders, etc.)
  * - [`Dispatcher`]: Manages command submission and frame synchronization
- * - [`Span`]: Represents a single span of rendering commands
+ * - [`CommandBuffer`]: Represents a buffer of GPU commands
  * - [`PassRenderer`]: Handles draw calls within a render pass
  *
  * ## Usage Example
@@ -62,13 +62,13 @@ use crate::types;
 /// - `Span`: Single span of rendering commands
 /// - `PassRenderer`: Records draw commands within a render pass
 pub trait Api {
-    type Renderer: Renderer<A = Self>;
+    type Instance: Instance<A = Self>;
     type Surface: Surface<A = Self> + Clone;
 
     type ResourceManager: ResourceManager<A = Self> + Clone;
     type Swapchain: Swapchain<A = Self> + Clone;
     type Dispatcher: Dispatcher<A = Self> + Clone;
-    type Span: Span<A = Self>;
+    type CommandBuffer: CommandBuffer<A = Self>;
     type PassRenderer: PassRenderer<A = Self>;
 
     /// Initialize the graphics API and create a renderer instance.
@@ -84,7 +84,7 @@ pub trait Api {
     /// # Returns
     ///
     /// A renderer instance or an error if initialization fails
-    fn initialize(create_desc: types::RendererCreateDesc) -> Result<Self::Renderer, Box<dyn Error>>;
+    fn initialize(create_desc: types::RendererCreateDesc) -> Result<Self::Instance, Box<dyn Error>>;
 }
 
 /// Manages graphics devices, surfaces, and high-level resource creation.
@@ -101,7 +101,7 @@ pub trait Api {
 /// 2. Enumerate devices with [`enumerate_devices`](Self::enumerate_devices)
 /// 3. Create device with [`create_device`](Self::create_device)
 /// 4. Create swapchain with [`create_swapchain`](Self::create_swapchain)
-pub trait Renderer {
+pub trait Instance {
     type A: Api;
 
     /// Create a rendering surface from a window handle.
@@ -221,52 +221,18 @@ pub trait Swapchain {
 /// Creates and manages GPU resources.
 ///
 /// The resource manager is responsible for creating all GPU resources
-/// including buffers, textures, shaders, and descriptor sets. It also
-/// handles data uploads to GPU memory.
+/// including buffers, textures, shaders, and samplers. It also handles data
+/// uploads to GPU memory.
 ///
 /// # Resource Types
 ///
 /// - **Buffers**: GPU memory for vertex data, uniforms, etc.
 /// - **Textures**: 2D/3D images for sampling or render targets
+/// - **Samplers**: Texture sampling configurations
 /// - **Shaders**: Compiled GPU programs
-/// - **Bind Groups**: Descriptor sets for binding resources to shaders
 /// - **Semaphores**: Synchronization primitives
 pub trait ResourceManager {
     type A: Api;
-
-    /// Create a bind group layout defining resource binding structure.
-    ///
-    /// Bind group layouts describe how resources (textures, buffers, samplers)
-    /// are organized and bound to shaders.
-    ///
-    /// # Arguments
-    ///
-    /// * `layout_desc` - Description of binding layout structure
-    ///
-    /// # Returns
-    ///
-    /// Handle to the created bind group layout
-    fn create_bind_group_layout(
-        &self,
-        layout_desc: &types::BindGroupLayoutDesc,
-    ) -> Result<types::Handle<types::BindGroupLayout>, Box<dyn Error>>;
-
-    /// Create a bind group with actual resource bindings.
-    ///
-    /// Bind groups contain the actual resources (textures, buffers) that
-    /// are bound to shaders according to a bind group layout.
-    ///
-    /// # Arguments
-    ///
-    /// * `group_desc` - Description of resource bindings
-    ///
-    /// # Returns
-    ///
-    /// Handle to the created bind group
-    fn create_bind_group(
-        &self,
-        group_desc: &types::BindGroupDesc,
-    ) -> Result<types::Handle<types::BindGroup>, Box<dyn Error>>;
 
     /// Create a pipeline object from vertex and fragment stages.
     ///
@@ -280,10 +246,15 @@ pub trait ResourceManager {
     /// # Returns
     ///
     /// Handle to the created pipeline
-    fn create_pipeline(
+    fn create_shader(
         &mut self,
-        pipeline_desc: &types::PipelineDesc,
+        shader_desc: &types::ShaderDesc,
     ) -> Result<types::Handle<types::Shader>, Box<dyn Error>>;
+
+    fn destroy_shader(
+        &mut self,
+        shader: types::Handle<types::Shader>,
+    ) -> Result<(), Box<dyn Error>>;
 
     /// Create a GPU buffer for storing data.
     ///
@@ -302,6 +273,16 @@ pub trait ResourceManager {
         buffer_desc: &types::BufferDesc,
     ) -> Result<types::Handle<types::Buffer>, Box<dyn Error>>;
 
+    fn destroy_buffer(
+        &mut self,
+        buffer: types::Handle<types::Buffer>,
+    ) -> Result<(), Box<dyn Error>>;
+
+    fn buffer_gpu_ptr(
+        &mut self,
+        buffer: types::Handle<types::Buffer>,
+    ) -> Result<u64, Box<dyn Error>>;
+
     /// Create a texture for images or render targets.
     ///
     /// Textures can be used for sampling in shaders or as render targets.
@@ -318,6 +299,11 @@ pub trait ResourceManager {
         &mut self,
         texture_desc: &types::TextureDesc,
     ) -> Result<types::Handle<types::Texture>, Box<dyn Error>>;
+
+    fn destroy_texture(
+        &mut self,
+        texture: types::Handle<types::Texture>,
+    ) -> Result<(), Box<dyn Error>>;
 
     /// Create a semaphore for GPU synchronization.
     ///
@@ -336,6 +322,11 @@ pub trait ResourceManager {
         semaphore_desc: &types::SemaphoreDesc,
     ) -> Result<types::Handle<types::Semaphore>, Box<dyn Error>>;
 
+    fn destroy_semaphore(
+        &mut self,
+        semaphore: types::Handle<types::Semaphore>,
+    ) -> Result<(), Box<dyn Error>>;
+
     /// Copy data from a CPU slice to a GPU buffer.
     ///
     /// This is a convenience method for uploading data to GPU buffers.
@@ -349,10 +340,9 @@ pub trait ResourceManager {
     /// # Returns
     ///
     /// Success or error if copy fails
-    fn copy_slice_to_buffer<T: Copy>(
+    fn copy_slice_to_buffer<'a, T: Copy>(
         &self,
-        buffer: types::Handle<types::Buffer>,
-        slice: &[T],
+        copy_desc: types::SliceToBufferCopyDesc<'a, T>,
     ) -> Result<(), Box<dyn Error>>;
 
     /// Get the device capabilities indicating which optional extensions are enabled.
@@ -364,6 +354,24 @@ pub trait ResourceManager {
     ///
     /// Reference to the device capabilities structure
     fn capabilities(&self) -> &types::DeviceCapabilities;
+
+    /// Get the bindless index for a texture (for use in push constants).
+    ///
+    /// This returns the index that can be used to access the texture in shaders
+    /// via the bindless texture array. Non-depth textures are automatically
+    /// registered in the descriptor buffer during creation.
+    ///
+    /// # Arguments
+    ///
+    /// * `texture` - Handle to the texture
+    ///
+    /// # Returns
+    ///
+    /// The bindless index for the texture
+    fn texture_bindless_index(
+        &self,
+        texture: types::Handle<types::Texture>,
+    ) -> Result<u32, Box<dyn Error>>;
 }
 
 /// Manages command submission and frame synchronization.
@@ -374,7 +382,7 @@ pub trait ResourceManager {
 pub trait Dispatcher {
     type A: Api;
 
-    /// Begin a new frame of rendering commands.
+    /// Generate a new command buffer for issuing GPU commands.
     ///
     /// This starts a new frame and optionally acquires the next swapchain image
     /// for presentation. The returned frame object is used to record commands.
@@ -386,10 +394,14 @@ pub trait Dispatcher {
     /// # Returns
     ///
     /// A frame object for recording commands
-    fn begin_span(
+    fn begin_command_buffer(
         &self,
-        desc: types::BeginSpanDesc<<Self::A as Api>::Swapchain>,
-    ) -> Result<<Self::A as Api>::Span, Box<dyn Error>>;
+    ) -> Result<<Self::A as Api>::CommandBuffer, Box<dyn Error>>;
+
+    fn submit_command_buffer(
+        &self,
+        command_buffer: <Self::A as Api>::CommandBuffer,
+    ) -> Result<(), Box<dyn Error>>;
 
     /// Get the unique tag identifying this dispatcher.
     ///
@@ -404,129 +416,48 @@ pub trait Dispatcher {
 /// Spans encapsulate all GPU work for a single span of rendering.
 /// They handle render pass management, resource barriers, and final
 /// command submission.
-pub trait Span {
+pub trait CommandBuffer {
     type A: Api;
 
-    /// Begin a render pass for recording draw commands.
-    ///
-    /// This starts a render pass with the specified color and depth attachments.
-    /// The returned pass renderer is used to record draw calls.
-    ///
-    /// # Arguments
-    ///
-    /// * `desc` - Render pass description including attachments and draw area
-    ///
-    /// # Returns
-    ///
-    /// A pass renderer for recording draw commands
     fn begin_rendering(
         &self,
         desc: types::PassRendererDesc,
     ) -> Result<<Self::A as Api>::PassRenderer, Box<dyn Error>>;
 
-    /// End the current render pass.
-    ///
-    /// This finalizes the render pass and prepares for command submission.
-    ///
-    /// # Arguments
-    ///
-    /// * `pass_renderer` - The pass renderer to end
-    ///
-    /// # Returns
-    ///
-    /// Success or error if ending fails
     fn end_rendering(
         &self,
         pass_renderer: <Self::A as Api>::PassRenderer,
     ) -> Result<(), Box<dyn Error>>;
 
-    /// Dispatch a compute shader outside of a render pass.
-    ///
-    /// This dispatches a compute shader for general purpose GPU computing.
-    /// Compute shaders run outside of the graphics pipeline and render passes.
-    ///
-    /// # Arguments
-    ///
-    /// * `desc` - Compute dispatch description including shader and workgroup counts
-    ///
-    /// # Returns
-    ///
-    /// Success or error if dispatch fails
+    fn bind_swapchain(
+        &mut self,
+        swapchain: &<Self::A as Api>::Swapchain,
+    ) -> Result<types::Handle<types::Texture>, Box<dyn Error>>;
+
     fn dispatch_compute(
         &self,
         desc: types::ComputeDispatchDesc,
     ) -> Result<(), Box<dyn Error>>;
 
-    /// Submit all recorded commands for execution.
-    ///
-    /// This finalizes the frame and submits all recorded commands to the GPU.
-    /// If a swapchain was provided, this will also present the rendered image.
-    ///
-    /// # Returns
-    ///
-    /// Success or error if submission fails
-    fn submit(self) -> Result<(), Box<dyn Error>>;
+    fn dispatch_compute_indirect(
+        &self,
+        desc: types::ComputeIndirectDispatchDesc,
+    ) -> Result<(), Box<dyn Error>>;
 
-    /// Get the current swapchain image for rendering.
-    ///
-    /// # Returns
-    ///
-    /// Handle to the current swapchain image texture
-    fn swapchain_image(&self) -> types::Handle<types::Texture>;
+    fn copy_buffer(
+        &mut self,
+        copy_desc: &types::BufferCopyDesc,
+    ) -> Result<(), Box<dyn Error>>;
 
-    /// Insert memory and synchronization barriers.
-    ///
-    /// Barriers ensure proper ordering and synchronization of GPU operations.
-    /// They are necessary when transitioning resources between different usages.
-    ///
-    /// # Arguments
-    ///
-    /// * `barrier_descs` - Array of barrier descriptors
-    ///
-    /// # Returns
-    ///
-    /// Success or error if barrier insertion fails
+    fn copy_texture(
+        &mut self,
+        copy_desc: &types::TextureCopyDesc,
+    ) -> Result<(), Box<dyn Error>>;
+
     fn insert_barriers(
         &self,
         barrier_descs: &[types::BarrierDesc],
     ) -> Result<(), Box<dyn Error>>;
-
-    /// Upload data to a texture.
-    ///
-    /// This copies data from a buffer to a texture, typically used for
-    /// loading image data or updating texture contents.
-    ///
-    /// # Arguments
-    ///
-    /// * `upload_desc` - Description of the upload operation
-    ///
-    /// # Returns
-    ///
-    /// Success or error if upload fails
-    fn upload_texture(
-        &mut self,
-        upload_desc: &types::TextureUploadDesc,
-    ) -> Result<(), Box<dyn Error>>;
-
-    /// Allocate a temporary buffer for per-frame data.
-    ///
-    /// This provides zero-cost bump allocation for temporary data that is
-    /// only needed during the current frame. The buffer is automatically
-    /// recycled when the frame is submitted.
-    ///
-    /// Uses the same minimum alignment as the main allocator for consistency.
-    ///
-    /// # Arguments
-    ///
-    /// * `size` - Size of the allocation in bytes
-    ///
-    /// # Returns
-    ///
-    /// A temporary buffer handle with mapped memory access
-    fn allocate_temp_buffer(
-        &mut self,
-        size: u32,
-    ) -> Result<crate::temp_allocator::TempBuffer, Box<dyn Error>>;
 }
 
 /// Records draw commands within a render pass.
@@ -551,7 +482,25 @@ pub trait PassRenderer {
     /// Success or error if draw recording fails
     fn draw(
         &self,
-        draw_desc: &types::GraphicsDrawDesc,
+        draw_desc: &types::DrawDesc,
+    ) -> Result<(), Box<dyn Error>>;
+
+    /// Record an indirect indexed draw command with GPU-driven count.
+    ///
+    /// This records a draw call that reads draw parameters and count from GPU buffers,
+    /// enabling GPU-driven rendering workflows where culling is performed on the GPU.
+    /// Uses `vkCmdDrawIndexedIndirectCount` internally.
+    ///
+    /// # Arguments
+    ///
+    /// * `draw_desc` - Description of indirect draw parameters including buffers
+    ///
+    /// # Returns
+    ///
+    /// Success or error if draw recording fails
+    fn draw_indirect(
+        &self,
+        draw_desc: &types::IndirectDrawDesc,
     ) -> Result<(), Box<dyn Error>>;
 
     /// Record a draw command for a mesh pipeline.
@@ -569,5 +518,10 @@ pub trait PassRenderer {
     fn draw_mesh(
         &self,
         draw_desc: &types::MeshDrawDesc,
+    ) -> Result<(), Box<dyn Error>>;
+
+    fn draw_mesh_indirect(
+        &self,
+        draw_desc: &types::MeshIndirectDrawDesc,
     ) -> Result<(), Box<dyn Error>>;
 }

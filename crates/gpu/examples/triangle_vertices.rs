@@ -3,6 +3,7 @@ use log::{LevelFilter, debug, info};
 use monarch_gpu::traits::*;
 
 use raw_window_handle::HasDisplayHandle;
+use smallvec::SmallVec;
 use winit::{
     event::WindowEvent,
     event_loop::{ControlFlow, EventLoop},
@@ -11,8 +12,8 @@ use winit::{
 
 #[derive(Clone, Debug, Copy)]
 struct Vertex {
-    pos: [f32; 4],
-    color: [f32; 4],
+    pub pos: [f32; 4],
+    pub color: [f32; 4],
 }
 
 const VERTICES: [Vertex; 3] = [
@@ -34,7 +35,7 @@ struct AppState<A: monarch_gpu::Api> {
     pub swapchain: A::Swapchain,
     pub dispatcher: A::Dispatcher,
     pub shader: monarch_gpu::Handle<monarch_gpu::Shader>,
-    pub vertex_buffer: monarch_gpu::Handle<monarch_gpu::Buffer>,
+    pub vertex_gpu_ptr: u64,
     pub _window: winit::window::Window,
 }
 
@@ -93,7 +94,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .expect("Failed to create swapchain");
 
             let shader = resource_manager
-                .create_pipeline(&monarch_gpu::PipelineDesc::default()
+                .create_shader(&monarch_gpu::ShaderDesc::default()
                     .debug_name("triangle".to_string())
                     .pipeline_type(monarch_gpu::PipelineType::Graphics)
                     .stages(&[
@@ -105,38 +106,33 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                             .byte_code(include_bytes!("shaders/bin/triangle.frag.spv")),
                     ])
                     .graphics_state(monarch_gpu::GraphicsStateDesc::default()
-                        .color_formats(&[swapchain.image_format()])
-                        .buffer_bindings(&[
-                            monarch_gpu::BufferBinding::default()
-                                .stride(std::mem::size_of::<Vertex>() as _)
-                                .input_rate(monarch_gpu::InputRate::Vertex)
-                                .attributes(&[
-                                    monarch_gpu::BufferAttributes::default()
-                                        .offset(offset_of!(Vertex, pos) as u32)
-                                        .format(monarch_gpu::ImageFormat::R32G32B32A32Float),
-                                    monarch_gpu::BufferAttributes::default()
-                                        .offset(offset_of!(Vertex, color) as u32)
-                                        .format(monarch_gpu::ImageFormat::R32G32B32A32Float),
-                                ])
-                        ])))
+                        .color_formats(&[swapchain.image_format()])))
                 .expect("Failed to create shader");
 
             let vertex_buffer = resource_manager
                 .create_buffer(&monarch_gpu::BufferDesc::default()
                     .debug_name("triangle vertex buffer")
                     .size(3 * std::mem::size_of::<Vertex>())
-                    .usage(monarch_gpu::BufferUsage::Vertex)
+                    .usage(monarch_gpu::BufferUsage::Storage)
                     .location(monarch_gpu::MemoryLocation::CpuToGpu))
                 .expect("Failed to create buffer");
 
             resource_manager
-                .copy_slice_to_buffer(vertex_buffer, &VERTICES)
+                .copy_slice_to_buffer(monarch_gpu::types::SliceToBufferCopyDesc {
+                    slice: &VERTICES,
+                    buffer: vertex_buffer,
+                    offset: 0,
+                })
                 .expect("Failed to copy slice to buffer");
+
+            let vertex_gpu_ptr = resource_manager
+                .buffer_gpu_ptr(vertex_buffer)
+                .expect("Failed to get vertex buffer GPU pointer");
 
             self.state = Some(AppState::<A> {
                 swapchain,
                 shader,
-                vertex_buffer,
+                vertex_gpu_ptr,
                 dispatcher,
                 _window: window,
             });
@@ -161,27 +157,40 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
                 self.frame += 1;
                 let state = self.state.as_mut().unwrap();
-                let span = state
-                    .dispatcher
-                    .begin_span(monarch_gpu::BeginSpanDesc::default()
-                        .swapchain(Some(state.swapchain.clone())))
-                    .expect("Failed to begin span");
+                let mut command_buffer = state.dispatcher
+                    .begin_command_buffer()
+                    .expect("Failed to begin command buffer");
 
-                let span_image = span.swapchain_image();
-                let pass_renderer = span
+                let swapchain_image = command_buffer
+                    .bind_swapchain(&state.swapchain)
+                    .expect("Failed to bind swapchain image");
+
+                let pass_renderer = command_buffer
                     .begin_rendering(monarch_gpu::PassRendererDesc::default()
                         .draw_area(monarch_gpu::DrawArea::default().draw_count(1))
-                        .color_attachments(&[span_image]))
+                        .color_attachments(&[swapchain_image]))
                     .expect("Failed to begin rendering");
 
+                let push_data = monarch_gpu::types::PushData {
+                    bytes: SmallVec::from_slice(&state.vertex_gpu_ptr.to_ne_bytes()),
+                };
+
                 pass_renderer
-                    .draw(&monarch_gpu::GraphicsDrawDesc::new(state.shader)
-                        .triangles(1)
-                        .vertex_buffer(state.vertex_buffer))
+                    .draw(&monarch_gpu::DrawDesc {
+                        shader: state.shader,
+                        push_data: Some(push_data),
+                        index_count: 3,
+                        ..Default::default()
+                    })
                     .expect("Failed to draw");
 
-                span.end_rendering(pass_renderer).expect("Failed to end rendering");
-                span.submit().expect("Failed to submit span");
+                command_buffer
+                    .end_rendering(pass_renderer)
+                    .expect("Failed to end rendering");
+
+                state.dispatcher
+                    .submit_command_buffer(command_buffer)
+                    .expect("Failed to submit command buffer");
             },
             _ => (),
         }

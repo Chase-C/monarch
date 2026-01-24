@@ -36,11 +36,10 @@ mod tests {
                 .byte_code(&compute_shader_bytecode)
                 .entry_point("main"),
         ];
-        let shader_desc = PipelineDesc::default()
+        let shader_desc = ShaderDesc::default()
             .debug_name("test_compute".to_string())
             .pipeline_type(PipelineType::Compute)
-            .stages(&stages)
-            .bind_groups(&[]);
+            .stages(&stages);
 
         // This test validates that the compute shader API works without crashes
         // In a real test environment, we would create a full resource manager
@@ -52,12 +51,11 @@ mod tests {
 
     #[test]
     fn test_compute_dispatch_desc() {
-        let shader_handle = Handle::new([0, 0]);
-
+        let shader_handle = Handle::new(slotmap::DefaultKey::default());
         let dispatch_desc = ComputeDispatchDesc {
             shader: shader_handle,
+            push_data: None,
             workgroups: [64, 1, 1],
-            bind_groups: &[],
         };
 
         assert_eq!(dispatch_desc.workgroups, [64, 1, 1]);

@@ -15,7 +15,7 @@ pub enum SubAllocatorError {
     Dedicated(#[from] DedicatedAllocatorError),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SubAllocation {
     Offset(OffsetAllocation),
     Dedicated,
@@ -55,7 +55,6 @@ impl SubAllocator {
         if dedicated {
             Self::Dedicated(DedicatedAllocator::new(size))
         } else {
-            // AIDEV-NOTE: Scale total size to alignment units for OffsetAllocator
             let size_in_units = size.div_ceil(alignment);
             Self::Offset(
                 Box::new(OffsetAllocator::new(size_in_units, 8 * 1024).expect("Failed to create offset allocator")),
@@ -70,7 +69,6 @@ impl SubAllocator {
     ) -> Result<SubAllocation, SubAllocatorError> {
         match self {
             Self::Offset(offset, alignment) => {
-                // AIDEV-NOTE: Scale size to alignment units - each unit in OffsetAllocator represents alignment bytes
                 let aligned_units = size.div_ceil(*alignment);
                 let allocation = offset.allocate(aligned_units)?;
                 Ok(SubAllocation::Offset(allocation))

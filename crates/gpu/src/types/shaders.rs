@@ -3,10 +3,9 @@ use bitflags::bitflags;
 use crate::types::{
     primitives::Rgba,
     rendering::{
-        ImageFormat, InputRate, PrimitiveTopology, FrontFace, PolygonMode,
+        ImageFormat, PrimitiveTopology, FrontFace, PolygonMode,
         CompareOp, StencilOp, BlendFactor, BlendOp,
     },
-    resources::{Handle, BindGroupLayout},
 };
 
 /// Type of pipeline that defines the overall structure and capabilities.
@@ -21,32 +20,6 @@ pub enum PipelineType {
     Compute,
     /// Modern mesh pipeline with programmable primitive generation
     Mesh,
-}
-
-/// Types of resources that can be bound to shaders through bind groups.
-///
-/// Each binding type corresponds to different GPU resources like buffers, textures,
-/// and samplers that shaders can access during execution.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum BindingType {
-    /// Standalone texture sampler with filtering and addressing modes
-    Sampler,
-    /// Texture and sampler combined into a single binding (most common for sampling)
-    CombinedImageSampler,
-    /// Read-only texture that can be sampled in shaders
-    SampledImage,
-    /// Read-write texture for compute shaders and image operations
-    StorageImage,
-    /// Buffer with formatted data accessible as texel array (uniform)
-    UniformTexelBuffer,
-    /// Buffer with formatted data accessible as texel array (read-write)
-    StorageTexelBuffer,
-    /// Small, frequently updated buffer for shader constants
-    UniformBuffer,
-    /// Large buffer for compute operations and vertex data
-    StorageBuffer,
-    /// Input from previous render pass (deferred rendering)
-    InputAttachment,
 }
 
 bitflags! {
@@ -78,7 +51,7 @@ bitflags! {
 /// Unified descriptor that can represent graphics, compute, or mesh pipelines
 /// with their shader stages, resource bindings, and rendering configuration.
 #[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
-pub struct PipelineDesc<'a> {
+pub struct ShaderDesc<'a> {
     /// Optional name for debugging and profiling
     #[builder(into)]
     pub debug_name: Option<String>,
@@ -86,26 +59,23 @@ pub struct PipelineDesc<'a> {
     pub pipeline_type: PipelineType,
     /// All shader stages for this pipeline
     pub stages: &'a [ShaderEntry<'a>],
-    /// Resource layouts that shaders can access (textures, buffers, etc.)
-    pub bind_groups: &'a [Handle<BindGroupLayout>],
     /// Rendering state (only used for Graphics and Mesh pipelines)
     #[builder(into)]
     pub graphics_state: Option<GraphicsStateDesc<'a>>,
 }
 
-impl Default for PipelineDesc<'_> {
+impl Default for ShaderDesc<'_> {
     fn default() -> Self {
         Self {
             debug_name: None,
             pipeline_type: PipelineType::Graphics,
             stages: &[],
-            bind_groups: &[],
             graphics_state: None,
         }
     }
 }
 
-impl<'a> PipelineDesc<'a> {
+impl<'a> ShaderDesc<'a> {
     /// Validates that the pipeline stages match the pipeline type requirements.
     ///
     /// Returns an error if the stage combination is invalid for the pipeline type.
@@ -188,8 +158,6 @@ pub struct GraphicsStateDesc<'b> {
     pub line_width: f32,
     /// How to fill polygons (solid, wireframe, points)
     pub polygon_mode: PolygonMode,
-    /// Vertex buffer layout definitions for input data
-    pub buffer_bindings: &'b [BufferBinding<'b>],
     /// Render target color formats (swapchain format for final output)
     pub color_formats: &'b [ImageFormat],
     /// Depth/stencil buffer format (None disables depth testing)
@@ -208,7 +176,6 @@ impl Default for GraphicsStateDesc<'_> {
             front_face: FrontFace::Clockwise,
             line_width: 1.0,
             polygon_mode: PolygonMode::Fill,
-            buffer_bindings: &[],
             color_formats: &[],
             depth_stencil_format: None,
         }
@@ -238,32 +205,6 @@ impl Default for ShaderEntry<'_> {
             entry_point: "main".to_string(),
         }
     }
-}
-
-/// Single vertex attribute within a buffer binding.
-///
-/// Describes how to interpret raw vertex data as typed values
-/// (positions, colors, normals, etc.) for shader input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
-pub struct BufferAttributes {
-    /// Byte offset within vertex structure (use offset_of! macro)
-    pub offset: u32,
-    /// Data format and size (R32G32B32Float for vec3, etc.)
-    pub format: ImageFormat,
-}
-
-/// Vertex buffer layout describing the structure of vertex data.
-///
-/// Defines how vertex buffers are interpreted, including the size
-/// of each vertex and what attributes it contains.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
-pub struct BufferBinding<'a> {
-    /// Size of each vertex in bytes (std::mem::size_of::<Vertex>())
-    pub stride: u32,
-    /// Individual attributes within each vertex (position, color, etc.)
-    pub attributes: &'a [BufferAttributes],
-    /// Whether data advances per vertex or per instance
-    pub input_rate: InputRate,
 }
 
 /// Depth bias configuration for reducing z-fighting artifacts.
@@ -378,51 +319,6 @@ pub struct BlendState<'a> {
     pub constant_color: Option<Rgba<f32>>,
 }
 
-/// Layout specification for a single resource binding in a bind group.
-///
-/// Describes what type of resource (buffer, texture, sampler) can be bound
-/// at a specific binding point and which shader stages can access it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, monarch_builder_macro::ChainableBuilder)]
-pub struct BindingLayout {
-    /// Type of resource that can be bound (buffer, texture, etc.)
-    pub binding_type: BindingType,
-    /// Number of resources in this binding (1 for single, >1 for arrays)
-    pub count: u32,
-    /// Which shader stages can access this binding
-    pub shader_stage: ShaderStage,
-}
-
-/// Complete layout description for a bind group.
-///
-/// Defines all resource bindings that shaders expect to access,
-/// enabling validation and optimization of resource access patterns.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, monarch_builder_macro::ChainableBuilder)]
-pub struct BindGroupLayoutDesc<'a> {
-    /// Fixed resource bindings with known sizes
-    pub bindings: &'a [BindingLayout],
-    /// Optional variable-sized binding (for arrays with runtime size)
-    pub variable_binding: Option<BindingLayout>,
-}
-
-impl Default for BufferAttributes {
-    fn default() -> Self {
-        Self {
-            offset: 0,
-            format: ImageFormat::R8G8B8A8Unorm,
-        }
-    }
-}
-
-impl Default for BufferBinding<'_> {
-    fn default() -> Self {
-        Self {
-            stride: 0,
-            attributes: &[],
-            input_rate: InputRate::Vertex,
-        }
-    }
-}
-
 impl Default for DepthBias {
     fn default() -> Self {
         Self {
@@ -468,7 +364,6 @@ impl Default for StencilOpDesc {
     }
 }
 
-
 impl Default for BlendAttachment {
     fn default() -> Self {
         Self {
@@ -482,15 +377,3 @@ impl Default for BlendAttachment {
         }
     }
 }
-
-
-impl Default for BindingLayout {
-    fn default() -> Self {
-        Self {
-            binding_type: BindingType::UniformBuffer,
-            count: 1,
-            shader_stage: ShaderStage::All,
-        }
-    }
-}
-

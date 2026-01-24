@@ -1,6 +1,6 @@
 use crate::{
     Api,
-    monarch::Swapchain,
+    gpu::Swapchain,
     types::{primitives::Extent2D, rendering::{ImageFormat, ImageUsage}},
 };
 
@@ -35,7 +35,7 @@ pub struct SurfaceDetails {
     /// Image formats supported by this surface for swapchain creation.
     pub supported_formats: Vec<ImageFormat>,
     /// Image usage flags supported by this surface.
-    pub supported_usages: Vec<ImageUsage>,
+    pub supported_usage: ImageUsage,
     /// Present modes supported by this surface.
     pub present_modes: Vec<PresentMode>,
     /// Minimum number of images required in a swapchain for this surface.
@@ -83,7 +83,7 @@ impl<A: Api> SwapchainCreateDesc<A> {
             resource_manager,
             surface,
             format: ImageFormat::B8G8R8A8SRGB,
-            usage: ImageUsage::Color,
+            usage: ImageUsage::ColorAttachment,
             present_mode: PresentMode::Fifo,
             image_count: 2,
             extent: Extent2D { width: 640, height: 480 },
@@ -97,13 +97,13 @@ impl<A: Api> SwapchainCreateDesc<A> {
 /// Used with `Dispatcher::begin_span()` to acquire the next swapchain image
 /// and prepare for recording commands.
 #[derive(monarch_builder_macro::ChainableBuilder)]
-pub struct BeginSpanDesc<T: Swapchain> {
+pub struct CommandBufferDesc<T: Swapchain> {
     /// Swapchain to acquire the next image from for rendering.
     /// If None, the span will not be associated with presentation.
     pub swapchain: Option<T>,
 }
 
-impl<T> Default for BeginSpanDesc<T>
+impl<T> Default for CommandBufferDesc<T>
 where
     T: Swapchain,
 {

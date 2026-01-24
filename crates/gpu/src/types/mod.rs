@@ -7,8 +7,6 @@ pub mod shaders;
 pub mod commands;
 pub mod presentation;
 
-// Keep dispatch.rs for now - complex type-level programming
-// TEMPORARY: Commented out due to compilation issues
 // pub mod dispatch;
 
 // Re-export everything from new structure

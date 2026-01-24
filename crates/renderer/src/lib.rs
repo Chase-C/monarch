@@ -48,6 +48,7 @@
 pub mod camera;
 pub mod error;
 pub mod frame;
+pub mod gpu_driven;
 pub mod light;
 pub mod material;
 pub mod mesh;

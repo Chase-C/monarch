@@ -3,7 +3,7 @@ use super::{
     types::{DeviceMemory, HeapType, SendSyncPtr},
 };
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Allocation<Memory: DeviceMemory> {
     pub(crate) sub_allocation: SubAllocation,
     pub(crate) size: u32,
@@ -11,7 +11,7 @@ pub struct Allocation<Memory: DeviceMemory> {
     pub(crate) device_memory: Memory,
     pub(crate) heap_type: HeapType,
     pub(crate) is_dedicated: bool,
-    pub(crate) _name: Option<Box<str>>,
+    pub(crate) _name: Option<String>,
 }
 
 #[derive(Debug)]
@@ -26,7 +26,6 @@ impl<Memory: DeviceMemory> Allocation<Memory> {
             return None;
         }
 
-        // AIDEV-NOTE: For sub-allocated buffers, we must offset the pointer to the actual
         // sub-allocation within the larger memory block, not return the base pointer
         let base_ptr: *mut u8 = self.mapped_ptr()?.cast().as_ptr();
         let offset_ptr = unsafe { base_ptr.add(self.offset() as usize) };
@@ -62,17 +61,15 @@ impl<Memory: DeviceMemory> Allocation<Memory> {
     pub fn offset(&self) -> u32 {
         match &self.sub_allocation {
             SubAllocation::Offset(_) => {
-                // AIDEV-NOTE: Scale offset from alignment units back to bytes for offset allocator
-                let (_, alignment) = self.heap_type;
+                // Scale offset from alignment units back to bytes for offset allocator
+                let (_, alignment, _) = self.heap_type;
                 self.sub_allocation.offset() * alignment
             },
             _ => {
-                // AIDEV-NOTE: Dedicated allocator already works in bytes, no scaling needed
                 self.sub_allocation.offset()
             },
         }
     }
-
 
     fn mapped_ptr(&self) -> Option<std::ptr::NonNull<std::ffi::c_void>> {
         self.device_memory.mapped_ptr().map(|SendSyncPtr(p)| p)

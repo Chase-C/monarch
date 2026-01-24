@@ -80,8 +80,8 @@ impl winit::application::ApplicationHandler for App {
         // Create shader pipeline with vertex input bindings from VertexFormat
         let shader = renderer
             .resource_manager_mut()
-            .create_pipeline(
-                &monarch_gpu::PipelineDesc::default()
+            .create_shader(
+                &monarch_gpu::ShaderDesc::default()
                     .debug_name("triangle_vertices")
                     .pipeline_type(monarch_gpu::PipelineType::Graphics)
                     .stages(&[

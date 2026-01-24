@@ -1,9 +1,11 @@
 use std::marker::PhantomData;
 
+use std::ops::Range as StdRange;
+
 use crate::types::{
     primitives::{Range, Extent3D},
     MemoryLocation,
-    rendering::{ImageFormat, ImageUsage, BufferUsage, Filter, WrapMode, CompareOp, ImageAspect},
+    rendering::{ImageFormat, ImageUsage, BufferUsage, Filter, WrapMode, CompareOp, ImageAspect, MipmapMode, BorderColor},
 };
 
 /// Strongly-typed handle for GPU resources providing zero-cost access.
@@ -20,11 +22,8 @@ pub struct Handle<T: Resource> {
 
 impl<T: Resource> Handle<T> {
     #[inline(always)]
-    pub fn new(data: T::HandleData) -> Self {
-        Self {
-            data,
-            _phantom: PhantomData,
-        }
+    pub const fn new(data: T::HandleData) -> Self {
+        Self { data, _phantom: PhantomData }
     }
 
     #[inline(always)]
@@ -91,46 +90,41 @@ pub trait Resource {
     type HandleData: Copy + Send + Sync + 'static;
 }
 
-/// Marker type for GPU buffer resources (vertex data, uniforms, staging, etc.)
+/// Marker type for GPU buffer resources
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Buffer;
 
-// Simple resources (8 bytes)
+// Buffers are exclusively referenced by their 64-bit device address
 impl Resource for Buffer {
-    type HandleData = u64;  // vk::Buffer
-}
-
-/// Marker type for GPU synchronization semaphores used for timeline synchronization
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Semaphore;
-
-impl Resource for Semaphore {
-    type HandleData = u64;  // vk::Semaphore
-}
-
-/// Marker type for binding group layout templates defining resource binding signatures
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct BindGroupLayout;
-
-impl Resource for BindGroupLayout {
-    type HandleData = u64;  // vk::DescriptorSetLayout
+    type HandleData = slotmap::DefaultKey;
 }
 
 /// Marker type for GPU texture/image resources (2D/3D textures, render targets, depth buffers)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Texture;
 
-// Complex resources (16 bytes)
+// Bindless resources use packed u32 (20-bit index + 12-bit generation)
 impl Resource for Texture {
-    type HandleData = [u64; 2];  // [image_view, image]
+    type HandleData = slotmap::DefaultKey;
 }
 
-/// Marker type for resource binding groups containing textures, buffers, and samplers
+/// Marker type for GPU sampler resources, parameterized by index.
+///
+/// The const parameter encodes sampler identity at compile time,
+/// enabling zero-cost handle construction without registry lookups.
+/// Samplers are created at device initialization and indexed directly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct BindGroup;
+pub struct Sampler<const INDEX: usize>;
 
-impl Resource for BindGroup {
-    type HandleData = [u64; 2];  // [descriptor_set, descriptor_pool]
+impl<const INDEX: usize> Resource for Sampler<INDEX> {
+    type HandleData = ();  // ZST - identity is encoded in the type parameter
+}
+
+impl<const INDEX: usize> Handle<Sampler<INDEX>> {
+    /// Construct a sampler handle. Zero-cost since identity is compile-time.
+    pub const fn sampler() -> Self {
+        Self::new(())
+    }
 }
 
 /// Marker type for compiled shader programs (graphics or compute pipelines)
@@ -138,33 +132,15 @@ impl Resource for BindGroup {
 pub struct Shader;
 
 impl Resource for Shader {
-    type HandleData = [u64; 2];  // [pipeline, pipeline_layout]
+    type HandleData = slotmap::DefaultKey;
 }
 
-/// Marker type for render pass instances defining a complete rendering operation
+/// Marker type for GPU synchronization semaphores used for timeline synchronization
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct RenderPass;
+pub struct Semaphore;
 
-impl Resource for RenderPass {
-    type HandleData = u64;  // Placeholder for now
-}
-
-/// Marker type for render pass layouts defining attachment formats and load/store operations
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct RenderPassLayout;
-
-impl Resource for RenderPassLayout {
-    type HandleData = u64;  // Placeholder for now
-}
-
-/// Union type for GPU resources that require dedicated memory allocation.
-///
-/// Used internally by the resource manager to track memory-backed resources
-/// for cleanup and memory management operations.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum MemoryResource {
-    Buffer(Handle<Buffer>),
-    Texture(Handle<Texture>),
+impl Resource for Semaphore {
+    type HandleData = slotmap::DefaultKey;
 }
 
 /// Configuration for texture sampling behavior.
@@ -181,12 +157,20 @@ pub struct SamplerDesc {
     pub mag_filter: Filter,
     /// Minification filter when texture is smaller than rendered size
     pub min_filter: Filter,
+    /// Mipmap filtering mode between mip levels
+    pub mipmap_mode: MipmapMode,
     /// Texture coordinate wrapping behavior (repeat, clamp, mirror)
     pub wrap_mode: WrapMode,
-    /// Optional depth comparison operation for shadow mapping
+    /// Optional depth comparison operation for shadow mapping (None = disabled)
     pub compare_op: Option<CompareOp>,
-    /// Whether to enable anisotropic filtering for improved quality at oblique angles
-    pub enable_anisotropy: bool,
+    /// Anisotropic filtering max level (None = disabled, Some(16.0) = max quality)
+    pub anisotropy: Option<f32>,
+    /// LOD clamp range (None = 0.0..f32::MAX, i.e., no clamping)
+    pub lod_clamp: Option<StdRange<f32>>,
+    /// LOD bias for mipmap selection (None = 0.0)
+    pub lod_bias: Option<f32>,
+    /// Border color for ClampToBorder wrap mode
+    pub border_color: BorderColor,
 }
 
 impl Default for SamplerDesc {
@@ -195,9 +179,13 @@ impl Default for SamplerDesc {
             debug_name: None,
             mag_filter: Filter::Linear,
             min_filter: Filter::Linear,
+            mipmap_mode: MipmapMode::Linear,
             wrap_mode: WrapMode::Repeat,
             compare_op: None,
-            enable_anisotropy: true,
+            anisotropy: None,
+            lod_clamp: None,
+            lod_bias: None,
+            border_color: BorderColor::OpaqueBlack,
         }
     }
 }
@@ -220,8 +208,6 @@ pub struct TextureDesc {
     pub format: ImageFormat,
     /// Intended usage patterns (sampled, render target, transfer operations)
     pub usage: ImageUsage,
-    /// Optional sampler configuration attached to this texture
-    pub sampler: Option<SamplerDesc>,
 }
 
 impl Default for TextureDesc {
@@ -231,10 +217,15 @@ impl Default for TextureDesc {
             dimensions: [0; 3],
             mip_levels: 1,
             format: ImageFormat::R8G8B8A8Unorm,
-            usage: ImageUsage::Color,
-            sampler: None,
+            usage: ImageUsage::ColorAttachment,
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BufferScheme {
+    Dedicated,
+    Managed,
 }
 
 /// Configuration for creating GPU buffers.
@@ -254,6 +245,7 @@ pub struct BufferDesc {
     /// Memory allocation strategy (GPU-only, CPU-visible, etc.)
     pub location: MemoryLocation,
     //pub default_data: Option<Vec<u8>>,
+    pub scheme: BufferScheme,
 }
 
 impl Default for BufferDesc {
@@ -261,8 +253,9 @@ impl Default for BufferDesc {
         Self {
             debug_name: None,
             size: 0,
-            usage: BufferUsage::Vertex,
+            usage: BufferUsage::Storage,
             location: MemoryLocation::GpuOnly,
+            scheme: BufferScheme::Managed,
         }
     }
 }
@@ -314,19 +307,56 @@ pub struct TextureCopyRegion {
     pub image_offset: Extent3D<i32>,
 }
 
-/// Configuration for uploading data from a staging buffer to a texture.
+/// Direction of texture copy operations.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum TextureCopyDirection {
+    #[default]
+    BufferToTexture,
+    TextureToBuffer,
+}
+
+/// Configuration for copying data between a buffer and texture.
 ///
-/// Describes a complete texture upload operation including source buffer,
-/// target texture, and one or more copy regions for partial uploads or
-/// mipmap level population.
+/// Describes a complete texture copy operation including source/target
+/// buffer, source/target texture, and one or more copy regions for partial
+/// uploads or mipmap level population.
 #[derive(Debug, Clone, PartialEq, Default, monarch_builder_macro::ChainableBuilder)]
-pub struct TextureUploadDesc<'a> {
-    /// Target texture to upload data into
+pub struct TextureCopyDesc<'a> {
+    /// Direction of the copy operation
+    pub direction: TextureCopyDirection,
+    /// Texture to copy data from/into
     pub texture: Handle<Texture>,
-    /// Source staging buffer containing the texture data
+    /// Buffer to copy data from/into
     pub buffer: Handle<Buffer>,
     /// One or more regions to copy (supports partial uploads and mipmap levels)
     pub regions: &'a [TextureCopyRegion],
+}
+
+#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+pub struct BufferCopyRegion {
+    pub src_offset: u64,
+    pub dst_offset: u64,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct BufferCopyDesc<'a> {
+    /// Source buffer to copy data from
+    pub src_buffer: Handle<Buffer>,
+    /// Destination buffer to copy data into
+    pub dst_buffer: Handle<Buffer>,
+    /// One or more regions to copy
+    pub regions: &'a [BufferCopyRegion],
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SliceToBufferCopyDesc<'a, T: Copy> {
+    /// Source slice to copy data from
+    pub slice: &'a [T],
+    /// Destination buffer to copy data into
+    pub buffer: Handle<Buffer>,
+    /// Offset into the destination buffer
+    pub offset: usize,
 }
 
 impl Default for ImageSubresourceLayers {
@@ -363,11 +393,8 @@ impl Default for TextureCopyRegion {
     }
 }
 
-
 // Ensure handle sizes meet expectations
-const _: () = assert!(std::mem::size_of::<Handle<Buffer>>() == 8);
-const _: () = assert!(std::mem::size_of::<Handle<Semaphore>>() == 8);
-const _: () = assert!(std::mem::size_of::<Handle<BindGroupLayout>>() == 8);
-const _: () = assert!(std::mem::size_of::<Handle<Texture>>() == 16);
-const _: () = assert!(std::mem::size_of::<Handle<BindGroup>>() == 16);
-const _: () = assert!(std::mem::size_of::<Handle<Shader>>() == 16);
+const _: () = assert!(std::mem::size_of::<Handle<Buffer>>() == std::mem::size_of::<slotmap::DefaultKey>());
+const _: () = assert!(std::mem::size_of::<Handle<Texture>>() == std::mem::size_of::<slotmap::DefaultKey>());
+const _: () = assert!(std::mem::size_of::<Handle<Semaphore>>() == std::mem::size_of::<slotmap::DefaultKey>());
+const _: () = assert!(std::mem::size_of::<Handle<Shader>>() == std::mem::size_of::<slotmap::DefaultKey>());
