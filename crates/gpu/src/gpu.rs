@@ -69,7 +69,6 @@ pub trait Api {
     type Swapchain: Swapchain<A = Self> + Clone;
     type Dispatcher: Dispatcher<A = Self> + Clone;
     type CommandBuffer: CommandBuffer<A = Self>;
-    type PassRenderer: PassRenderer<A = Self>;
 
     /// Initialize the graphics API and create a renderer instance.
     ///
@@ -418,15 +417,16 @@ pub trait Dispatcher {
 /// command submission.
 pub trait CommandBuffer {
     type A: Api;
+    type PassRenderer<'a>: PassRenderer<A = Self::A> where Self: 'a;
 
     fn begin_rendering(
         &self,
         desc: types::PassRendererDesc,
-    ) -> Result<<Self::A as Api>::PassRenderer, Box<dyn Error>>;
+    ) -> Result<Self::PassRenderer<'_>, Box<dyn Error>>;
 
     fn end_rendering(
         &self,
-        pass_renderer: <Self::A as Api>::PassRenderer,
+        pass_renderer: Self::PassRenderer<'_>,
     ) -> Result<(), Box<dyn Error>>;
 
     fn bind_swapchain(

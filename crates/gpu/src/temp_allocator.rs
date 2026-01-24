@@ -1,3 +1,7 @@
+//! Temporary memory allocation for per-frame data.
+//! Note: This module is infrastructure for future per-frame allocations.
+#![allow(dead_code)]
+
 use std::error::Error;
 use std::sync::Arc;
 
@@ -133,7 +137,7 @@ impl TempAllocator {
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
 
         let buffer = unsafe {
-            self.device.device.create_buffer(&buffer_create_info, None)?
+            self.device.handles.device.create_buffer(&buffer_create_info, None)?
         };
 
         let mut allocator = self.allocator.write().unwrap();
@@ -145,7 +149,7 @@ impl TempAllocator {
         })?;
 
         unsafe {
-            self.device.device.bind_buffer_memory(
+            self.device.handles.device.bind_buffer_memory(
                 buffer,
                 allocation.memory().device_memory,
                 allocation.offset() as _,
@@ -154,7 +158,7 @@ impl TempAllocator {
 
         // Get buffer device address for BDA/bindless access
         let device_address = unsafe {
-            self.device.device.get_buffer_device_address(
+            self.device.handles.device.get_buffer_device_address(
                 &vk::BufferDeviceAddressInfo::default().buffer(buffer)
             )
         };
@@ -165,7 +169,7 @@ impl TempAllocator {
             .ok_or("Temp buffer is not mappable")?;
 
         let mem_reqs = unsafe { 
-            self.device.device.get_buffer_memory_requirements(buffer)
+            self.device.handles.device.get_buffer_memory_requirements(buffer)
         };
 
         let mut resources = self.device.resources.write().unwrap();
@@ -173,7 +177,7 @@ impl TempAllocator {
             buffer,
             allocation,
             device_address,
-            debug_name: Some("Temp Buffer Block".to_string()),
+            _debug_name: Some("Temp Buffer Block".to_string()),
         });
 
 

@@ -15,9 +15,7 @@ use crate::{
     vulkan::allocate::{VulkanAllocator, VulkanMemory},
 };
 
-use super::{
-    instance::DeviceShared,
-};
+use super::instance::DeviceHandles;
 
 /// Default sampler configurations for common use cases.
 ///
@@ -139,7 +137,7 @@ const DEFAULT_SAMPLERS: [SamplerDesc; DEFAULT_SAMPLER_COUNT] = [
 ];
 
 pub(crate) struct BindlessDescriptors {
-    device: Arc<DeviceShared>,
+    device: ash::Device,
     allocator: Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
     pub(crate) properties: DescriptorBufferProperties,
     /// Set 0: Samplers (binding 0) + Sampled images (binding 1)
@@ -152,10 +150,14 @@ pub(crate) struct BindlessDescriptors {
     /// Set 2: Acceleration structures (binding 0) - optional, only if extension is supported
     pub(crate) acceleration_structures: Option<DescriptorSetBuffer>,
     pub(crate) accel_struct_offset: u64,
+    /// Flag to track if resources have already been cleaned up
+    pub(crate) cleaned_up: bool,
 }
 
 /// Descriptor buffer properties cached from the physical device
+/// Note: Some fields are for future descriptor write optimization.
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub(crate) struct DescriptorBufferProperties {
     pub(crate) num_samplers: u32,
     pub(crate) num_images: u32,
@@ -171,6 +173,7 @@ pub(crate) struct DescriptorBufferProperties {
     pub(crate) samplers: Vec<vk::Sampler>,
 }
 
+#[allow(dead_code)]
 pub(crate) struct DescriptorSetBuffer {
     pub(crate) buffer: vk::Buffer,
     pub(crate) allocation: Allocation<VulkanMemory>,
@@ -181,37 +184,38 @@ pub(crate) struct DescriptorSetBuffer {
 }
 
 impl BindlessDescriptors {
-    pub fn new(
-        device: &Arc<DeviceShared>,
+    /// Create BindlessDescriptors from DeviceHandles (used during device creation)
+    pub fn new_from_handles(
+        handles: &DeviceHandles,
         allocator: &Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
         properties: DescriptorBufferProperties,
     ) -> Result<Self, Box<dyn Error>> {
         let (sampler_and_images, sampler_offset, image_offset) = unsafe {
-            let layout_size = device.descriptor_buffer_ext.get_descriptor_set_layout_size(properties.sampler_and_images);
-            let sampler_offset = device.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(properties.sampler_and_images, 0);
-            let image_offset = device.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(properties.sampler_and_images, 1);
+            let layout_size = handles.descriptor_buffer_ext.get_descriptor_set_layout_size(properties.sampler_and_images);
+            let sampler_offset = handles.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(properties.sampler_and_images, 0);
+            let image_offset = handles.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(properties.sampler_and_images, 1);
             let aligned_size = layout_size.next_multiple_of(properties.offset_alignment);
             let usage = vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT | vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT;
-            let buffer = DescriptorSetBuffer::allocate(device.clone(), allocator.clone(), aligned_size, usage, properties.sampler_and_images)?;
+            let buffer = DescriptorSetBuffer::allocate_from_handles(handles, allocator.clone(), aligned_size, usage, properties.sampler_and_images)?;
             (buffer, sampler_offset, image_offset)
         };
-        
+
         let (storage_images, storage_offset) = unsafe {
-            let layout_size = device.descriptor_buffer_ext.get_descriptor_set_layout_size(properties.storage_images);
-            let binding_offset = device.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(properties.storage_images, 0);
+            let layout_size = handles.descriptor_buffer_ext.get_descriptor_set_layout_size(properties.storage_images);
+            let binding_offset = handles.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(properties.storage_images, 0);
             let aligned_size = layout_size.next_multiple_of(properties.offset_alignment);
             let usage = vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT;
-            let buffer = DescriptorSetBuffer::allocate(device.clone(), allocator.clone(), aligned_size, usage, properties.storage_images)?;
+            let buffer = DescriptorSetBuffer::allocate_from_handles(handles, allocator.clone(), aligned_size, usage, properties.storage_images)?;
             (buffer, binding_offset)
         };
-        
+
         let (acceleration_structures, accel_offset) = if let Some(accel_layout) = properties.acceleration_structures {
             unsafe {
-                let layout_size = device.descriptor_buffer_ext.get_descriptor_set_layout_size(accel_layout);
-                let binding_offset = device.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(accel_layout, 0);
+                let layout_size = handles.descriptor_buffer_ext.get_descriptor_set_layout_size(accel_layout);
+                let binding_offset = handles.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(accel_layout, 0);
                 let aligned_size = layout_size.next_multiple_of(properties.offset_alignment);
                 let usage = vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT;
-                let buffer = DescriptorSetBuffer::allocate(device.clone(), allocator.clone(), aligned_size, usage, accel_layout)?;
+                let buffer = DescriptorSetBuffer::allocate_from_handles(handles, allocator.clone(), aligned_size, usage, accel_layout)?;
                 (Some(buffer), binding_offset)
             }
         } else {
@@ -219,7 +223,7 @@ impl BindlessDescriptors {
         };
 
         let mut result = Self {
-            device: device.clone(),
+            device: handles.device.clone(),
             allocator: allocator.clone(),
             properties,
             sampler_and_images,
@@ -229,14 +233,15 @@ impl BindlessDescriptors {
             accel_struct_offset: accel_offset,
             storage_images,
             storage_image_offset: storage_offset,
+            cleaned_up: false,
         };
-        
+
         let count = result.properties.samplers.len();
         for i in 0..count {
-            let sampler = result.properties.samplers[i]; 
-            result.write_sampler(&device.descriptor_buffer_ext, i as u32, sampler);
+            let sampler = result.properties.samplers[i];
+            result.write_sampler(&handles.descriptor_buffer_ext, i as u32, sampler);
         }
-        
+
         Ok(result)
     }
     
@@ -301,7 +306,8 @@ impl BindlessDescriptors {
             );
         }
     }
-    
+
+    #[allow(dead_code)]
     pub fn write_acceleration_structure(
         &mut self,
         ext: &ash::ext::descriptor_buffer::Device,
@@ -331,23 +337,28 @@ impl BindlessDescriptors {
 
 impl Drop for BindlessDescriptors {
     fn drop(&mut self) {
+        // Skip if already cleaned up (e.g., by DeviceContext::drop)
+        if self.cleaned_up {
+            return;
+        }
+
         // Destroy samplers
         for &sampler in &self.properties.samplers {
-            unsafe { self.device.device.destroy_sampler(sampler, None); }
+            unsafe { self.device.destroy_sampler(sampler, None); }
         }
 
         // Destroy descriptor set buffers (each destroys its buffer + layout)
         let _ = self.sampler_and_images.destroy(
-            self.device.clone(),
+            &self.device,
             self.allocator.clone(),
         );
         let _ = self.storage_images.destroy(
-            self.device.clone(),
+            &self.device,
             self.allocator.clone(),
         );
         if let Some(ref accel) = self.acceleration_structures {
             let _ = accel.destroy(
-                self.device.clone(),
+                &self.device,
                 self.allocator.clone(),
             );
         }
@@ -487,8 +498,8 @@ impl DescriptorBufferProperties {
 }
 
 impl DescriptorSetBuffer {
-    fn allocate(
-        device: Arc<DeviceShared>,
+    fn allocate_from_handles(
+        handles: &DeviceHandles,
         allocator: Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
         size: u64,
         usage: vk::BufferUsageFlags,
@@ -499,7 +510,7 @@ impl DescriptorSetBuffer {
             .usage(usage | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS)
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
 
-        let buffer = unsafe { device.device.create_buffer(&buffer_create_info, None)? };
+        let buffer = unsafe { handles.device.create_buffer(&buffer_create_info, None)? };
 
         let mut allocator = allocator.write().unwrap();
         // Use dedicated allocation to ensure correct memory type for descriptor buffers
@@ -511,7 +522,7 @@ impl DescriptorSetBuffer {
         })?;
 
         unsafe {
-            device.device.bind_buffer_memory(
+            handles.device.bind_buffer_memory(
                 buffer,
                 allocation.memory().device_memory,
                 allocation.offset() as _,
@@ -519,7 +530,7 @@ impl DescriptorSetBuffer {
         };
 
         let device_address = unsafe {
-            device.device.get_buffer_device_address(
+            handles.device.get_buffer_device_address(
                 &vk::BufferDeviceAddressInfo::default().buffer(buffer)
             )
         };
@@ -539,15 +550,15 @@ impl DescriptorSetBuffer {
 
     pub fn destroy(
         &self,
-        device: Arc<DeviceShared>,
+        device: &ash::Device,
         allocator: Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
     ) -> Result<(), Box<dyn Error>> {
         let mut allocator = allocator.write().unwrap();
         allocator.free(self.allocation.clone())?;
 
         unsafe {
-            device.device.destroy_buffer(self.buffer, None);
-            device.device.destroy_descriptor_set_layout(self.layout, None);
+            device.destroy_buffer(self.buffer, None);
+            device.destroy_descriptor_set_layout(self.layout, None);
         }
 
         Ok(())

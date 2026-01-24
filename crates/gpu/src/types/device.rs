@@ -77,7 +77,7 @@ impl Ord for DispatchCapabilities {
 /// with the types of work they will handle and their execution priority.
 /// Multiple dispatchers can be created with different capabilities to optimize
 /// workload distribution across available GPU queues.
-#[derive(Debug, Clone, PartialEq, Eq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DispatcherDesc {
     /// Types of GPU work this dispatcher will handle.
     /// Can be combined using bitwise OR (e.g., `Graphics | Present`).
@@ -114,7 +114,7 @@ pub enum ExtensionPreference {
 /// - `Disabled`: Do not enable the extension
 /// - `Optional`: Try to enable if available, continue without it if not
 /// - `Required`: Fail device creation if the extension is not available
-#[derive(Debug, Clone, PartialEq, Eq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceExtensions {
     /// Mesh shader extension preference.
     /// Defaults to Optional - will try to enable mesh shaders.
@@ -145,7 +145,7 @@ pub struct DeviceCapabilities {
 /// providing a cleaner API with sensible defaults. The device creation process
 /// will establish command queues based on the dispatcher descriptors and enable
 /// requested extensions if available on the hardware.
-#[derive(Debug, Clone, PartialEq, Default, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct DeviceCreateDesc<'a> {
     /// ID of the physical device to use for creating the logical device.
     /// This should match a `device_id` from `DeviceDetails` returned by `enumerate_devices()`.
@@ -166,7 +166,7 @@ pub struct DeviceCreateDesc<'a> {
 /// This struct contains the essential parameters needed to create the graphics
 /// API instance (e.g., Vulkan instance). It's used during the initial setup
 /// phase before device enumeration and creation.
-#[derive(Debug, Clone, PartialEq, Eq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RendererCreateDesc<'a> {
     /// Name of the application using the renderer.
     /// Used for driver optimizations and debugging information.

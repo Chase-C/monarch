@@ -2,23 +2,18 @@ use ash::vk;
 use log::{debug, warn};
 use std::{
     error::Error,
-    sync::{Arc, Mutex, RwLock, atomic::{AtomicU64, Ordering}},
+    sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}},
 };
 
 use crate::{
     Api,
     Dispatcher,
-    allocate,
     types,
-    vulkan::{
-        descriptor_buffer::BindlessDescriptors,
-        command_buffer::{SemaphoreData, VulkanCommandBuffer},
-    },
+    vulkan::command_buffer::{SemaphoreData, VulkanCommandBuffer},
 };
 
 use super::{
     VulkanApi,
-    allocate::VulkanAllocator,
     instance::DeviceShared,
 };
 
@@ -29,10 +24,10 @@ pub struct VulkanDispatcher {
 
 pub(crate) const NUM_COMMAND_BUFFERS: usize = 2;
 
+/// State shared across dispatcher operations.
+/// Accesses allocator and descriptors through the DeviceContext.
 pub(crate) struct DispatcherShared {
     pub(crate) device: Arc<DeviceShared>,
-    pub(crate) descriptors: Arc<RwLock<BindlessDescriptors>>,
-    pub(crate) allocator: Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
     pub(crate) frame_number: AtomicU64,
     pub(crate) timeline: vk::Semaphore,
     pub(crate) _capabilities: types::DispatchCapabilities,
@@ -50,7 +45,7 @@ impl Dispatcher for VulkanDispatcher {
         &self,
     ) -> Result<<Self::A as Api>::CommandBuffer, Box<dyn Error>> {
         let frame_number = self.shared.frame_number.load(Ordering::Relaxed);
-        let device = &self.shared.device.device;
+        let device = &self.shared.device.handles.device;
         let command_idx = (frame_number % NUM_COMMAND_BUFFERS as u64) as usize;
         let command_buffer = self.shared.command_buffers[command_idx]
             .lock()
@@ -85,58 +80,55 @@ impl Dispatcher for VulkanDispatcher {
             )?;
         }
 
-        // Build descriptor buffer binding infos - acceleration structures is optional
-        let descriptors = self.shared.descriptors.read()
-            .map_err(|_| "Failed to lock descriptors for reading")?;
+        // Build descriptor buffer binding infos using immutable descriptor_config (no lock needed!)
+        let config = &self.shared.device.descriptor_config;
 
         let mut binding_infos = vec![
             vk::DescriptorBufferBindingInfoEXT::default()
-                .address(descriptors.sampler_and_images.device_address)
+                .address(config.sampler_and_images_address)
                 .usage(
                     vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT |
                     vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT,
                 ),
             vk::DescriptorBufferBindingInfoEXT::default()
-                .address(descriptors.storage_images.device_address)
+                .address(config.storage_images_address)
                 .usage(vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT),
         ];
 
         let mut buffer_indices: Vec<u32> = vec![0, 1];
         let mut offsets: Vec<u64> = vec![0, 0];
 
-        if let Some(ref accel_buffer) = descriptors.acceleration_structures {
+        if let Some(accel_address) = config.accel_structs_address {
             binding_infos.push(
                 vk::DescriptorBufferBindingInfoEXT::default()
-                    .address(accel_buffer.device_address)
+                    .address(accel_address)
                     .usage(vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT),
             );
             buffer_indices.push(2);
             offsets.push(0);
         }
 
-        drop(descriptors); // Release lock early
-
         unsafe {
-            self.shared.device.descriptor_buffer_ext.cmd_bind_descriptor_buffers(
+            self.shared.device.handles.descriptor_buffer_ext.cmd_bind_descriptor_buffers(
                 command_buffer.shared.command_buffer,
                 &binding_infos,
             );
         }
 
         unsafe {
-            self.shared.device.descriptor_buffer_ext.cmd_set_descriptor_buffer_offsets(
+            self.shared.device.handles.descriptor_buffer_ext.cmd_set_descriptor_buffer_offsets(
                 command_buffer.shared.command_buffer,
                 vk::PipelineBindPoint::GRAPHICS,
-                self.shared.device.pipeline_layout,
+                self.shared.device.handles.pipeline_layout,
                 0,
                 &buffer_indices,
                 &offsets,
             );
 
-            self.shared.device.descriptor_buffer_ext.cmd_set_descriptor_buffer_offsets(
+            self.shared.device.handles.descriptor_buffer_ext.cmd_set_descriptor_buffer_offsets(
                 command_buffer.shared.command_buffer,
                 vk::PipelineBindPoint::COMPUTE,
-                self.shared.device.pipeline_layout,
+                self.shared.device.handles.pipeline_layout,
                 0,
                 &buffer_indices,
                 &offsets,
@@ -191,7 +183,7 @@ impl Dispatcher for VulkanDispatcher {
                 .image_memory_barriers(&barrier);
 
             unsafe {
-                self.shared.device.device.cmd_pipeline_barrier2(
+                self.shared.device.handles.device.cmd_pipeline_barrier2(
                     command_buffer.shared.command_buffer,
                     &dependency_info,
                 );
@@ -229,8 +221,8 @@ impl Dispatcher for VulkanDispatcher {
             .signal_semaphore_infos(&signal_infos);
 
         unsafe {
-            self.shared.device.device.end_command_buffer(command_buffer.shared.command_buffer)?;
-            self.shared.device.device.queue_submit2(self.shared.queue, &[submit_info], vk::Fence::null())?;
+            self.shared.device.handles.device.end_command_buffer(command_buffer.shared.command_buffer)?;
+            self.shared.device.handles.device.queue_submit2(self.shared.queue, &[submit_info], vk::Fence::null())?;
         }
 
         if let Some(swap) = mutable_state.swapchain_opt.as_ref() {
@@ -271,8 +263,8 @@ impl Drop for DispatcherShared {
     fn drop(&mut self) {
         debug!("Dropping Vulkan dispatcher");
         unsafe {
-            self.device.device.device_wait_idle().unwrap();
-            self.device.device.destroy_semaphore(self.timeline, None);
+            self.device.handles.device.device_wait_idle().unwrap();
+            self.device.handles.device.destroy_semaphore(self.timeline, None);
         }
     }
 }

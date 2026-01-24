@@ -31,15 +31,18 @@ mod tests {
         ];
 
         let stages = [
-            ShaderEntry::default()
-                .stage(ShaderStage::Compute)
-                .byte_code(&compute_shader_bytecode)
-                .entry_point("main"),
+            ShaderEntry {
+                stage: ShaderStage::Compute,
+                byte_code: &compute_shader_bytecode,
+                entry_point: "main".to_string(),
+            },
         ];
-        let shader_desc = ShaderDesc::default()
-            .debug_name("test_compute".to_string())
-            .pipeline_type(PipelineType::Compute)
-            .stages(&stages);
+        let shader_desc = ShaderDesc {
+            debug_name: Some("test_compute".to_string()),
+            pipeline_type: PipelineType::Compute,
+            stages: &stages,
+            graphics_state: None,
+        };
 
         // This test validates that the compute shader API works without crashes
         // In a real test environment, we would create a full resource manager

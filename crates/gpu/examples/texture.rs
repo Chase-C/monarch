@@ -28,7 +28,6 @@ struct TexturePushConstants {
 struct Vertex {
     pos: [f32; 4],
     uv: [f32; 2],
-    _padding: [f32; 2],
 }
 
 // MVP matrix buffer structure
@@ -44,52 +43,52 @@ fn make_cube(size: f32) -> Vec<Vertex> {
     // Generate vertices with proper UV coordinates for each face
     vec![
         // Front face (z = +half)
-        Vertex { pos: [-half, -half, half, 1.0], uv: [0.0, 1.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, -half, half, 1.0], uv: [1.0, 1.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, half, half, 1.0], uv: [1.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, half, half, 1.0], uv: [1.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [-half, half, half, 1.0], uv: [0.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [-half, -half, half, 1.0], uv: [0.0, 1.0], _padding: [0.0, 0.0] },
+        Vertex { pos: [-half, -half, half, 1.0], uv: [0.0, 1.0] },
+        Vertex { pos: [half, -half, half, 1.0], uv: [1.0, 1.0] },
+        Vertex { pos: [half, half, half, 1.0], uv: [1.0, 0.0] },
+        Vertex { pos: [half, half, half, 1.0], uv: [1.0, 0.0] },
+        Vertex { pos: [-half, half, half, 1.0], uv: [0.0, 0.0] },
+        Vertex { pos: [-half, -half, half, 1.0], uv: [0.0, 1.0] },
 
         // Right face (x = +half)
-        Vertex { pos: [half, -half, half, 1.0], uv: [0.0, 1.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, -half, -half, 1.0], uv: [1.0, 1.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, half, half, 1.0], uv: [0.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, -half, half, 1.0], uv: [0.0, 1.0], _padding: [0.0, 0.0] },
+        Vertex { pos: [half, -half, half, 1.0], uv: [0.0, 1.0] },
+        Vertex { pos: [half, -half, -half, 1.0], uv: [1.0, 1.0] },
+        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0] },
+        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0] },
+        Vertex { pos: [half, half, half, 1.0], uv: [0.0, 0.0] },
+        Vertex { pos: [half, -half, half, 1.0], uv: [0.0, 1.0] },
 
         // Back face (z = -half)
-        Vertex { pos: [half, -half, -half, 1.0], uv: [0.0, 1.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [-half, -half, -half, 1.0], uv: [1.0, 1.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [-half, half, -half, 1.0], uv: [1.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [-half, half, -half, 1.0], uv: [1.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, half, -half, 1.0], uv: [0.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, -half, -half, 1.0], uv: [0.0, 1.0], _padding: [0.0, 0.0] },
+        Vertex { pos: [half, -half, -half, 1.0], uv: [0.0, 1.0] },
+        Vertex { pos: [-half, -half, -half, 1.0], uv: [1.0, 1.0] },
+        Vertex { pos: [-half, half, -half, 1.0], uv: [1.0, 0.0] },
+        Vertex { pos: [-half, half, -half, 1.0], uv: [1.0, 0.0] },
+        Vertex { pos: [half, half, -half, 1.0], uv: [0.0, 0.0] },
+        Vertex { pos: [half, -half, -half, 1.0], uv: [0.0, 1.0] },
 
         // Left face (x = -half)
-        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [-half, -half, half, 1.0], uv: [1.0, 1.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [-half, half, half, 1.0], uv: [1.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [-half, half, half, 1.0], uv: [1.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [-half, half, -half, 1.0], uv: [0.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0], _padding: [0.0, 0.0] },
+        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0] },
+        Vertex { pos: [-half, -half, half, 1.0], uv: [1.0, 1.0] },
+        Vertex { pos: [-half, half, half, 1.0], uv: [1.0, 0.0] },
+        Vertex { pos: [-half, half, half, 1.0], uv: [1.0, 0.0] },
+        Vertex { pos: [-half, half, -half, 1.0], uv: [0.0, 0.0] },
+        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0] },
 
         // Top face (y = +half)
-        Vertex { pos: [-half, half, half, 1.0], uv: [0.0, 1.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, half, half, 1.0], uv: [1.0, 1.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [-half, half, -half, 1.0], uv: [0.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [-half, half, half, 1.0], uv: [0.0, 1.0], _padding: [0.0, 0.0] },
+        Vertex { pos: [-half, half, half, 1.0], uv: [0.0, 1.0] },
+        Vertex { pos: [half, half, half, 1.0], uv: [1.0, 1.0] },
+        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0] },
+        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0] },
+        Vertex { pos: [-half, half, -half, 1.0], uv: [0.0, 0.0] },
+        Vertex { pos: [-half, half, half, 1.0], uv: [0.0, 1.0] },
 
         // Bottom face (y = -half)
-        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, -half, -half, 1.0], uv: [1.0, 1.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, -half, half, 1.0], uv: [1.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [half, -half, half, 1.0], uv: [1.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [-half, -half, half, 1.0], uv: [0.0, 0.0], _padding: [0.0, 0.0] },
-        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0], _padding: [0.0, 0.0] },
+        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0] },
+        Vertex { pos: [half, -half, -half, 1.0], uv: [1.0, 1.0] },
+        Vertex { pos: [half, -half, half, 1.0], uv: [1.0, 0.0] },
+        Vertex { pos: [half, -half, half, 1.0], uv: [1.0, 0.0] },
+        Vertex { pos: [-half, -half, half, 1.0], uv: [0.0, 0.0] },
+        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0] },
     ]
 }
 
@@ -125,10 +124,12 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             let window = event_loop.create_window(window_attrs).unwrap();
             let renderer = A::initialize(
-                monarch_gpu::RendererCreateDesc::default()
-                    .application_name(title)
-                    .application_version(1)
-                    .raw_display_handle(Some(window.display_handle().unwrap().as_raw())))
+                monarch_gpu::RendererCreateDesc {
+                    application_name: title,
+                    application_version: 1,
+                    raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
+                    ..Default::default()
+                })
                 .expect("Failed to initialize Vulkan renderer");
 
             let surface = renderer.create_surface(&window).expect("Failed to create surface");
@@ -141,43 +142,56 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 mut resource_manager,
                 dispatchers,
             } = renderer
-                .create_device(monarch_gpu::DeviceCreateDesc::default()
-                    .device_id(device_id.unwrap())
-                    .dispatcher_descs(&[
-                        monarch_gpu::DispatcherDesc::default()
-                            .capabilities(monarch_gpu::DispatchCapabilities::Graphics
+                .create_device(monarch_gpu::DeviceCreateDesc {
+                    device_id: device_id.unwrap(),
+                    dispatcher_descs: &[
+                        monarch_gpu::DispatcherDesc {
+                            capabilities: monarch_gpu::DispatchCapabilities::Graphics
                                 | monarch_gpu::DispatchCapabilities::Present
-                                | monarch_gpu::DispatchCapabilities::Transfer)
-                            .priority(monarch_gpu::Priority::Medium)
-                    ])
-                    .extensions(monarch_gpu::DeviceExtensions::default()))
+                                | monarch_gpu::DispatchCapabilities::Transfer,
+                            priority: monarch_gpu::Priority::Medium,
+                        }
+                    ],
+                    extensions: monarch_gpu::DeviceExtensions::default(),
+                    ..Default::default()
+                })
                 .expect("Failed to create device");
 
             let dispatcher = dispatchers.into_iter().next().unwrap();
 
             let swapchain = renderer
-                .create_swapchain(monarch_gpu::SwapchainCreateDesc::new(resource_manager.clone(), surface.clone())
-                    .image_count(4)
-                    .extent(monarch_gpu::Extent2D { width: 720, height: 480 }))
+                .create_swapchain({
+                    let mut desc = monarch_gpu::SwapchainCreateDesc::new(
+                        resource_manager.clone(),
+                        surface.clone()
+                    );
+                    desc.image_count = 4;
+                    desc.extent = monarch_gpu::Extent2D { width: 720, height: 480 };
+                    desc
+                })
                 .expect("Failed to create swapchain");
 
             // Create depth texture
             let depth_texture = resource_manager
-                .create_texture(&monarch_gpu::TextureDesc::default()
-                    .debug_name("depth_buffer")
-                    .dimensions([720, 480, 1])
-                    .format(monarch_gpu::ImageFormat::D32Float)
-                    .usage(monarch_gpu::ImageUsage::DepthStencilAttachment))
+                .create_texture(&monarch_gpu::TextureDesc {
+                    debug_name: Some("depth_buffer".to_string()),
+                    dimensions: [720, 480, 1],
+                    format: monarch_gpu::ImageFormat::D32Float,
+                    usage: monarch_gpu::ImageUsage::DepthStencilAttachment,
+                    ..Default::default()
+                })
                 .expect("Failed to create depth texture");
 
             // Create vertex buffer
             let cube_verts = make_cube(0.5);
             let vertex_buffer = resource_manager
-                .create_buffer(&monarch_gpu::BufferDesc::default()
-                    .debug_name("cube_vertices")
-                    .size(cube_verts.len() * std::mem::size_of::<Vertex>())
-                    .usage(monarch_gpu::BufferUsage::Storage)
-                    .location(monarch_gpu::MemoryLocation::CpuToGpu))
+                .create_buffer(&monarch_gpu::BufferDesc {
+                    debug_name: Some("cube_vertices".to_string()),
+                    size: cube_verts.len() * std::mem::size_of::<Vertex>(),
+                    usage: monarch_gpu::BufferUsage::Storage,
+                    location: monarch_gpu::MemoryLocation::CpuToGpu,
+                    ..Default::default()
+                })
                 .expect("Failed to create vertex buffer");
 
             resource_manager
@@ -194,11 +208,13 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             // Create MVP buffer
             let mvp_buffer = resource_manager
-                .create_buffer(&monarch_gpu::BufferDesc::default()
-                    .debug_name("MVP Buffer")
-                    .size(std::mem::size_of::<MvpBuffer>())
-                    .usage(monarch_gpu::BufferUsage::Storage)
-                    .location(monarch_gpu::MemoryLocation::CpuToGpu))
+                .create_buffer(&monarch_gpu::BufferDesc {
+                    debug_name: Some("MVP Buffer".to_string()),
+                    size: std::mem::size_of::<MvpBuffer>(),
+                    usage: monarch_gpu::BufferUsage::Storage,
+                    location: monarch_gpu::MemoryLocation::CpuToGpu,
+                    ..Default::default()
+                })
                 .expect("Failed to create MVP buffer");
 
             let mvp_gpu_ptr = resource_manager
@@ -214,23 +230,26 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             // Create texture
             let texture = resource_manager
-                .create_texture(&monarch_gpu::TextureDesc::default()
-                    .debug_name("crate_texture")
-                    .dimensions([image_width, image_height, 1])
-                    .format(monarch_gpu::ImageFormat::R8G8B8A8Unorm)
-                    .usage(monarch_gpu::ImageUsage::Sampled
+                .create_texture(&monarch_gpu::TextureDesc {
+                    debug_name: Some("crate_texture".to_string()),
+                    dimensions: [image_width, image_height, 1],
+                    format: monarch_gpu::ImageFormat::R8G8B8A8Unorm,
+                    usage: monarch_gpu::ImageUsage::Sampled
                         | monarch_gpu::ImageUsage::TransferDst
-                        | monarch_gpu::ImageUsage::Storage
-                    ))
+                        | monarch_gpu::ImageUsage::Storage,
+                    ..Default::default()
+                })
                 .expect("Failed to create texture");
 
             // Create staging buffer for texture upload
             let staging_buffer = resource_manager
-                .create_buffer(&monarch_gpu::BufferDesc::default()
-                    .debug_name("texture_staging")
-                    .size(image_data.len())
-                    .usage(monarch_gpu::BufferUsage::TransferSrc)
-                    .location(monarch_gpu::MemoryLocation::CpuToGpu))
+                .create_buffer(&monarch_gpu::BufferDesc {
+                    debug_name: Some("texture_staging".to_string()),
+                    size: image_data.len(),
+                    usage: monarch_gpu::BufferUsage::TransferSrc,
+                    location: monarch_gpu::MemoryLocation::CpuToGpu,
+                    ..Default::default()
+                })
                 .expect("Failed to create staging buffer");
 
             resource_manager
@@ -270,18 +289,21 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             ]).expect("Failed to insert image layout barrier");
 
             command_buffer
-                .copy_texture(&monarch_gpu::TextureCopyDesc::default()
-                    .direction(monarch_gpu::TextureCopyDirection::BufferToTexture)
-                    .texture(texture)
-                    .buffer(staging_buffer)
-                    .regions(&[monarch_gpu::TextureCopyRegion::default()
-                        .buffer_offset(0)
-                        .image_subresource(monarch_gpu::ImageSubresourceLayers::default())
-                        .image_extent(monarch_gpu::Extent3D {
+                .copy_texture(&monarch_gpu::TextureCopyDesc {
+                    direction: monarch_gpu::TextureCopyDirection::BufferToTexture,
+                    texture,
+                    buffer: staging_buffer,
+                    regions: &[monarch_gpu::TextureCopyRegion {
+                        buffer_offset: 0,
+                        image_subresource: monarch_gpu::ImageSubresourceLayers::default(),
+                        image_extent: monarch_gpu::Extent3D {
                             width: image_width,
                             height: image_height,
                             depth: 1,
-                        })]))
+                        },
+                        ..Default::default()
+                    }],
+                })
                 .expect("Failed to copy texture");
 
             command_buffer.insert_barriers(&[monarch_gpu::types::BarrierDesc {
@@ -308,24 +330,33 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             // Create graphics shader (bindless)
             let shader = resource_manager
-                .create_shader(&monarch_gpu::ShaderDesc::default()
-                    .debug_name("texture_shader".to_string())
-                    .pipeline_type(monarch_gpu::PipelineType::Graphics)
-                    .stages(&[
-                        monarch_gpu::ShaderEntry::default()
-                            .stage(monarch_gpu::ShaderStage::Vertex)
-                            .byte_code(include_bytes!("shaders/bin/texture.vert.spv")),
-                        monarch_gpu::ShaderEntry::default()
-                            .stage(monarch_gpu::ShaderStage::Fragment)
-                            .byte_code(include_bytes!("shaders/bin/texture.frag.spv")),
-                    ])
-                    .graphics_state(monarch_gpu::GraphicsStateDesc::default()
-                        .color_formats(&[swapchain.image_format()])
-                        .depth_stencil_format(monarch_gpu::ImageFormat::D32Float)
-                        .depth_test(monarch_gpu::DepthTest::default()
-                            .compare(monarch_gpu::CompareOp::LessOrEqual)
-                            .write(true))
-                        .enable_cull(true)))
+                .create_shader(&monarch_gpu::ShaderDesc {
+                    debug_name: Some("texture_shader".to_string()),
+                    pipeline_type: monarch_gpu::PipelineType::Graphics,
+                    stages: &[
+                        monarch_gpu::ShaderEntry {
+                            stage: monarch_gpu::ShaderStage::Vertex,
+                            byte_code: include_bytes!("shaders/bin/texture.vert.spv"),
+                            entry_point: "main".to_string(),
+                        },
+                        monarch_gpu::ShaderEntry {
+                            stage: monarch_gpu::ShaderStage::Fragment,
+                            byte_code: include_bytes!("shaders/bin/texture.frag.spv"),
+                            entry_point: "main".to_string(),
+                        },
+                    ],
+                    graphics_state: Some(monarch_gpu::GraphicsStateDesc {
+                        color_formats: &[swapchain.image_format()],
+                        depth_stencil_format: Some(monarch_gpu::ImageFormat::D32Float),
+                        depth_test: Some(monarch_gpu::DepthTest {
+                            compare: monarch_gpu::CompareOp::LessOrEqual,
+                            write: true,
+                            ..Default::default()
+                        }),
+                        enable_cull: true,
+                        ..Default::default()
+                    }),
+                })
                 .expect("Failed to create shader");
 
             self.state = Some(AppState::<A> {
@@ -363,9 +394,9 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 let state = self.state.as_mut().unwrap();
 
                 // Calculate matrices for 3D transformation
-                let time = self.frame as f32 * 0.016;
+                let time = self.frame as f32 / 60.0;
                 let model = Mat4::from_rotation_y(time * 0.5);
-                let view = Mat4::look_at_rh(Vec3::new(0.0, 0.0, 3.0), Vec3::ZERO, Vec3::Y);
+                let view = Mat4::look_at_rh(Vec3::new(0.0, -1.0, 3.0), Vec3::ZERO, Vec3::Y);
                 let proj = Mat4::perspective_rh(45.0_f32.to_radians(), 720.0 / 480.0, 0.1, 100.0);
                 let mvp = proj * view * model;
 
@@ -408,10 +439,14 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 };
 
                 let pass_renderer = command_buffer
-                    .begin_rendering(monarch_gpu::PassRendererDesc::default()
-                        .draw_area(monarch_gpu::DrawArea::default().draw_count(1))
-                        .color_attachments(&[swapchain_image])
-                        .depth_stencil_attachment(Some(state.depth_texture)))
+                    .begin_rendering(monarch_gpu::PassRendererDesc {
+                        draw_area: monarch_gpu::DrawArea {
+                            draw_count: 1,
+                            ..Default::default()
+                        },
+                        color_attachments: &[swapchain_image],
+                        depth_stencil_attachment: Some(state.depth_texture),
+                    })
                     .expect("Failed to begin rendering");
 
                 // Draw the textured cube (36 vertices = 12 triangles)

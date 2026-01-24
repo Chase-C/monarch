@@ -58,17 +58,59 @@ pub(crate) struct InstanceShared {
     pub(crate) debug_callback: vk::DebugUtilsMessengerEXT,
 }
 
-pub(crate) struct DeviceShared {
-    pub(crate) renderer: Arc<InstanceShared>,
+/// Core device handles needed for command recording (hot path).
+/// These are all immutable after device creation.
+pub(crate) struct DeviceHandles {
     pub(crate) device: ash::Device,
     pub(crate) physical_device: vk::PhysicalDevice,
-    pub(crate) _memory_properties: vk::PhysicalDeviceMemoryProperties,
     pub(crate) pipeline_layout: vk::PipelineLayout,
-    pub(crate) resources: RwLock<VulkanResources>,
-    pub(crate) mesh_shader_ext: Option<mesh_shader::Device>,
     pub(crate) descriptor_buffer_ext: descriptor_buffer::Device,
-    pub(crate) capabilities: DeviceCapabilities,
+    pub(crate) mesh_shader_ext: Option<mesh_shader::Device>,
 }
+
+/// Immutable descriptor buffer configuration cached at device creation.
+/// These addresses never change, so they can be read without locks.
+/// Note: Some fields (offsets, properties) are for future descriptor write optimization.
+#[allow(dead_code)]
+pub(crate) struct DescriptorConfig {
+    pub(crate) sampler_and_images_address: vk::DeviceAddress,
+    pub(crate) storage_images_address: vk::DeviceAddress,
+    pub(crate) accel_structs_address: Option<vk::DeviceAddress>,
+    /// Offsets within descriptor buffers
+    pub(crate) sampler_offset: u64,
+    pub(crate) sampled_image_offset: u64,
+    pub(crate) storage_image_offset: u64,
+    pub(crate) accel_struct_offset: u64,
+    pub(crate) properties: DescriptorBufferProperties,
+}
+
+/// Consolidated device-lifetime state. All device-related state lives here.
+/// This replaces the previous DeviceShared struct with a cleaner separation
+/// of hot-path (handles, descriptor_config) vs cold-path (resources, allocator) data.
+pub(crate) struct DeviceContext {
+    /// Immutable handles for hot path (no locks needed)
+    pub(crate) handles: DeviceHandles,
+
+    /// Immutable descriptor addresses (read without lock)
+    pub(crate) descriptor_config: DescriptorConfig,
+
+    /// Shared mutable state (requires locks)
+    pub(crate) resources: RwLock<VulkanResources>,
+
+    /// Allocator and descriptors - kept as Arc<RwLock<>> for now for incremental migration
+    pub(crate) allocator: Arc<RwLock<Allocator<VulkanAllocator>>>,
+    pub(crate) descriptors: Arc<RwLock<BindlessDescriptors>>,
+
+    /// Runtime capabilities
+    pub(crate) capabilities: DeviceCapabilities,
+
+    /// For cleanup ordering - ensures instance outlives device
+    #[allow(dead_code)]
+    pub(crate) instance: Arc<InstanceShared>,
+}
+
+/// Type alias for backward compatibility during migration
+pub(crate) type DeviceShared = DeviceContext;
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct QueueDesc {
@@ -656,12 +698,6 @@ impl Instance for VulkanInstance {
             .shader_clip_distance(true)
             .sampler_anisotropy(true);
 
-        let mut dynamic_rendering_feature = vk::PhysicalDeviceDynamicRenderingFeatures::default()
-            .dynamic_rendering(true);
-
-        let mut synchronization2_feature = vk::PhysicalDeviceSynchronization2Features::default()
-            .synchronization2(true);
-
         let mut mesh_shader_features = vk::PhysicalDeviceMeshShaderFeaturesEXT::default()
             .mesh_shader(true)
             .task_shader(true);
@@ -680,18 +716,23 @@ impl Instance for VulkanInstance {
             .scalar_block_layout(true)
             .timeline_semaphore(true)
             .descriptor_indexing(true)
-            .descriptor_binding_partially_bound(true);
+            .descriptor_binding_partially_bound(true)
+            .runtime_descriptor_array(true);
+
+        let mut vulkan_13_features = vk::PhysicalDeviceVulkan13Features::default()
+            .dynamic_rendering(true)
+            .synchronization2(true)
+            .maintenance4(true);
 
         // Build device create info with conditional feature chaining
         let mut device_create_info = vk::DeviceCreateInfo::default()
             .queue_create_infos(&queue_create_infos)
             .enabled_extension_names(&device_extension_names_raw)
             .enabled_features(&features)
-            .push_next(&mut dynamic_rendering_feature)
-            .push_next(&mut synchronization2_feature)
             .push_next(&mut descriptor_buffer_feature)
             .push_next(&mut vulkan_11_features)
-            .push_next(&mut vulkan_12_features);
+            .push_next(&mut vulkan_12_features)
+            .push_next(&mut vulkan_13_features);
 
         // Only add mesh shader features if the extension is enabled
         if enable_mesh_shaders {
@@ -710,7 +751,7 @@ impl Instance for VulkanInstance {
                 .map_err(|e| Box::new(e) as Box<dyn Error>)?
         };
 
-        let memory_properties = unsafe {
+        let _memory_properties = unsafe {
             self.renderer.instance
                 .get_physical_device_memory_properties(*physical_device)
         };
@@ -758,36 +799,61 @@ impl Instance for VulkanInstance {
             device.create_pipeline_layout(&pipeline_layout_info, None)?
         };
 
-        let device_shared = Arc::new(DeviceShared {
+        // Create the device handles struct
+        let handles = DeviceHandles {
             device,
             physical_device: *physical_device,
-            _memory_properties: memory_properties,
             pipeline_layout,
-            renderer: self.renderer.clone(),
-            resources: RwLock::new(VulkanResources::default()),
-            mesh_shader_ext,
             descriptor_buffer_ext,
-            capabilities: DeviceCapabilities {
-                mesh_shaders: enable_mesh_shaders,
-            },
-        });
+            mesh_shader_ext,
+        };
 
+        // Create allocator first (needed for descriptors)
+        // Note: VulkanAllocator needs to reference device handles, so we create it with raw handles
         let allocator = Arc::new(RwLock::new(Allocator::new(AllocatorCreateDesc {
-            device_allocator: VulkanAllocator::new(device_shared.clone(), device_shared.physical_device),
+            device_allocator: VulkanAllocator::new_from_handles(&handles, &self.renderer),
             buffer_device_address: true,
             allocation_sizes: Default::default(),
         })));
 
-        let descriptors = Arc::new(RwLock::new(BindlessDescriptors::new(
-            &device_shared,
+        // Create descriptors - this also creates the descriptor buffers
+        let descriptors = Arc::new(RwLock::new(BindlessDescriptors::new_from_handles(
+            &handles,
             &allocator,
-            descriptor_buffer_props,
+            descriptor_buffer_props.clone(),
         )?));
+
+        // Extract immutable descriptor config from the created descriptors
+        let descriptor_config = {
+            let desc = descriptors.read()
+                .map_err(|_| "Failed to lock descriptors for reading")?;
+            DescriptorConfig {
+                sampler_and_images_address: desc.sampler_and_images.device_address,
+                storage_images_address: desc.storage_images.device_address,
+                accel_structs_address: desc.acceleration_structures.as_ref().map(|a| a.device_address),
+                sampler_offset: desc.sampler_offset,
+                sampled_image_offset: desc.sampled_image_offset,
+                storage_image_offset: desc.storage_image_offset,
+                accel_struct_offset: desc.accel_struct_offset,
+                properties: descriptor_buffer_props,
+            }
+        };
+
+        // Create the consolidated DeviceContext
+        let device_shared = Arc::new(DeviceContext {
+            handles,
+            descriptor_config,
+            resources: RwLock::new(VulkanResources::default()),
+            allocator: allocator.clone(),
+            descriptors: descriptors.clone(),
+            capabilities: DeviceCapabilities {
+                mesh_shaders: enable_mesh_shaders,
+            },
+            instance: self.renderer.clone(),
+        });
 
         let mut resource_manager = VulkanResourceManager {
             device: device_shared.clone(),
-            allocator: allocator.clone(),
-            descriptors: descriptors.clone(),
         };
 
         let buffer_size = DEFAULT_INDEX_COUNT * std::mem::size_of::<u32>();
@@ -807,7 +873,7 @@ impl Instance for VulkanInstance {
             offset: 0,
         })?;
 
-        let device = &device_shared.device;
+        let device = &device_shared.handles.device;
         let dispatchers = dispatch_queues
             .iter()
             .map(|slot| {
@@ -879,8 +945,6 @@ impl Instance for VulkanInstance {
                 Ok(VulkanDispatcher {
                     shared: Arc::new(DispatcherShared {
                         device: device_shared.clone(),
-                        descriptors: descriptors.clone(),
-                        allocator: allocator.clone(),
                         frame_number: AtomicU64::new(1),
                         timeline,
                         _capabilities: slot.capabilities,
@@ -908,12 +972,12 @@ impl Instance for VulkanInstance {
 
         let surface_formats = unsafe {
             surface.shared.surface_loader
-                .get_physical_device_surface_formats(resource_manager.device.physical_device, surface.shared.surface)?
+                .get_physical_device_surface_formats(resource_manager.device.handles.physical_device, surface.shared.surface)?
         };
 
         let surface_capabilities = unsafe {
             surface.shared.surface_loader
-                .get_physical_device_surface_capabilities(resource_manager.device.physical_device, surface.shared.surface)?
+                .get_physical_device_surface_capabilities(resource_manager.device.handles.physical_device, surface.shared.surface)?
         };
 
         let selected_format = surface_formats
@@ -930,7 +994,7 @@ impl Instance for VulkanInstance {
                 surface_capabilities.max_image_count
             });
 
-        let swapchain_loader = swapchain::Device::new(&self.renderer.instance, &resource_manager.device.device);
+        let swapchain_loader = swapchain::Device::new(&self.renderer.instance, &resource_manager.device.handles.device);
         let swapchain_builder = vk::SwapchainCreateInfoKHR::default()
             .surface(surface.shared.surface)
             .min_image_count(image_count)
@@ -948,7 +1012,7 @@ impl Instance for VulkanInstance {
         let swapchain_create_info = if let Some(old_swapchain) = old_swapchain {
             unsafe {
                 for image in old_swapchain.shared.images.write().unwrap().iter() {
-                    resource_manager.device.device
+                    resource_manager.device.handles.device
                         .destroy_image_view(image.image_view, None);
                 }
             }
@@ -985,7 +1049,7 @@ impl Instance for VulkanInstance {
                     .image(*image);
 
                 let image_view = unsafe {
-                    resource_manager.device.device
+                    resource_manager.device.handles.device
                         .create_image_view(&create_view_info, None)?
                 };
 
@@ -1000,12 +1064,12 @@ impl Instance for VulkanInstance {
                     allocation: None, // Swapchain images don't have separate allocations
                     format: create_desc.format.into(),
                     aspect_mask: create_desc.format.aspects().into(),
-                    debug_name: Some(format!("swapchain_image_{}", idx)),
+                    _debug_name: Some(format!("swapchain_image_{}", idx)),
                     swapchain_image: true,
                 });
 
                 let image_rendered = unsafe {
-                    resource_manager.device.device
+                    resource_manager.device.handles.device
                         .create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?
                 };
 
@@ -1047,38 +1111,80 @@ impl Drop for InstanceShared {
     }
 }
 
-impl Drop for DeviceShared {
+impl Drop for DeviceContext {
     fn drop(&mut self) {
         unsafe {
             debug!("Dropping Vulkan device");
-            self.device.device_wait_idle().unwrap();
-            self.device.destroy_pipeline_layout(self.pipeline_layout, None);
+            self.handles.device.device_wait_idle().unwrap();
 
-            let resources = self.resources.read().unwrap();
-            resources.shaders.values().for_each(|shader_metadata| {
-                shader_metadata.shader_modules.iter().for_each(|module| {
-                    self.device.destroy_shader_module(*module, None);
-                });
+            // Get write access to resources so we can take ownership of allocations
+            let mut resources = self.resources.write().unwrap();
+            let mut allocator = self.allocator.write().unwrap();
 
-                self.device.destroy_pipeline(shader_metadata.pipeline, None);
-            });
+            // Destroy shaders (no allocations to free)
+            for shader_metadata in resources.shaders.values() {
+                for module in &shader_metadata.shader_modules {
+                    self.handles.device.destroy_shader_module(*module, None);
+                }
+                self.handles.device.destroy_pipeline(shader_metadata.pipeline, None);
+            }
+            resources.shaders.clear();
 
-            resources.buffers.values().for_each(|buffer_metadata| {
-                self.device.destroy_buffer(buffer_metadata.buffer, None);
-            });
+            // Destroy buffers and free their allocations
+            for (_, buffer_metadata) in resources.buffers.drain() {
+                self.handles.device.destroy_buffer(buffer_metadata.buffer, None);
+                if let Err(e) = allocator.free(buffer_metadata.allocation) {
+                    warn!("Failed to free buffer allocation: {:?}", e);
+                }
+            }
 
-            resources.textures.values()
-                .filter(|meta| !meta.swapchain_image)
-                .for_each(|texture_metadata| {
-                    self.device.destroy_image_view(texture_metadata.image_view, None);
-                    self.device.destroy_image(texture_metadata.image, None);
-                });
+            // Destroy textures and free their allocations
+            for (_, texture_metadata) in resources.textures.drain() {
+                if !texture_metadata.swapchain_image {
+                    self.handles.device.destroy_image_view(texture_metadata.image_view, None);
+                    self.handles.device.destroy_image(texture_metadata.image, None);
+                    if let Some(allocation) = texture_metadata.allocation {
+                        if let Err(e) = allocator.free(allocation) {
+                            warn!("Failed to free texture allocation: {:?}", e);
+                        }
+                    }
+                }
+            }
 
-            resources.semaphores.values().for_each(|semaphore_metadata| {
-                self.device.destroy_semaphore(semaphore_metadata.semaphore, None);
-            });
+            // Destroy semaphores (no allocations)
+            for semaphore_metadata in resources.semaphores.values() {
+                self.handles.device.destroy_semaphore(semaphore_metadata.semaphore, None);
+            }
+            resources.semaphores.clear();
 
-            self.device.destroy_device(None);
+            // Drop resources and allocator locks before cleaning up descriptors
+            drop(resources);
+            drop(allocator);
+
+            // Clean up bindless descriptors (buffers, layouts, samplers)
+            // This must happen before destroy_device but after freeing resource allocations
+            if let Ok(mut descriptors) = self.descriptors.write() {
+                // Destroy samplers
+                for &sampler in &descriptors.properties.samplers {
+                    self.handles.device.destroy_sampler(sampler, None);
+                }
+                descriptors.properties.samplers.clear();
+
+                // Destroy descriptor set buffers
+                let allocator = self.allocator.clone();
+                let _ = descriptors.sampler_and_images.destroy(&self.handles.device, allocator.clone());
+                let _ = descriptors.storage_images.destroy(&self.handles.device, allocator.clone());
+                if let Some(ref accel) = descriptors.acceleration_structures {
+                    let _ = accel.destroy(&self.handles.device, allocator);
+                }
+
+                // Mark as cleaned up to prevent double-free in BindlessDescriptors::drop
+                descriptors.cleaned_up = true;
+            }
+
+            // Now destroy pipeline layout and device
+            self.handles.device.destroy_pipeline_layout(self.handles.pipeline_layout, None);
+            self.handles.device.destroy_device(None);
         }
     }
 }

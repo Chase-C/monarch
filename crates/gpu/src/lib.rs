@@ -25,20 +25,23 @@ mod tests {
     fn test_mesh_shader_api_structures() {
         // Test that mesh shader API structures can be created
         let stages = [
-            ShaderEntry::default()
-                .stage(ShaderStage::Mesh)
-                .byte_code(&[0x03, 0x02, 0x23, 0x07]) // Mock SPIR-V header
-                .entry_point("main"),
-            ShaderEntry::default()
-                .stage(ShaderStage::Fragment)
-                .byte_code(&[0x03, 0x02, 0x23, 0x07]) // Mock SPIR-V header
-                .entry_point("main"),
+            ShaderEntry {
+                stage: ShaderStage::Mesh,
+                byte_code: &[0x03, 0x02, 0x23, 0x07], // Mock SPIR-V header
+                entry_point: "main".to_string(),
+            },
+            ShaderEntry {
+                stage: ShaderStage::Fragment,
+                byte_code: &[0x03, 0x02, 0x23, 0x07], // Mock SPIR-V header
+                entry_point: "main".to_string(),
+            },
         ];
-        let _shader_desc = ShaderDesc::default()
-            .debug_name("test_mesh".to_string())
-            .pipeline_type(PipelineType::Mesh)
-            .stages(&stages)
-            .graphics_state(GraphicsStateDesc::default());
+        let _shader_desc = ShaderDesc {
+            debug_name: Some("test_mesh".to_string()),
+            pipeline_type: PipelineType::Mesh,
+            stages: &stages,
+            graphics_state: Some(GraphicsStateDesc::default()),
+        };
 
         let _draw_desc = MeshDrawDesc {
             shader: Handle::new(slotmap::DefaultKey::default()),

@@ -50,17 +50,15 @@ bitflags! {
 ///
 /// Unified descriptor that can represent graphics, compute, or mesh pipelines
 /// with their shader stages, resource bindings, and rendering configuration.
-#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ShaderDesc<'a> {
     /// Optional name for debugging and profiling
-    #[builder(into)]
     pub debug_name: Option<String>,
     /// Type of pipeline (Graphics, Compute, or Mesh)
     pub pipeline_type: PipelineType,
     /// All shader stages for this pipeline
     pub stages: &'a [ShaderEntry<'a>],
     /// Rendering state (only used for Graphics and Mesh pipelines)
-    #[builder(into)]
     pub graphics_state: Option<GraphicsStateDesc<'a>>,
 }
 
@@ -137,16 +135,13 @@ impl<'a> ShaderDesc<'a> {
 ///
 /// Defines all rendering settings including depth testing, blending,
 /// vertex layout, and output formats. Used by graphics and mesh pipelines.
-#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GraphicsStateDesc<'b> {
     /// Depth buffer testing configuration (z-buffering)
-    #[builder(into)]
     pub depth_test: Option<DepthTest>,
     /// Stencil buffer testing for complex masking operations
-    #[builder(into)]
     pub stencil_test: Option<StencilTest>,
     /// Color blending configuration for transparency and effects
-    #[builder(into)]
     pub blend_state: Option<BlendState<'static>>,
     /// How vertices are assembled into primitives (triangles, lines, points)
     pub primitive_topology: PrimitiveTopology,
@@ -161,7 +156,6 @@ pub struct GraphicsStateDesc<'b> {
     /// Render target color formats (swapchain format for final output)
     pub color_formats: &'b [ImageFormat],
     /// Depth/stencil buffer format (None disables depth testing)
-    #[builder(into)]
     pub depth_stencil_format: Option<ImageFormat>,
 }
 
@@ -186,14 +180,13 @@ impl Default for GraphicsStateDesc<'_> {
 ///
 /// Contains the compiled SPIR-V bytecode, entry function name,
 /// and stage information for a single pipeline stage.
-#[derive(Debug, Clone, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ShaderEntry<'a> {
     /// Which pipeline stage this shader represents
     pub stage: ShaderStage,
     /// Compiled SPIR-V shader bytecode (from .spv files)
     pub byte_code: &'a [u8],
     /// Function name to execute (typically "main")
-    #[builder(into)]
     pub entry_point: String,
 }
 
@@ -237,7 +230,7 @@ pub struct DepthBounds {
 ///
 /// Controls how pixel depth values are compared against the depth buffer
 /// to determine visibility. Essential for proper 3D object ordering.
-#[derive(Debug, Clone, Copy, PartialEq, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DepthTest {
     /// Comparison function (Less for standard z-buffering)
     pub compare: CompareOp,
@@ -277,7 +270,7 @@ pub struct StencilOpDesc {
 ///
 /// Provides separate stencil operations for front-facing and back-facing triangles,
 /// enabling sophisticated masking and multi-pass rendering effects.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct StencilTest {
     /// Stencil operations for front-facing triangles
     pub front: StencilOpDesc,
@@ -311,7 +304,7 @@ pub struct BlendAttachment {
 ///
 /// Manages color blending across multiple render targets with optional
 /// constant color values for advanced blending modes.
-#[derive(Debug, Clone, PartialEq, Default, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct BlendState<'a> {
     /// Per-attachment blend settings (None = no blending for that target)
     pub attachments: &'a [Option<BlendAttachment>],
