@@ -27,7 +27,6 @@ void computeMain(uint3 threadId : SV_DispatchThreadID) {
         vertex.position = float2(-0.5, 0.5);
         vertex.color = float3(0.0, 0.0, 1.0);
     }
-    vertex.padding = 0.0;
     pushConstants.vertexBuffer[index] = vertex;
 }
 
