@@ -15,6 +15,7 @@ pub(crate) struct TextureMetadata {
     pub(crate) image_view: vk::ImageView,
     pub(crate) allocation: Option<Allocation<VulkanMemory>>,
     pub(crate) format: vk::Format,
+    pub(crate) aspect_mask: vk::ImageAspectFlags,
     pub(crate) debug_name: Option<String>,
     pub(crate) swapchain_image: bool,
 }

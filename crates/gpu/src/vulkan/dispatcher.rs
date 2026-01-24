@@ -12,14 +12,14 @@ use crate::{
     types,
     vulkan::{
         descriptor_buffer::BindlessDescriptors,
-        span::{SemaphoreData, VulkanCommandBuffer},
+        command_buffer::{SemaphoreData, VulkanCommandBuffer},
     },
 };
 
 use super::{
     VulkanApi,
     allocate::VulkanAllocator,
-    renderer::DeviceShared,
+    instance::DeviceShared,
 };
 
 #[derive(Clone)]
@@ -31,7 +31,7 @@ pub(crate) const NUM_COMMAND_BUFFERS: usize = 2;
 
 pub(crate) struct DispatcherShared {
     pub(crate) device: Arc<DeviceShared>,
-    pub(crate) descriptors: Arc<BindlessDescriptors>,
+    pub(crate) descriptors: Arc<RwLock<BindlessDescriptors>>,
     pub(crate) allocator: Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
     pub(crate) frame_number: AtomicU64,
     pub(crate) timeline: vk::Semaphore,
@@ -86,22 +86,25 @@ impl Dispatcher for VulkanDispatcher {
         }
 
         // Build descriptor buffer binding infos - acceleration structures is optional
+        let descriptors = self.shared.descriptors.read()
+            .map_err(|_| "Failed to lock descriptors for reading")?;
+
         let mut binding_infos = vec![
             vk::DescriptorBufferBindingInfoEXT::default()
-                .address(self.shared.descriptors.sampler_and_images.device_address)
+                .address(descriptors.sampler_and_images.device_address)
                 .usage(
                     vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT |
                     vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT,
                 ),
             vk::DescriptorBufferBindingInfoEXT::default()
-                .address(self.shared.descriptors.storage_images.device_address)
+                .address(descriptors.storage_images.device_address)
                 .usage(vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT),
         ];
 
         let mut buffer_indices: Vec<u32> = vec![0, 1];
         let mut offsets: Vec<u64> = vec![0, 0];
 
-        if let Some(ref accel_buffer) = self.shared.descriptors.acceleration_structures {
+        if let Some(ref accel_buffer) = descriptors.acceleration_structures {
             binding_infos.push(
                 vk::DescriptorBufferBindingInfoEXT::default()
                     .address(accel_buffer.device_address)
@@ -110,6 +113,8 @@ impl Dispatcher for VulkanDispatcher {
             buffer_indices.push(2);
             offsets.push(0);
         }
+
+        drop(descriptors); // Release lock early
 
         unsafe {
             self.shared.device.descriptor_buffer_ext.cmd_bind_descriptor_buffers(

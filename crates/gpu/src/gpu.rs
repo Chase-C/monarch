@@ -62,7 +62,7 @@ use crate::types;
 /// - `Span`: Single span of rendering commands
 /// - `PassRenderer`: Records draw commands within a render pass
 pub trait Api {
-    type Renderer: Renderer<A = Self>;
+    type Instance: Instance<A = Self>;
     type Surface: Surface<A = Self> + Clone;
 
     type ResourceManager: ResourceManager<A = Self> + Clone;
@@ -84,7 +84,7 @@ pub trait Api {
     /// # Returns
     ///
     /// A renderer instance or an error if initialization fails
-    fn initialize(create_desc: types::RendererCreateDesc) -> Result<Self::Renderer, Box<dyn Error>>;
+    fn initialize(create_desc: types::RendererCreateDesc) -> Result<Self::Instance, Box<dyn Error>>;
 }
 
 /// Manages graphics devices, surfaces, and high-level resource creation.
@@ -101,7 +101,7 @@ pub trait Api {
 /// 2. Enumerate devices with [`enumerate_devices`](Self::enumerate_devices)
 /// 3. Create device with [`create_device`](Self::create_device)
 /// 4. Create swapchain with [`create_swapchain`](Self::create_swapchain)
-pub trait Renderer {
+pub trait Instance {
     type A: Api;
 
     /// Create a rendering surface from a window handle.
@@ -278,6 +278,11 @@ pub trait ResourceManager {
         buffer: types::Handle<types::Buffer>,
     ) -> Result<(), Box<dyn Error>>;
 
+    fn buffer_gpu_ptr(
+        &mut self,
+        buffer: types::Handle<types::Buffer>,
+    ) -> Result<u64, Box<dyn Error>>;
+
     /// Create a texture for images or render targets.
     ///
     /// Textures can be used for sampling in shaders or as render targets.
@@ -349,6 +354,24 @@ pub trait ResourceManager {
     ///
     /// Reference to the device capabilities structure
     fn capabilities(&self) -> &types::DeviceCapabilities;
+
+    /// Get the bindless index for a texture (for use in push constants).
+    ///
+    /// This returns the index that can be used to access the texture in shaders
+    /// via the bindless texture array. Non-depth textures are automatically
+    /// registered in the descriptor buffer during creation.
+    ///
+    /// # Arguments
+    ///
+    /// * `texture` - Handle to the texture
+    ///
+    /// # Returns
+    ///
+    /// The bindless index for the texture
+    fn texture_bindless_index(
+        &self,
+        texture: types::Handle<types::Texture>,
+    ) -> Result<u32, Box<dyn Error>>;
 }
 
 /// Manages command submission and frame synchronization.

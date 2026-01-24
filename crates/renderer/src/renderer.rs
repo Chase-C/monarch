@@ -4,7 +4,7 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use monarch_gpu::{
     Api, BindGroup, BindGroupLayout, Buffer, Handle,
-    traits::{Dispatcher, Renderer as GpuRenderer, ResourceManager, Swapchain},
+    traits::{Dispatcher, Instance as GpuRenderer, ResourceManager, Swapchain},
     types::{
         commands::{BindGroupDesc, Binding},
         device::{DeviceCreateDesc, DispatchCapabilities, DispatcherDesc, RendererCreateDesc},
@@ -99,7 +99,7 @@ pub trait Renderer {
 /// ```
 pub struct DefaultRenderer<A: Api> {
     /// Underlying API renderer for device/surface management.
-    renderer: A::Renderer,
+    renderer: A::Instance,
     /// Resource manager for creating GPU resources.
     resource_manager: A::ResourceManager,
     /// Swapchain for presentation.
@@ -400,7 +400,7 @@ impl<A: Api> DefaultRenderer<A> {
     }
 
     /// Access the underlying GPU API renderer.
-    pub fn gpu_renderer(&self) -> &A::Renderer {
+    pub fn gpu_renderer(&self) -> &A::Instance {
         &self.renderer
     }
 

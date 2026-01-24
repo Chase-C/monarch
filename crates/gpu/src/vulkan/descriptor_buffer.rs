@@ -16,7 +16,7 @@ use crate::{
 };
 
 use super::{
-    renderer::DeviceShared,
+    instance::DeviceShared,
 };
 
 /// Default sampler configurations for common use cases.

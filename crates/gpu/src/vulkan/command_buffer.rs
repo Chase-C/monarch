@@ -5,10 +5,11 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use crate::{Api, CommandBuffer, temp_allocator, types, vulkan::renderer::DeviceShared};
+use crate::{Api, CommandBuffer, temp_allocator, types, vulkan::instance::DeviceShared};
 
 use super::{
     VulkanApi,
+    conversion,
     pass_renderer::VulkanPassRenderer,
     swapchain::{SwapchainImage, SwapchainShared},
 };
@@ -61,9 +62,7 @@ impl CommandBuffer for VulkanCommandBuffer {
         let resources = self.shared.device.resources.read()
             .map_err(|_| "Failed to lock device resources")?;
 
-        let bounds = desc
-            .draw_area
-            .bounds
+        let bounds = desc.draw_area.bounds
             .map(|bounds| bounds.into())
             .or(mutable_state.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
@@ -71,9 +70,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             }))
             .ok_or("No given bounds")?;
 
-        let viewport = desc
-            .draw_area
-            .viewport
+        let viewport = desc.draw_area.viewport
             .map(|viewport| viewport.into())
             .or(mutable_state.swapchain_opt.as_ref().map(|swap| vk::Viewport {
                 x: 0.0,
@@ -85,9 +82,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             }))
             .ok_or("No given viewport")?;
 
-        let scissor = desc
-            .draw_area
-            .scissor
+        let scissor = desc.draw_area.scissor
             .map(|scissor| scissor.into())
             .or(mutable_state.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
@@ -95,8 +90,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             }))
             .ok_or("No given scissor")?;
 
-        let color_attachments = desc
-            .color_attachments
+        let color_attachments = desc.color_attachments
             .iter()
             .map(|attachment| {
                 // Look up image_view from registry
@@ -238,6 +232,7 @@ impl CommandBuffer for VulkanCommandBuffer {
         Ok(image)
     }
 
+    /*
     fn insert_barriers(
         &self,
         barrier_descs: &[types::BarrierDesc],
@@ -362,6 +357,150 @@ impl CommandBuffer for VulkanCommandBuffer {
         .collect::<Vec<_>>();
 
         let dependency_info = vk::DependencyInfo::default().memory_barriers(&barriers);
+        unsafe {
+            self.shared.device.device
+                .cmd_pipeline_barrier2(self.shared.command_buffer, &dependency_info);
+        }
+
+        Ok(())
+    }
+    */
+
+    fn insert_barriers(
+        &self,
+        barrier_descs: &[types::BarrierDesc],
+    ) -> Result<(), Box<dyn Error>> {
+        let mut memory_barriers = Vec::new();
+        let mut buffer_barriers = Vec::new();
+        let mut image_barriers = Vec::new();
+
+        for barrier_desc in barrier_descs {
+            match &barrier_desc.barrier_type {
+                types::BarrierType::Global { src_access, dst_access } => {
+                    let barrier = vk::MemoryBarrier2::default()
+                        .src_stage_mask(barrier_desc.src_stage.into())
+                        .dst_stage_mask(barrier_desc.dst_stage.into())
+                        .src_access_mask(conversion::build_access_flags(barrier_desc.src_stage, *src_access))
+                        .dst_access_mask(conversion::build_access_flags(barrier_desc.dst_stage, *dst_access));
+
+                    memory_barriers.push(barrier);
+                },
+                types::BarrierType::Buffer {
+                    buffer, src_access, dst_access, queue_transfer,
+                } => {
+                    let resources = self.shared.device.resources.read()
+                        .map_err(|_| "Failed to lock device resources")?;
+
+                    let buffer_metadata = resources.buffers
+                        .get(buffer.data())
+                        .ok_or("Failed to find buffer")?;
+
+                    let mut barrier = vk::BufferMemoryBarrier2::default()
+                        .buffer(buffer_metadata.buffer)
+                        .src_stage_mask(barrier_desc.src_stage.into())
+                        .dst_stage_mask(barrier_desc.dst_stage.into())
+                        .src_access_mask(conversion::build_access_flags(barrier_desc.src_stage, *src_access))
+                        .dst_access_mask(conversion::build_access_flags(barrier_desc.dst_stage, *dst_access))
+                        .offset(0)
+                        .size(vk::WHOLE_SIZE);
+
+                    if let Some(queue_transfer) = queue_transfer {
+                        let semaphore_metadata = resources.semaphores
+                            .get(queue_transfer.semaphore.data())
+                            .ok_or("Failed to find semaphore")?;
+
+                        let mut mutable_state = self.shared.mutable_state.write()
+                            .map_err(|_| "Failed to lock command buffer mutable state")?;
+
+                        let semaphore_data = SemaphoreData {
+                            semaphore: semaphore_metadata.semaphore,
+                            value: mutable_state.frame_number,
+                            stage_mask: barrier_desc.src_stage.into(),
+                        };
+
+                        if queue_transfer.src_queue == self.shared.family_index {
+                            mutable_state.signal_semaphores.push(semaphore_data);
+                        } else if queue_transfer.dst_queue == self.shared.family_index {
+                            mutable_state.wait_semaphores.push(semaphore_data);
+                        } else {
+                            return Err("Queue family does not match provided source or destination".into());
+                        }
+
+                        barrier = barrier
+                            .src_queue_family_index(queue_transfer.src_queue)
+                            .dst_queue_family_index(queue_transfer.dst_queue);
+                    }
+
+                    buffer_barriers.push(barrier);
+                },
+                types::BarrierType::Image {
+                    texture, old_layout, new_layout, queue_transfer,
+                } => {
+                    let resources = self.shared.device.resources.read()
+                        .map_err(|_| "Failed to lock device resources")?;
+
+                    let image_metadata = resources.textures
+                        .get(texture.data())
+                        .ok_or("Failed to find texture")?;
+
+                    let (src_access_mask, old_layout) = conversion::build_image_access_and_layout(*old_layout);
+                    let (dst_access_mask, new_layout) = conversion::build_image_access_and_layout(*new_layout);
+
+                    let mut barrier = vk::ImageMemoryBarrier2::default()
+                        .image(image_metadata.image)
+                        .src_stage_mask(barrier_desc.src_stage.into())
+                        .dst_stage_mask(barrier_desc.dst_stage.into())
+                        .src_access_mask(src_access_mask)
+                        .dst_access_mask(dst_access_mask)
+                        .old_layout(old_layout)
+                        .new_layout(new_layout)
+                        .subresource_range(
+                            vk::ImageSubresourceRange {
+                                aspect_mask: image_metadata.aspect_mask,
+                                base_mip_level: 0,
+                                level_count: vk::REMAINING_MIP_LEVELS,
+                                base_array_layer: 0,
+                                layer_count: vk::REMAINING_ARRAY_LAYERS,
+                            }
+                        );
+
+                    if let Some(queue_transfer) = queue_transfer {
+                        let semaphore_metadata = resources.semaphores
+                            .get(queue_transfer.semaphore.data())
+                            .ok_or("Failed to find semaphore")?;
+
+                        let mut mutable_state = self.shared.mutable_state.write()
+                            .map_err(|_| "Failed to lock command buffer mutable state")?;
+
+                        let semaphore_data = SemaphoreData {
+                            semaphore: semaphore_metadata.semaphore,
+                            value: mutable_state.frame_number,
+                            stage_mask: barrier_desc.src_stage.into(),
+                        };
+
+                        if queue_transfer.src_queue == self.shared.family_index {
+                            mutable_state.signal_semaphores.push(semaphore_data);
+                        } else if queue_transfer.dst_queue == self.shared.family_index {
+                            mutable_state.wait_semaphores.push(semaphore_data);
+                        } else {
+                            return Err("Queue family does not match provided source or destination".into());
+                        }
+
+                        barrier = barrier
+                            .src_queue_family_index(queue_transfer.src_queue)
+                            .dst_queue_family_index(queue_transfer.dst_queue);
+                    }
+
+                    image_barriers.push(barrier);
+                },
+            }
+        }
+
+        let dependency_info = vk::DependencyInfo::default()
+            .memory_barriers(&memory_barriers)
+            .buffer_memory_barriers(&buffer_barriers)
+            .image_memory_barriers(&image_barriers);
+
         unsafe {
             self.shared.device.device
                 .cmd_pipeline_barrier2(self.shared.command_buffer, &dependency_info);

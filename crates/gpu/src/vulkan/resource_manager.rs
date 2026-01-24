@@ -1,4 +1,5 @@
 use ash::{util::read_spv, vk};
+use slotmap::Key;
 use std::{
     error::Error,
     ffi::CString,
@@ -8,26 +9,28 @@ use std::{
 
 use crate::{
     allocate,
-    monarch::ResourceManager,
+    gpu::ResourceManager,
     types,
 };
 
 use super::{
     VulkanApi,
     allocate::VulkanAllocator,
+    descriptor_buffer::BindlessDescriptors,
     metadata::{
         BufferMetadata,
         SemaphoreMetadata,
         ShaderMetadata,
         TextureMetadata,
     },
-    renderer::DeviceShared,
+    instance::DeviceShared,
 };
 
 #[derive(Clone)]
 pub struct VulkanResourceManager {
     pub(crate) device: Arc<DeviceShared>,
     pub(crate) allocator: Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
+    pub(crate) descriptors: Arc<RwLock<BindlessDescriptors>>,
 }
 
 impl ResourceManager for VulkanResourceManager {
@@ -224,6 +227,7 @@ impl ResourceManager for VulkanResourceManager {
         }
 
         let graphic_pipeline_info = vk::GraphicsPipelineCreateInfo::default()
+            .flags(vk::PipelineCreateFlags::DESCRIPTOR_BUFFER_EXT)
             .stages(&shader_stage_create_infos)
             .vertex_input_state(&vertex_input_state_info)
             .input_assembly_state(&vertex_input_assembly_state_info)
@@ -237,8 +241,7 @@ impl ResourceManager for VulkanResourceManager {
             .push_next(&mut rendering_create_info);
 
         let graphics_pipelines = unsafe {
-            self.device
-                .device
+            self.device.device
                 .create_graphics_pipelines(vk::PipelineCache::null(), &[graphic_pipeline_info], None)
                 .expect("Unable to create graphics pipeline")
         };
@@ -351,6 +354,19 @@ impl ResourceManager for VulkanResourceManager {
         Ok(())
     }
 
+
+    fn buffer_gpu_ptr(
+        &mut self,
+        buffer: types::Handle<types::Buffer>,
+    ) -> Result<u64, Box<dyn Error>> {
+        let resource = self.device.resources.read().unwrap();
+        let buffer_metadata = resource.buffers
+            .get(buffer.data())
+            .ok_or("Unable to find buffer for GPU pointer retrieval")?;
+
+        Ok(buffer_metadata.device_address)
+    }
+
     fn create_texture(
         &mut self,
         texture_desc: &types::TextureDesc,
@@ -418,9 +434,25 @@ impl ResourceManager for VulkanResourceManager {
             image_view,
             allocation: Some(allocation),
             format: texture_desc.format.into(),
+            aspect_mask: texture_desc.format.aspects().into(),
             debug_name: texture_desc.debug_name.clone(),
             swapchain_image: false,
         });
+
+        // Auto-register non-depth textures in the bindless descriptor buffer
+        // Depth textures are not registered as they're typically used as attachments, not sampled
+        if !texture_desc.format.has_depth() {
+            // Get the index from the slotmap key (lower 32 bits of as_ffi())
+            let index = key.data().as_ffi() as u32;
+            let mut descriptors = self.descriptors.write()
+                .map_err(|_| "Failed to lock descriptors for writing")?;
+            descriptors.write_image(
+                &self.device.descriptor_buffer_ext,
+                index,
+                image_view,
+                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            );
+        }
 
         Ok(types::Handle::new(key))
     }
@@ -511,6 +543,16 @@ impl ResourceManager for VulkanResourceManager {
     fn capabilities(&self) -> &types::DeviceCapabilities {
         &self.device.capabilities
     }
+
+    fn texture_bindless_index(
+        &self,
+        texture: types::Handle<types::Texture>,
+    ) -> Result<u32, Box<dyn Error>> {
+        // The bindless index is the slotmap key's index, which corresponds to
+        // where the texture descriptor was written in the descriptor buffer.
+        // KeyData::as_ffi() returns (version << 32) | idx, so we mask to get just the idx.
+        Ok(texture.data().data().as_ffi() as u32)
+    }
 }
 
 impl VulkanResourceManager {
@@ -536,6 +578,7 @@ impl VulkanResourceManager {
         };
 
         let compute_pipeline_create_info = vk::ComputePipelineCreateInfo::default()
+            .flags(vk::PipelineCreateFlags::DESCRIPTOR_BUFFER_EXT)
             .stage(shader_stage_create_info)
             .layout(self.device.pipeline_layout);
 

@@ -1,6 +1,6 @@
 use crate::{
     Api,
-    monarch::Swapchain,
+    gpu::Swapchain,
     types::{primitives::Extent2D, rendering::{ImageFormat, ImageUsage}},
 };
 
@@ -35,7 +35,7 @@ pub struct SurfaceDetails {
     /// Image formats supported by this surface for swapchain creation.
     pub supported_formats: Vec<ImageFormat>,
     /// Image usage flags supported by this surface.
-    pub supported_usages: Vec<ImageUsage>,
+    pub supported_usage: ImageUsage,
     /// Present modes supported by this surface.
     pub present_modes: Vec<PresentMode>,
     /// Minimum number of images required in a swapchain for this surface.
@@ -83,7 +83,7 @@ impl<A: Api> SwapchainCreateDesc<A> {
             resource_manager,
             surface,
             format: ImageFormat::B8G8R8A8SRGB,
-            usage: ImageUsage::Color,
+            usage: ImageUsage::ColorAttachment,
             present_mode: PresentMode::Fifo,
             image_count: 2,
             extent: Extent2D { width: 640, height: 480 },

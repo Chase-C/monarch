@@ -1,5 +1,5 @@
 pub mod allocate;
-pub mod monarch;
+pub mod gpu;
 pub mod temp_allocator;
 pub mod types;
 pub mod vulkan;
@@ -7,14 +7,14 @@ pub mod vulkan;
 #[cfg(test)]
 mod compute_test;
 
-pub use monarch::*;
+pub use gpu::*;
 pub use types::*;
 
 pub use vulkan::VulkanApi;
-pub use vulkan::renderer::VulkanRenderer;
+pub use vulkan::instance::VulkanInstance;
 
 pub mod traits {
-    pub use crate::monarch::{Api, Dispatcher, CommandBuffer, PassRenderer, Renderer, ResourceManager, Surface, Swapchain};
+    pub use crate::gpu::{Api, Dispatcher, CommandBuffer, PassRenderer, Instance, ResourceManager, Surface, Swapchain};
 }
 
 #[cfg(test)]

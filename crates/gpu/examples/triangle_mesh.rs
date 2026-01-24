@@ -64,7 +64,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .expect("Failed to create device");
 
             let dispatcher = dispatchers.into_iter().next().unwrap();
-            
+
             info!("Mesh shaders are available and enabled on this device");
 
             let swapchain = renderer
@@ -84,9 +84,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                         monarch_gpu::ShaderEntry::default()
                             .stage(monarch_gpu::ShaderStage::Fragment)
                             .byte_code(include_bytes!("shaders/bin/triangle_mesh.frag.spv")),
-                        // No task shader for this simple example
                     ])
-                    .bind_groups(&[])
                     .graphics_state(monarch_gpu::GraphicsStateDesc::default()
                         .color_formats(&[swapchain.image_format()])))
                 .expect("Failed to create mesh shader");
@@ -118,27 +116,31 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
                 self.frame += 1;
                 let state = self.state.as_mut().unwrap();
-                let span = state
-                    .dispatcher
-                    .begin_span(monarch_gpu::CommandBufferDesc::default()
-                        .swapchain(Some(state.swapchain.clone())))
-                    .expect("Failed to begin span");
+                let mut command_buffer = state.dispatcher
+                    .begin_command_buffer()
+                    .expect("Failed to begin command buffer");
 
-                let span_image = span.swapchain_image();
-                let pass_renderer = span
+                let swapchain_image = command_buffer
+                    .bind_swapchain(&state.swapchain)
+                    .expect("Failed to bind swapchain image");
+
+                let pass_renderer = command_buffer
                     .begin_rendering(monarch_gpu::PassRendererDesc::default()
                         .draw_area(monarch_gpu::DrawArea::default().draw_count(1))
-                        .color_attachments(&[span_image]))
+                        .color_attachments(&[swapchain_image]))
                     .expect("Failed to begin rendering");
 
                 // Draw using mesh shader - one workgroup generates one triangle
                 pass_renderer
-                    .draw_mesh(&monarch_gpu::MeshDrawDesc::new(state.shader)
-                        .workgroups([1, 1, 1])) // One workgroup generates our triangle
+                    .draw_mesh(&monarch_gpu::MeshDrawDesc {
+                        shader: state.shader,
+                        push_data: None,
+                        workgroups: [1, 1, 1], // One workgroup generates our triangle
+                    })
                     .expect("Failed to draw with mesh shader");
 
-                span.end_rendering(pass_renderer).expect("Failed to end rendering");
-                span.submit().expect("Failed to submit span");
+                command_buffer.end_rendering(pass_renderer).expect("Failed to end rendering");
+                state.dispatcher.submit_command_buffer(command_buffer).expect("Failed to submit command buffer");
             },
             _ => (),
         }

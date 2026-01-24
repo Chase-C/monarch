@@ -2,9 +2,8 @@ use std::{error::Error, sync::Arc};
 
 use ash::vk;
 
-use crate::{monarch::PassRenderer, types};
-
-use super::{VulkanApi, span::CommandBufferShared};
+use crate::{gpu::PassRenderer, types};
+use super::{VulkanApi, command_buffer::CommandBufferShared};
 
 pub struct VulkanPassRenderer {
     pub(crate) command_buffer: Arc<CommandBufferShared>,

@@ -217,7 +217,7 @@ impl Default for TextureDesc {
             dimensions: [0; 3],
             mip_levels: 1,
             format: ImageFormat::R8G8B8A8Unorm,
-            usage: ImageUsage::Color,
+            usage: ImageUsage::ColorAttachment,
         }
     }
 }
@@ -253,7 +253,7 @@ impl Default for BufferDesc {
         Self {
             debug_name: None,
             size: 0,
-            usage: BufferUsage::Vertex,
+            usage: BufferUsage::Storage,
             location: MemoryLocation::GpuOnly,
             scheme: BufferScheme::Managed,
         }

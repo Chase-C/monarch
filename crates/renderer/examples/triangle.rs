@@ -15,7 +15,7 @@ use winit::{
 
 use monarch_gpu::{
     traits::ResourceManager,
-    types::commands::GraphicsDrawDesc,
+    types::commands::DrawDesc,
     VulkanApi,
 };
 use monarch_renderer::{DefaultRenderer, Extent2D, Material, Renderer, RendererDesc, SwapchainPassDesc};
@@ -122,7 +122,7 @@ impl winit::application::ApplicationHandler for App {
                         .expect("Failed to begin render pass");
 
                     pass.draw_raw(
-                        &GraphicsDrawDesc::new(state.material.pipeline()).triangles(1),
+                        &DrawDesc::new(state.material.pipeline()).triangles(1),
                     )
                     .expect("Failed to draw");
                 }

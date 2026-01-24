@@ -1,7 +1,8 @@
 use bitflags::bitflags;
 
 use crate::types::{
-    resources::{Handle, Shader, Buffer},
+    primitives::DispatcherTag,
+    resources::{Buffer, Handle, Semaphore, Shader, Texture},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
@@ -106,52 +107,94 @@ pub struct ComputeIndirectDispatchDesc {
 bitflags! {
     /// Defines which parts of the GPU pipeline are producing or consuming data.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct BarrierStage: u32 {
+    pub struct PipelineStage: u32 {
         const Transfer           = 1 << 0;
-        const VertexInput        = 1 << 1;
-        const VertexShader       = 1 << 2;
-        const FragmentShader     = 1 << 3;
-        const FragmentTests      = 1 << 4;
-        const ColorOut           = 1 << 5;
-        const MeshShader         = 1 << 6;
-        const TaskShader         = 1 << 7;
-        const ComputeShader      = 1 << 8;
-        const RayTracing         = 1 << 9;
-        const AccelerationStruct = 1 << 10;
-        const DrawIndirect       = 1 << 11;
+        const Indirect           = 1 << 1;
+        const ComputeShader      = 1 << 2;
+        const TaskShader         = 1 << 3;
+        const MeshShader         = 1 << 4;
+        const VertexInput        = 1 << 5;
+        const VertexShader       = 1 << 6;
+        const FragmentShader     = 1 << 7;
+        const FragmentTests      = 1 << 8;
+        const ColorOut           = 1 << 9;
+        const RayTracing         = 1 << 10;
+        const AccelerationStruct = 1 << 11;
         const Host               = 1 << 12;
-        const AllCommands        = 1 << 13;
-        const PreRaster          = 1 << 14;
-        const AllGraphics        = 1 << 15;
+
+        const AllGeometry   = Self::TaskShader.bits() | Self::MeshShader.bits() | Self::VertexInput.bits() | Self::VertexShader.bits();
+        const AllFragment   = Self::FragmentShader.bits() | Self::FragmentTests.bits() | Self::ColorOut.bits();
+        const AllGraphics   = Self::AllGeometry.bits() | Self::AllFragment.bits() | Self::Indirect.bits();
+        const AllCompute    = Self::ComputeShader.bits() | Self::Indirect.bits();
+        const AllRayTracing = Self::RayTracing.bits() | Self::AccelerationStruct.bits() | Self::Indirect.bits();
+        const AllShaders    = Self::ComputeShader.bits() | Self::TaskShader.bits() | Self::MeshShader.bits() | Self::VertexShader.bits() | Self::FragmentShader.bits() | Self::RayTracing.bits();
+        const AllCommands   = Self::AllGraphics.bits() | Self::AllCompute.bits() | Self::AllRayTracing.bits() | Self::Transfer.bits() | Self::Host.bits();
     }
 }
 
-bitflags! {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct BarrierHazard: u32 {
-        const IndirectCommands = 1 << 0;
-        const Descriptors      = 1 << 1;
-        const DepthStencil     = 1 << 2;
-    }
-}
-
-/// Barrier descriptor for GPU synchronization.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BarrierDesc {
-    /// Pipeline stage that happens before the barrier
-    pub src_stage: BarrierStage,
-    /// Pipeline stage that happens after the barrier
-    pub dst_stage: BarrierStage,
-    /// Special cache invalidation flags
-    pub hazard_mask: BarrierHazard,
+    pub barrier_type: BarrierType,
+    pub src_stage: PipelineStage,
+    pub dst_stage: PipelineStage,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum BarrierType {
+    Global {
+        src_access: MemoryAccess,
+        dst_access: MemoryAccess,
+    },
+    Buffer {
+        buffer: Handle<Buffer>,
+        src_access: MemoryAccess,
+        dst_access: MemoryAccess,
+        queue_transfer: Option<QueueTransfer>,
+    },
+    Image {
+        texture: Handle<Texture>,
+        old_layout: ImageLayout,
+        new_layout: ImageLayout,
+        queue_transfer: Option<QueueTransfer>,
+    },
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum MemoryAccess {
+    None,
+    Read,
+    Write,
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum ImageLayout {
+    Undefined,
+    General,
+    ColorAttachment,
+    DepthStencilAttachment,
+    DepthStencilReadOnly,
+    ShaderReadOnly,
+    TransferSrc,
+    TransferDst,
+    Present,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct QueueTransfer {
+    pub src_queue: DispatcherTag,
+    pub dst_queue: DispatcherTag,
+    pub semaphore: Handle<Semaphore>,
 }
 
 impl Default for BarrierDesc {
     fn default() -> Self {
         Self {
-            src_stage: BarrierStage::empty(),
-            dst_stage: BarrierStage::empty(),
-            hazard_mask: BarrierHazard::empty(),
+            barrier_type: BarrierType::Global {
+                src_access: MemoryAccess::Read,
+                dst_access: MemoryAccess::Read,
+            },
+            src_stage: PipelineStage::empty(),
+            dst_stage: PipelineStage::empty(),
         }
     }
 }

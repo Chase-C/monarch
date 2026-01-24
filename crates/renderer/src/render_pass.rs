@@ -4,7 +4,7 @@ use glam::Mat4;
 use monarch_gpu::{
     Api, BindGroup, Handle,
     traits::{PassRenderer as GpuPassRenderer, CommandBuffer},
-    types::commands::{GraphicsDrawDesc, MeshDrawDesc},
+    types::commands::{DrawDesc, MeshDrawDesc},
 };
 
 use crate::error::RenderError;
@@ -133,7 +133,7 @@ impl<'f, A: Api> RenderPass<'f, A> {
         let mut bind_groups = material.bind_groups();
         bind_groups.push(self.scene_bind_group);
 
-        let mut desc = GraphicsDrawDesc::new(material.pipeline())
+        let mut desc = DrawDesc::new(material.pipeline())
             .triangles(mesh.primitive_count())
             .vertex_buffer(mesh.vertex_buffer)
             .bind_groups(&bind_groups);
@@ -148,7 +148,7 @@ impl<'f, A: Api> RenderPass<'f, A> {
     }
 
     /// Draw with raw GraphicsDrawDesc (escape hatch for custom draw commands).
-    pub fn draw_raw(&self, desc: &GraphicsDrawDesc<'_>) -> Result<(), RenderError> {
+    pub fn draw_raw(&self, desc: &DrawDesc<'_>) -> Result<(), RenderError> {
         let pass_renderer = self
             .pass_renderer
             .as_ref()

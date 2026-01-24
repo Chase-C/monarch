@@ -7,7 +7,7 @@ use crate::{
     vulkan::{
         allocate::VulkanAllocator,
         metadata::BufferMetadata,
-        renderer::DeviceShared,
+        instance::DeviceShared,
     },
 };
 

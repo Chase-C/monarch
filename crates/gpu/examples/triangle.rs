@@ -115,14 +115,14 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     .begin_command_buffer()
                     .expect("Failed to begin command buffer");
 
-                let span_image = command_buffer
+                let swapchain_image = command_buffer
                     .bind_swapchain(&state.swapchain)
                     .expect("Failed to bind swapchain image");
 
                 let pass_renderer = command_buffer
                     .begin_rendering(monarch_gpu::PassRendererDesc::default()
                         .draw_area(monarch_gpu::DrawArea::default().draw_count(1))
-                        .color_attachments(&[span_image]))
+                        .color_attachments(&[swapchain_image]))
                     .expect("Failed to begin rendering");
 
                 pass_renderer

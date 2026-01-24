@@ -7,9 +7,8 @@ use std::{
     sync::{Arc, RwLock, atomic},
 };
 
-use crate::{monarch::Swapchain, types};
-
-use super::{VulkanApi, renderer::DeviceShared, surface::SurfaceShared};
+use crate::{gpu::Swapchain, types};
+use super::{VulkanApi, instance::DeviceShared, surface::SurfaceShared};
 
 #[derive(Clone)]
 pub struct VulkanSwapchain {

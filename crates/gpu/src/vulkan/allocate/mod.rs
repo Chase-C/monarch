@@ -6,7 +6,7 @@ use crate::allocate::{
     SendSyncPtr,
 };
 
-use super::renderer::DeviceShared;
+use super::instance::DeviceShared;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct VulkanMemory {

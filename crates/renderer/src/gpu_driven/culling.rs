@@ -5,7 +5,7 @@
 
 use glam::Vec4;
 use monarch_gpu::{
-    monarch::{ResourceManager, CommandBuffer},
+    gpu::{ResourceManager, CommandBuffer},
     types::{self, Handle, ShaderStage, BindingType, BindingLayout, Binding, BufferUsage, MemoryLocation},
 };
 

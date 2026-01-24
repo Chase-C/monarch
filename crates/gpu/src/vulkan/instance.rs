@@ -25,8 +25,8 @@ use thiserror::Error;
 use crate::{
     Api,
     DeviceResources,
-    monarch::ResourceManager,
-    Renderer,
+    gpu::ResourceManager,
+    Instance,
     allocate::{Allocator, allocator::AllocatorCreateDesc},
     temp_allocator,
     types::*,
@@ -40,18 +40,18 @@ use super::{
     descriptor_buffer::{BindlessDescriptors, DescriptorBufferProperties},
     dispatcher::{DispatcherShared, VulkanDispatcher, NUM_COMMAND_BUFFERS},
     resource_manager::VulkanResourceManager,
-    span::{CommandBufferMutable, CommandBufferShared, VulkanCommandBuffer},
+    command_buffer::{CommandBufferMutable, CommandBufferShared, VulkanCommandBuffer},
     surface::{SurfaceShared, VulkanSurface},
     swapchain::{SwapchainImage, SwapchainShared, VulkanSwapchain},
 };
 
 const DEFAULT_INDEX_COUNT: usize = 1024 * 256; // ~1MB at 4 bytes per index
 
-pub struct VulkanRenderer {
-    pub(crate) renderer: Arc<RendererShared>,
+pub struct VulkanInstance {
+    pub(crate) renderer: Arc<InstanceShared>,
 }
 
-pub(crate) struct RendererShared {
+pub(crate) struct InstanceShared {
     pub(crate) entry: ash::Entry,
     pub(crate) instance: ash::Instance,
     pub(crate) debug_utils_loader: debug_utils::Instance,
@@ -59,7 +59,7 @@ pub(crate) struct RendererShared {
 }
 
 pub(crate) struct DeviceShared {
-    pub(crate) renderer: Arc<RendererShared>,
+    pub(crate) renderer: Arc<InstanceShared>,
     pub(crate) device: ash::Device,
     pub(crate) physical_device: vk::PhysicalDevice,
     pub(crate) _memory_properties: vk::PhysicalDeviceMemoryProperties,
@@ -113,7 +113,7 @@ pub enum DeviceCreationError {
     ExtensionEnumeration { source: ash::vk::Result },
 }
 
-impl VulkanRenderer {
+impl VulkanInstance {
     pub fn initialize(create_desc: RendererCreateDesc) -> Result<Self, Box<dyn Error>> {
         let app_name = CString::new(create_desc.application_name)?;
         let engine_name = CString::new("Monarch")?;
@@ -180,8 +180,8 @@ impl VulkanRenderer {
                 .unwrap()
         };
 
-        Ok(VulkanRenderer {
-            renderer: Arc::new(RendererShared {
+        Ok(VulkanInstance {
+            renderer: Arc::new(InstanceShared {
                 entry,
                 instance,
                 debug_utils_loader,
@@ -308,7 +308,7 @@ impl VulkanRenderer {
     }
 }
 
-impl Renderer for VulkanRenderer {
+impl Instance for VulkanInstance {
     type A = VulkanApi;
 
     fn create_surface<W: HasWindowHandle + HasDisplayHandle>(
@@ -355,42 +355,35 @@ impl Renderer for VulkanRenderer {
         let details = physical_devices
             .iter()
             .map(|device| unsafe {
-                let device_properties = self.renderer.instance.get_physical_device_properties(*device);
-                let queue_families = self
-                    .renderer
-                    .instance
+                let device_properties = self.renderer.instance
+                    .get_physical_device_properties(*device);
+
+                let queue_families = self.renderer.instance
                     .get_physical_device_queue_family_properties(*device);
 
                 // Check mesh shader support
                 let mut mesh_shader_features = vk::PhysicalDeviceMeshShaderFeaturesEXT::default();
                 let mut features2 = vk::PhysicalDeviceFeatures2::default()
                     .push_next(&mut mesh_shader_features);
-                self.renderer.instance.get_physical_device_features2(*device, &mut features2);
+
+                self.renderer.instance
+                    .get_physical_device_features2(*device, &mut features2);
+
                 let supports_mesh = mesh_shader_features.mesh_shader != 0;
                 let surface_details = surface.map(|surface| {
-                    let formats = surface
-                        .shared
-                        .surface_loader
+                    let formats = surface.shared.surface_loader
                         .get_physical_device_surface_formats(*device, surface.shared.surface)
                         .unwrap();
-                    let capabilities = surface
-                        .shared
-                        .surface_loader
+                    let capabilities = surface.shared.surface_loader
                         .get_physical_device_surface_capabilities(*device, surface.shared.surface)
                         .unwrap();
-                    let present_modes = surface
-                        .shared
-                        .surface_loader
+                    let present_modes = surface.shared.surface_loader
                         .get_physical_device_surface_present_modes(*device, surface.shared.surface)
                         .unwrap();
 
                     let mut present_indices = Vec::new();
-                    let mut usages = Vec::new();
-
                     queue_families.iter().enumerate().for_each(|(idx, _queue)| {
-                        let supports_surface = surface
-                            .shared
-                            .surface_loader
+                        let supports_surface = surface.shared.surface_loader
                             .get_physical_device_surface_support(*device, idx as u32, surface.shared.surface)
                             .unwrap();
 
@@ -399,27 +392,10 @@ impl Renderer for VulkanRenderer {
                         }
                     });
 
-                    [
-                        (vk::ImageUsageFlags::COLOR_ATTACHMENT, ImageUsage::Color),
-                        (vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT, ImageUsage::DepthStencil),
-                        (vk::ImageUsageFlags::SAMPLED, ImageUsage::Sampled),
-                        (vk::ImageUsageFlags::STORAGE, ImageUsage::Storage),
-                        (vk::ImageUsageFlags::TRANSFER_SRC, ImageUsage::TransferSrc),
-                        (vk::ImageUsageFlags::TRANSFER_DST, ImageUsage::TransferDst),
-                        (vk::ImageUsageFlags::TRANSIENT_ATTACHMENT, ImageUsage::Transient),
-                        (vk::ImageUsageFlags::INPUT_ATTACHMENT, ImageUsage::Input),
-                    ]
-                    .iter()
-                    .for_each(|(flag, usage)| {
-                        if capabilities.supported_usage_flags.contains(*flag) {
-                            usages.push(*usage);
-                        }
-                    });
-
                     SurfaceDetails {
                         present_indices,
                         supported_formats: formats.iter().map(|format| format.format.into()).collect(),
-                        supported_usages: usages,
+                        supported_usage: capabilities.supported_usage_flags.into(),
                         present_modes: present_modes.iter().map(|mode| (*mode).into()).collect(),
                         min_image_count: capabilities.min_image_count,
                         max_image_count: capabilities.max_image_count,
@@ -429,8 +405,7 @@ impl Renderer for VulkanRenderer {
                     }
                 });
 
-                let device_name: String = device_properties
-                    .device_name
+                let device_name: String = device_properties.device_name
                     .iter()
                     .map(|&c| c as u8 as char)
                     .take_while(|&c| c != '\0')
@@ -442,17 +417,13 @@ impl Renderer for VulkanRenderer {
                     device_id: device_properties.device_id,
                     vendor_id: device_properties.vendor_id,
 
-                    supports_graphics: queue_families
-                        .iter()
+                    supports_graphics: queue_families.iter()
                         .any(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS)),
-                    supports_compute: queue_families
-                        .iter()
+                    supports_compute: queue_families.iter()
                         .any(|q| q.queue_flags.contains(vk::QueueFlags::COMPUTE)),
-                    supports_transfer: queue_families
-                        .iter()
+                    supports_transfer: queue_families.iter()
                         .any(|q| q.queue_flags.contains(vk::QueueFlags::TRANSFER)),
-                    supports_sparse_binding: queue_families
-                        .iter()
+                    supports_sparse_binding: queue_families.iter()
                         .any(|q| q.queue_flags.contains(vk::QueueFlags::SPARSE_BINDING)),
                     supports_mesh,
 
@@ -472,8 +443,7 @@ impl Renderer for VulkanRenderer {
         let DeviceCreateDesc { device_id, dispatcher_descs, extensions, immutable_samplers } = create_desc;
 
         let physical_devices = unsafe {
-            self.renderer
-                .instance
+            self.renderer.instance
                 .enumerate_physical_devices()
                 .expect("Physical device error")
         };
@@ -686,17 +656,11 @@ impl Renderer for VulkanRenderer {
             .shader_clip_distance(true)
             .sampler_anisotropy(true);
 
-        let mut buffer_device_address_feature = vk::PhysicalDeviceBufferDeviceAddressFeatures::default()
-            .buffer_device_address(true);
-
         let mut dynamic_rendering_feature = vk::PhysicalDeviceDynamicRenderingFeatures::default()
             .dynamic_rendering(true);
 
         let mut synchronization2_feature = vk::PhysicalDeviceSynchronization2Features::default()
             .synchronization2(true);
-
-        let mut timeline_semaphore_feature = vk::PhysicalDeviceTimelineSemaphoreFeatures::default()
-            .timeline_semaphore(true);
 
         let mut mesh_shader_features = vk::PhysicalDeviceMeshShaderFeaturesEXT::default()
             .mesh_shader(true)
@@ -705,14 +669,18 @@ impl Renderer for VulkanRenderer {
         let mut acceleration_structure_feature = vk::PhysicalDeviceAccelerationStructureFeaturesKHR::default()
             .acceleration_structure(true);
 
-        // Descriptor buffer features
         let mut descriptor_buffer_feature = vk::PhysicalDeviceDescriptorBufferFeaturesEXT::default()
             .descriptor_buffer(true);
 
-        // Descriptor indexing features - required for PARTIALLY_BOUND flag in descriptor set layouts
-        let mut descriptor_indexing_features = vk::PhysicalDeviceDescriptorIndexingFeatures::default()
-            .descriptor_binding_partially_bound(true)
-            .runtime_descriptor_array(true);
+        let mut vulkan_11_features = vk::PhysicalDeviceVulkan11Features::default()
+            .shader_draw_parameters(true);
+
+        let mut vulkan_12_features = vk::PhysicalDeviceVulkan12Features::default()
+            .buffer_device_address(true)
+            .scalar_block_layout(true)
+            .timeline_semaphore(true)
+            .descriptor_indexing(true)
+            .descriptor_binding_partially_bound(true);
 
         // Build device create info with conditional feature chaining
         let mut device_create_info = vk::DeviceCreateInfo::default()
@@ -721,10 +689,9 @@ impl Renderer for VulkanRenderer {
             .enabled_features(&features)
             .push_next(&mut dynamic_rendering_feature)
             .push_next(&mut synchronization2_feature)
-            .push_next(&mut timeline_semaphore_feature)
-            .push_next(&mut buffer_device_address_feature)
             .push_next(&mut descriptor_buffer_feature)
-            .push_next(&mut descriptor_indexing_features);
+            .push_next(&mut vulkan_11_features)
+            .push_next(&mut vulkan_12_features);
 
         // Only add mesh shader features if the extension is enabled
         if enable_mesh_shaders {
@@ -811,15 +778,16 @@ impl Renderer for VulkanRenderer {
             allocation_sizes: Default::default(),
         })));
 
-        let descriptors = Arc::new(BindlessDescriptors::new(
+        let descriptors = Arc::new(RwLock::new(BindlessDescriptors::new(
             &device_shared,
             &allocator,
             descriptor_buffer_props,
-        )?);
+        )?));
 
         let mut resource_manager = VulkanResourceManager {
             device: device_shared.clone(),
             allocator: allocator.clone(),
+            descriptors: descriptors.clone(),
         };
 
         let buffer_size = DEFAULT_INDEX_COUNT * std::mem::size_of::<u32>();
@@ -844,7 +812,7 @@ impl Renderer for VulkanRenderer {
             .iter()
             .map(|slot| {
                 let queue = unsafe { device.get_device_queue(slot.queue_family as _, slot.queue_index as _) };
-                let command_buffers = std::array::from_fn(|_| {
+                let command_buffers = std::array::from_fn(|buffer_idx| {
                     let pool_create_info = vk::CommandPoolCreateInfo::default()
                         .queue_family_index(slot.queue_family as _)
                         .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER);
@@ -875,7 +843,7 @@ impl Renderer for VulkanRenderer {
                     Ok(Mutex::new(Some(VulkanCommandBuffer {
                         shared: Arc::new(CommandBufferShared {
                             device: device_shared.clone(),
-                            buffer_index: slot.queue_index as _,
+                            buffer_index: buffer_idx,
                             family_index: slot.queue_family,
                             command_pool,
                             command_buffer,
@@ -1031,6 +999,7 @@ impl Renderer for VulkanRenderer {
                     image_view,
                     allocation: None, // Swapchain images don't have separate allocations
                     format: create_desc.format.into(),
+                    aspect_mask: create_desc.format.aspects().into(),
                     debug_name: Some(format!("swapchain_image_{}", idx)),
                     swapchain_image: true,
                 });
@@ -1067,7 +1036,7 @@ impl Renderer for VulkanRenderer {
     }
 }
 
-impl Drop for RendererShared {
+impl Drop for InstanceShared {
     fn drop(&mut self) {
         debug!("Dropping Vulkan renderer");
         unsafe {
