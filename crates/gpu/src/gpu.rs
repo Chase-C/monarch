@@ -33,11 +33,11 @@
  * let device_resources = renderer.create_device(device_id, dispatcher_descs)?;
  *
  * // Begin frame and render
- * let span = dispatcher.begin_span(desc)?;
- * let pass_renderer = frame.begin_rendering(pass_desc)?;
+ * let command_buffer = dispatcher.begin_command_buffer(desc)?;
+ * let pass_renderer = command_buffer.begin_rendering(pass_desc)?;
  * pass_renderer.draw(&draw_desc)?;
- * frame.end_rendering(pass_renderer)?;
- * frame.submit()?;
+ * command_buffer.end_rendering(pass_renderer)?;
+ * despatcher.submit(command_buffer)?;
  * ```
  */
 

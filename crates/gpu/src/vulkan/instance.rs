@@ -713,6 +713,7 @@ impl Instance for VulkanInstance {
 
         let mut vulkan_12_features = vk::PhysicalDeviceVulkan12Features::default()
             .buffer_device_address(true)
+            .draw_indirect_count(true)
             .scalar_block_layout(true)
             .timeline_semaphore(true)
             .descriptor_indexing(true)
