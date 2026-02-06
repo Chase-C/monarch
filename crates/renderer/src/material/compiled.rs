@@ -1,6 +1,4 @@
-//! Compiled material holding GPU resources.
-
-use monarch_gpu::{BindGroup, Buffer, Handle, Shader};
+use monarch_gpu::{Buffer, Handle, Shader};
 
 /// Which material model this compiled material uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -30,13 +28,7 @@ pub struct Material {
     pipeline: Handle<Shader>,
 
     /// Uniform buffer containing material constants.
-    uniform_buffer: Handle<Buffer>,
-
-    /// Bind group for material uniforms (set 0).
-    uniform_bind_group: Handle<BindGroup>,
-
-    /// Bind group for material textures (set 1), if any textures are used.
-    texture_bind_group: Option<Handle<BindGroup>>,
+    material_buffer: Handle<Buffer>,
 
     /// Which material model this uses.
     model: MaterialModel,
@@ -46,16 +38,12 @@ impl Material {
     /// Create a new compiled material (internal use by MaterialCompiler).
     pub(crate) fn new(
         pipeline: Handle<Shader>,
-        uniform_buffer: Handle<Buffer>,
-        uniform_bind_group: Handle<BindGroup>,
-        texture_bind_group: Option<Handle<BindGroup>>,
+        material_buffer: Handle<Buffer>,
         model: MaterialModel,
     ) -> Self {
         Self {
             pipeline,
-            uniform_buffer,
-            uniform_bind_group,
-            texture_bind_group,
+            material_buffer,
             model,
         }
     }
@@ -75,42 +63,7 @@ impl Material {
     pub fn from_pipeline(pipeline: Handle<Shader>) -> Self {
         Self {
             pipeline,
-            // Use sentinel values - these won't be used when drawing with this material
-            // since the caller should use draw_raw() instead
-            uniform_buffer: Handle::default(),
-            uniform_bind_group: Handle::default(),
-            texture_bind_group: None,
-            model: MaterialModel::Standard,
-        }
-    }
-
-    /// Create a material from a pipeline and bind groups.
-    ///
-    /// This is an escape hatch for custom shaders with their own bind group setup.
-    /// Use this when you have a custom pipeline with specific bind group requirements.
-    ///
-    /// # Example
-    ///
-    /// ```ignore
-    /// let pipeline = resource_manager.create_pipeline(&pipeline_desc)?;
-    /// let bind_group = resource_manager.create_bind_group(&bind_group_desc)?;
-    /// let material = Material::with_bind_groups(pipeline, vec![bind_group]);
-    /// ```
-    pub fn with_bind_groups(
-        pipeline: Handle<Shader>,
-        bind_groups: Vec<Handle<BindGroup>>,
-    ) -> Self {
-        let (uniform_bind_group, texture_bind_group) = match bind_groups.len() {
-            0 => (Handle::default(), None),
-            1 => (bind_groups[0], None),
-            _ => (bind_groups[0], Some(bind_groups[1])),
-        };
-
-        Self {
-            pipeline,
-            uniform_buffer: Handle::default(),
-            uniform_bind_group,
-            texture_bind_group,
+            material_buffer: Handle::default(),
             model: MaterialModel::Standard,
         }
     }
@@ -121,21 +74,8 @@ impl Material {
     }
 
     /// Get the uniform buffer handle.
-    pub fn uniform_buffer(&self) -> Handle<Buffer> {
-        self.uniform_buffer
-    }
-
-    /// Get all bind groups for this material.
-    ///
-    /// Returns a vector containing:
-    /// - Set 0: Material uniforms
-    /// - Set 1: Material textures (if any)
-    pub fn bind_groups(&self) -> Vec<Handle<BindGroup>> {
-        let mut groups = vec![self.uniform_bind_group];
-        if let Some(tex_bg) = self.texture_bind_group {
-            groups.push(tex_bg);
-        }
-        groups
+    pub fn material_buffer(&self) -> Handle<Buffer> {
+        self.material_buffer
     }
 
     /// Get the material model type.

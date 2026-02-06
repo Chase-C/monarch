@@ -113,11 +113,6 @@ impl<V: VertexFormat> Mesh<V> {
         }
     }
 
-    /// Get the vertex format binding description for pipeline compatibility
-    pub fn vertex_binding(&self) -> monarch_gpu::types::shaders::BufferBinding<'_> {
-        V::binding_desc()
-    }
-
     /// Get the stride (size in bytes) of a single vertex
     pub fn vertex_stride(&self) -> u32 {
         V::stride()

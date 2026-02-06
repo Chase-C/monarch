@@ -9,7 +9,7 @@
  * The API is built around several key traits that define the interface for GPU operations:
  *
  * - [`Api`]: Root trait defining associated types for the entire graphics stack
- * - [`Renderer`]: Handles device enumeration, surface creation, and high-level resource management
+ * - [`Instance`]: Handles device enumeration, surface creation, and high-level resource management
  * - [`ResourceManager`]: Creates and manages GPU resources (buffers, textures, shaders, etc.)
  * - [`Dispatcher`]: Manages command submission and frame synchronization
  * - [`CommandBuffer`]: Represents a buffer of GPU commands
@@ -83,7 +83,7 @@ pub trait Api {
     /// # Returns
     ///
     /// A renderer instance or an error if initialization fails
-    fn initialize(create_desc: types::RendererCreateDesc) -> Result<Self::Instance, Box<dyn Error>>;
+    fn initialize(create_desc: types::InstanceCreateDesc) -> Result<Self::Instance, Box<dyn Error>>;
 }
 
 /// Manages graphics devices, surfaces, and high-level resource creation.
