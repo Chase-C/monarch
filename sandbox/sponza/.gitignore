@@ -1,0 +1,5 @@
+# Downloaded assets (Sponza scene)
+assets/
+
+# Compiled shaders (can be regenerated)
+shaders/bin/

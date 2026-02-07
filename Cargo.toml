@@ -22,6 +22,7 @@ members = [
   "crates/renderer",
   "crates/renderer/macros",
   "crates/genindex",
+  "sandbox/sponza",
 ]
 
 [profile.dev.package."*"]
