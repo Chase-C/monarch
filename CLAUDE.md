@@ -6,11 +6,11 @@ Monarch is a high-performance game development platform built in Rust, designed 
 
 ## Project Context
 
-Monarch is a Rust game development library with (currently) four main components:
-- **monarch-core**: Task system with sequential/parallel composition macros and event loop
+Monarch is a Rust game development library currently in development. Relevant components include:
+- **monarch-tasks**: Task system with sequential/parallel composition macros and event loop
 - **monarch-gpu**: Vulkan-based graphics API with resource management and rendering
-- **monarch-builder-macro**: Procedural macro for generating ash-style chainable builder patterns
 - **monarch-renderer**: High-level rendering frontend with mesh abstraction (includes monarch-renderer-macros)
+
 
 ### File Structure
 
@@ -18,12 +18,10 @@ Monarch is a Rust game development library with (currently) four main components
 monarch/
 ├── Cargo.toml           # Workspace configuration
 ├── CLAUDE.md            # Project documentation and AI instructions
+├── src/                 # Top-level reexports of monarch libraries
 ├── crates/              # Main workspace members
-│   ├── builder-macro/   # Procedural macros for builder patterns
-│   │   ├── src/         # Macro implementation
-│   │   └── tests/       # Macro tests
-│   ├── core/            # Task system and event loop
-│   │   ├── src/         # Core library implementation
+│   ├── tasks/           # Task system and event loop
+│   │   ├── src/         # Task library implementation
 │   │   ├── examples/    # Usage examples
 │   │   └── tests/       # Integration tests
 │   ├── gpu/             # Graphics abstraction layer
@@ -40,9 +38,11 @@ monarch/
 │   │       ├── src/     # Macro implementation
 │   │       └── tests/   # Macro tests
 │   └── .../             # Additional crates may be added
-├── tasks/               # Task management system
-│   ├── task_<id>_*.md   # Task description files
-│   └── completed/       # Completed tasks
+├── sandbox/             # Standalone prototype/demo applications
+│   └── sponza/          # Sponza scene renderer prototype
+│       ├── src/         # Application source
+│       ├── assets/      # glTF models and textures
+│       └── shaders/     # Slang shader sources and compiled SPIR-V
 └── docs/                # Additional documentation
 ```
 
@@ -55,7 +55,7 @@ This is a Rust workspace project using Cargo:
 cargo build
 
 # Build a specific crate
-cargo build -p monarch-core
+cargo build -p monarch-tasks
 cargo build -p monarch-gpu
 cargo build -p monarch-renderer
 
@@ -85,7 +85,5 @@ Monarch prioritizes compile-time guarantees and zero-cost abstractions. Every de
 **Explicit Ownership**: Method signatures are documentation. `&self` reads, `&mut self` mutates exclusively, `self` consumes. Descriptors borrow slices (`&'a [T]`) for zero-copy configuration. Question every `clone()`—if a borrow works, use it. Reach for `Arc` only when shared ownership is genuinely required.
 
 **Errors as Values**: Use `thiserror` for structured error types within modules. Panics are for bugs (violated invariants), never for runtime failures. Design APIs where misuse is a compile error when feasible.
-
-**Declarative Configuration**: Use `#[derive(ChainableBuilder)]` for configuration structs—chainable setters without a separate builder type. Provide sensible `Default` implementations. Descriptor structs should be self-contained: everything needed to create a resource lives in one place.
 
 **Resource Discipline**: RAII via `Drop` for cleanup. For GPU resources, use the handle pattern: opaque `Handle<T>` carries hot data, cold metadata lives in concurrent maps. Pool frequently-allocated resources (temp allocators, command buffers) rather than creating/destroying per-frame.

@@ -4,20 +4,32 @@ version = "0.1.0"
 authors = [ "Chase Cummings <chaseecummings@gmail.com>" ]
 edition = "2021"
 
+[features]
+default = ["tasks", "gpu", "renderer"]
+tasks = ["dep:monarch-tasks"]
+gpu = ["dep:monarch-gpu"]
+renderer = ["dep:monarch-renderer", "gpu"]
+
+[dependencies]
+monarch-tasks = { workspace = true, optional = true }
+monarch-gpu = { workspace = true, optional = true }
+monarch-renderer = { workspace = true, optional = true }
+
 [workspace]
 members = [
-  "crates/core",
+  "crates/tasks",
   "crates/gpu",
-  "crates/builder-macro",
   "crates/renderer",
   "crates/renderer/macros",
   "crates/genindex",
 ]
 
+[profile.dev.package."*"]
+opt-level = 2
+
 [workspace.dependencies]
-monarch-core = { path = "./crates/core" }
+monarch-tasks = { path = "./crates/tasks" }
 monarch-gpu = { path = "./crates/gpu" }
-monarch-builder-macro = { path = "./crates/builder-macro" }
 monarch-renderer = { path = "./crates/renderer" }
 monarch-renderer-macros = { path = "./crates/renderer/macros" }
 monarch-genindex = { path = "./crates/genindex" }

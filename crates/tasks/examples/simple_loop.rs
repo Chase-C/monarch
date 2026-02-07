@@ -1,6 +1,6 @@
 struct Counter;
 
-impl monarch_core::Task for Counter {
+impl monarch_tasks::Task for Counter {
     type Input = u32;
     type Output = Result<u32, u32>;
 
@@ -13,7 +13,6 @@ impl monarch_core::Task for Counter {
 }
 
 fn main() {
-    let result = monarch_core::run_loop(Counter {}, 0, monarch_core::LoopConfig::default());
-
-    println!("Monarch core says {}", result);
+    let result = monarch_tasks::run_loop(Counter {}, 0, monarch_tasks::LoopConfig::default());
+    println!("monarch-tasks says {}", result);
 }
