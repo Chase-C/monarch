@@ -54,10 +54,6 @@ impl<Memory: DeviceMemory> Allocation<Memory> {
         self.size
     }
 
-    pub fn chunk_id(&self) -> u32 {
-        self.sub_allocation.chunk_id()
-    }
-
     pub fn offset(&self) -> u32 {
         match &self.sub_allocation {
             SubAllocation::Offset(_) => {
