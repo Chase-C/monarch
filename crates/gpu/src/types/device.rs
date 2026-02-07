@@ -167,7 +167,7 @@ pub struct DeviceCreateDesc<'a> {
 /// API instance (e.g., Vulkan instance). It's used during the initial setup
 /// phase before device enumeration and creation.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RendererCreateDesc<'a> {
+pub struct InstanceCreateDesc<'a> {
     /// Name of the application using the renderer.
     /// Used for driver optimizations and debugging information.
     pub application_name: &'a str,
@@ -182,7 +182,7 @@ pub struct RendererCreateDesc<'a> {
     pub enable_validation: bool,
 }
 
-impl<'a> Default for RendererCreateDesc<'a> {
+impl<'a> Default for InstanceCreateDesc<'a> {
     fn default() -> Self {
         Self {
             application_name: "Monarch Application",

@@ -47,7 +47,6 @@ struct ViewProjBuffer {
     matrix: [[f32; 4]; 4],
 }
 
-
 /// Generate cube vertices (8 unique vertices)
 fn make_cube_vertices(size: f32) -> Vec<Vertex> {
     let half = size / 2.0;
@@ -68,18 +67,12 @@ fn make_cube_vertices(size: f32) -> Vec<Vertex> {
 /// Generate cube indices (36 indices for 12 triangles)
 fn make_cube_indices() -> Vec<u32> {
     vec![
-        // Front face
-        0, 1, 2, 2, 3, 0,
-        // Right face
-        1, 5, 6, 6, 2, 1,
-        // Back face
-        5, 4, 7, 7, 6, 5,
-        // Left face
-        4, 0, 3, 3, 7, 4,
-        // Top face
-        3, 2, 6, 6, 7, 3,
-        // Bottom face
-        4, 5, 1, 1, 0, 4,
+        0, 1, 2, 2, 3, 0, // Front face
+        1, 5, 6, 6, 2, 1, // Right face
+        5, 4, 7, 7, 6, 5, // Back face
+        4, 0, 3, 3, 7, 4, // Left face
+        3, 2, 6, 6, 7, 3, // Top face
+        4, 5, 1, 1, 0, 4, // Bottom face
     ]
 }
 
