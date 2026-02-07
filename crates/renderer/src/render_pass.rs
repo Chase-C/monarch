@@ -2,7 +2,7 @@
 
 use glam::Mat4;
 use monarch_gpu::{
-    Api, BindGroup, Handle,
+    Api,
     traits::{PassRenderer as GpuPassRenderer, CommandBuffer},
     types::commands::{DrawDesc, MeshDrawDesc},
 };
@@ -65,8 +65,6 @@ pub struct RenderPass<'f, A: Api> {
     pass_renderer: Option<A::PassRenderer>,
     span: &'f A::CommandBuffer,
     renderer: &'f DefaultRenderer<A>,
-    /// Scene bind group (set 2) for camera, transforms, and lights.
-    scene_bind_group: Handle<BindGroup>,
 }
 
 impl<'f, A: Api> RenderPass<'f, A> {
@@ -75,13 +73,11 @@ impl<'f, A: Api> RenderPass<'f, A> {
         pass_renderer: A::PassRenderer,
         span: &'f A::CommandBuffer,
         renderer: &'f DefaultRenderer<A>,
-        scene_bind_group: Handle<BindGroup>,
     ) -> Self {
         Self {
             pass_renderer: Some(pass_renderer),
             span,
             renderer,
-            scene_bind_group,
         }
     }
 

@@ -96,10 +96,7 @@ impl Camera {
     pub fn perspective(fov_y: f32, aspect_ratio: f32, near: f32, far: f32) -> Self {
         Self {
             projection: CameraProjection::Perspective {
-                fov_y,
-                aspect_ratio,
-                near,
-                far,
+                fov_y, aspect_ratio, near, far,
             },
             view: Mat4::IDENTITY,
             position: Vec3::ZERO,
@@ -126,12 +123,7 @@ impl Camera {
     ) -> Self {
         Self {
             projection: CameraProjection::Orthographic {
-                left,
-                right,
-                bottom,
-                top,
-                near,
-                far,
+                left, right, bottom, top, near, far,
             },
             view: Mat4::IDENTITY,
             position: Vec3::ZERO,
@@ -151,18 +143,10 @@ impl Camera {
     pub fn projection_matrix(&self) -> Mat4 {
         match self.projection {
             CameraProjection::Perspective {
-                fov_y,
-                aspect_ratio,
-                near,
-                far,
+                fov_y, aspect_ratio, near, far,
             } => Mat4::perspective_rh(fov_y, aspect_ratio, near, far),
             CameraProjection::Orthographic {
-                left,
-                right,
-                bottom,
-                top,
-                near,
-                far,
+                left, right, bottom, top, near, far,
             } => Mat4::orthographic_rh(left, right, bottom, top, near, far),
             CameraProjection::Custom(m) => m,
         }
@@ -202,8 +186,7 @@ impl Camera {
         if let CameraProjection::Perspective {
             aspect_ratio: ref mut ar,
             ..
-        } = self.projection
-        {
+        } = self.projection {
             *ar = aspect_ratio;
         }
     }
@@ -214,8 +197,7 @@ impl Camera {
     pub fn set_fov_y(&mut self, fov_y: f32) {
         if let CameraProjection::Perspective {
             fov_y: ref mut fov, ..
-        } = self.projection
-        {
+        } = self.projection {
             *fov = fov_y;
         }
     }

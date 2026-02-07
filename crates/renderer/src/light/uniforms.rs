@@ -26,21 +26,18 @@ pub struct CameraUniforms {
     pub view_proj: [[f32; 4]; 4],
     /// Camera position in world space (12 bytes).
     pub camera_pos: [f32; 3],
-    /// Padding for std140 alignment (4 bytes).
-    pub _pad: f32,
 }
 
 impl Default for CameraUniforms {
     fn default() -> Self {
         Self {
             view_proj: [
-                [1.0, 0.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0, 0.0],
-                [0.0, 0.0, 1.0, 0.0],
-                [0.0, 0.0, 0.0, 1.0],
+                [ 1.0, 0.0, 0.0, 0.0 ],
+                [ 0.0, 1.0, 0.0, 0.0 ],
+                [ 0.0, 0.0, 1.0, 0.0 ],
+                [ 0.0, 0.0, 0.0, 1.0 ],
             ],
-            camera_pos: [0.0, 0.0, 0.0],
-            _pad: 0.0,
+            camera_pos: [ 0.0, 0.0, 0.0 ],
         }
     }
 }
@@ -56,7 +53,6 @@ impl CameraUniforms {
         Self {
             view_proj: camera.view_projection().to_cols_array_2d(),
             camera_pos: camera.position.to_array(),
-            _pad: 0.0,
         }
     }
 }
@@ -138,7 +134,6 @@ pub struct GpuLight {
     // vec4: spot params + padding
     pub spot_scale: f32,
     pub spot_offset: f32,
-    pub _pad: [f32; 2],
 }
 
 impl Default for GpuLight {
@@ -152,7 +147,6 @@ impl Default for GpuLight {
             intensity: 0.0, // Disabled by default
             spot_scale: 1.0,
             spot_offset: 0.0,
-            _pad: [0.0, 0.0],
         }
     }
 }
@@ -178,7 +172,6 @@ impl GpuLight {
             intensity: desc.intensity,
             spot_scale: 1.0,
             spot_offset: 0.0,
-            _pad: [0.0, 0.0],
         }
     }
 
@@ -199,7 +192,6 @@ impl GpuLight {
             intensity: desc.intensity,
             spot_scale: 1.0,
             spot_offset: 0.0,
-            _pad: [0.0, 0.0],
         }
     }
 
@@ -235,7 +227,6 @@ impl GpuLight {
             intensity: desc.intensity,
             spot_scale,
             spot_offset,
-            _pad: [0.0, 0.0],
         }
     }
 
@@ -264,7 +255,6 @@ pub struct LightArrayUniforms {
 
     // vec4: light count + padding
     pub light_count: u32,
-    pub _pad: [u32; 3],
 }
 
 impl Default for LightArrayUniforms {
@@ -274,7 +264,6 @@ impl Default for LightArrayUniforms {
             ambient_color: [1.0, 1.0, 1.0],
             ambient_intensity: 0.03,
             light_count: 0,
-            _pad: [0, 0, 0],
         }
     }
 }
