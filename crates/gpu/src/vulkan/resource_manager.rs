@@ -7,6 +7,8 @@ use std::{
     sync::Arc,
 };
 
+use log::debug;
+
 use crate::{
     allocate,
     gpu::ResourceManager,
@@ -393,7 +395,10 @@ impl ResourceManager for VulkanResourceManager {
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .initial_layout(vk::ImageLayout::UNDEFINED);
 
+        let debug_name = texture_desc.debug_name.as_deref().unwrap_or("Unnamed Texture");
+
         let image = unsafe { self.device.handles.device.create_image(&image_create_info, None)? };
+        debug!("create_texture '{}': vkCreateImage ok", debug_name);
 
         let mut allocator = self.device.allocator.write().unwrap();
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
@@ -402,6 +407,8 @@ impl ResourceManager for VulkanResourceManager {
             layout: allocate::MemoryLayout::Tiled,
             scheme: allocate::AllocationScheme::ManagedImage(image),
         })?;
+        debug!("create_texture '{}': allocated {} bytes", debug_name, allocation.size());
+        drop(allocator);
 
         unsafe {
             self.device.handles.device.bind_image_memory(
@@ -410,6 +417,7 @@ impl ResourceManager for VulkanResourceManager {
                 allocation.offset() as _,
             )?
         };
+        debug!("create_texture '{}': bound image memory", debug_name);
 
         let image_view_create_info = vk::ImageViewCreateInfo::default()
             .image(image)
@@ -424,6 +432,7 @@ impl ResourceManager for VulkanResourceManager {
             });
 
         let image_view = unsafe { self.device.handles.device.create_image_view(&image_view_create_info, None)? };
+        debug!("create_texture '{}': created image view", debug_name);
 
         // Allocate in registry, returning generational handle
         let mut resources = self.device.resources.write().unwrap();
@@ -436,6 +445,8 @@ impl ResourceManager for VulkanResourceManager {
             _debug_name: texture_desc.debug_name.clone(),
             swapchain_image: false,
         });
+        debug!("create_texture '{}': inserted into slotmap (index {})", debug_name, key.data().as_ffi() as u32);
+        drop(resources);
 
         // Auto-register non-depth textures in the bindless descriptor buffer
         // Depth textures are not registered as they're typically used as attachments, not sampled
@@ -450,6 +461,7 @@ impl ResourceManager for VulkanResourceManager {
                 image_view,
                 vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
             );
+            debug!("create_texture '{}': wrote bindless descriptor at index {}", debug_name, index);
         }
 
         Ok(types::Handle::new(key))

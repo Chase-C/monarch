@@ -3,24 +3,20 @@
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use monarch_gpu::{
-    Api, BindGroup, BindGroupLayout, Buffer, Handle,
-    traits::{Dispatcher, Instance as GpuRenderer, ResourceManager, Swapchain},
+    Api, Buffer, Handle,
+    traits::{ Instance, ResourceManager, Swapchain},
     types::{
-        commands::{BindGroupDesc, Binding},
-        device::{DeviceCreateDesc, DispatchCapabilities, DispatcherDesc, RendererCreateDesc},
         presentation::{CommandBufferDesc, PresentMode, SwapchainCreateDesc},
         primitives::{DeviceType, Extent2D},
         rendering::{BufferUsage, ImageFormat},
-        shaders::{BindGroupLayoutDesc, BindingLayout, BindingType, ShaderStage},
         BufferDesc, MemoryLocation,
     },
 };
 
-use crate::light::{CameraUniforms, LightArrayUniforms, ModelUniforms};
-
 use crate::{
     error::{MaterialError, RenderError},
     frame::Frame,
+    light::{CameraUniforms, LightArrayUniforms, ModelUniforms},
     material::{Material, MaterialCompiler, MaterialDesc},
     mesh::{Mesh, MeshDesc, MeshError, MeshIndices, VertexFormat},
 };
@@ -70,7 +66,10 @@ pub trait Renderer {
     ///
     /// Compiles the material into GPU resources: shader pipeline, uniform buffer,
     /// and bind groups. The resulting material can be used with `RenderPass::draw_mesh`.
-    fn create_material(&mut self, desc: &MaterialDesc) -> Result<Material, MaterialError>;
+    fn create_material(
+        &mut self,
+        desc: &MaterialDesc,
+    ) -> Result<Material, MaterialError>;
 }
 
 /// Default high-level renderer wrapping monarch-gpu components.
@@ -98,30 +97,16 @@ pub trait Renderer {
 /// }
 /// ```
 pub struct DefaultRenderer<A: Api> {
-    /// Underlying API renderer for device/surface management.
-    renderer: A::Instance,
-    /// Resource manager for creating GPU resources.
+    instance: A::Instance,
     resource_manager: A::ResourceManager,
-    /// Swapchain for presentation.
     swapchain: A::Swapchain,
-    /// Primary dispatcher for graphics + present.
     dispatcher: A::Dispatcher,
-    /// Surface for window presentation.
     surface: A::Surface,
-    /// Material compiler for shader generation and caching.
     material_compiler: MaterialCompiler,
 
-    // Uniform buffer management (set 2)
-    /// Bind group layout for renderer uniforms (set 2).
-    scene_bind_group_layout: Handle<BindGroupLayout>,
-    /// Camera uniform buffer (binding 0: view-projection, camera position).
     camera_buffer: Handle<Buffer>,
-    /// Light uniform buffer (binding 1: lights array).
     light_buffer: Handle<Buffer>,
-    /// Model uniform buffer (binding 2: model matrix, normal matrix).
     model_buffer: Handle<Buffer>,
-    /// Scene bind group containing all three buffers.
-    scene_bind_group: Handle<BindGroup>,
 
     // GPU-driven rendering infrastructure
     /// Manager for indirect draw command buffers.
@@ -189,13 +174,12 @@ impl<A: Api> DefaultRenderer<A> {
             .display_handle()
             .map_err(|e| RenderError::InitializationFailed(e.to_string()))?;
 
-        let renderer = A::initialize(
-            RendererCreateDesc::default()
-                .application_name(desc.application_name)
-                .application_version(desc.application_version)
-                .raw_display_handle(Some(display_handle.as_raw()))
-                .enable_validation(desc.enable_validation),
-        )
+        let renderer = A::initialize(monarch_gpu::InstanceCreateDesc {
+            application_name: desc.application_name,
+            application_version: desc.application_version,
+            raw_display_handle: Some(display_handle.as_raw()),
+            enable_validation: desc.enable_validation,
+        })
         .map_err(|e| RenderError::InitializationFailed(e.to_string()))?;
 
         // 2. Create surface
@@ -216,117 +200,101 @@ impl<A: Api> DefaultRenderer<A> {
 
         // 4. Create device with graphics + present dispatcher
         let device_resources = renderer
-            .create_device(
-                DeviceCreateDesc::default()
-                    .device_id(device_details.device_id)
-                    .dispatcher_descs(&[DispatcherDesc::default()
-                        .capabilities(DispatchCapabilities::Graphics | DispatchCapabilities::Present)]),
-            )
+            .create_device(monarch_gpu::DeviceCreateDesc {
+                device_id: device_details.device_id,
+                dispatcher_descs: &[
+                    monarch_gpu::DispatcherDesc {
+                        capabilities: monarch_gpu::DispatchCapabilities::Graphics
+                        | monarch_gpu::DispatchCapabilities::Present
+                        | monarch_gpu::DispatchCapabilities::Transfer,
+                        priority: monarch_gpu::Priority::Medium,
+                    }
+                ],
+                ..Default::default()
+            })
             .map_err(|e| RenderError::DeviceCreationFailed(e.to_string()))?;
 
         let mut resource_manager = device_resources.resource_manager;
-        let dispatcher = device_resources
-            .dispatchers
+        let dispatcher = device_resources.dispatchers
             .into_iter()
             .next()
             .ok_or_else(|| RenderError::DeviceCreationFailed("No dispatcher created".into()))?;
 
         // 5. Create swapchain
         let swapchain = renderer
-            .create_swapchain(
-                SwapchainCreateDesc::new(resource_manager.clone(), surface.clone())
-                    .image_count(desc.image_count)
-                    .present_mode(desc.present_mode)
-                    .extent(desc.extent),
-            )
+            .create_swapchain(monarch_gpu::SwapchainCreateDesc {
+                image_count: desc.image_count,
+                present_mode: desc.present_mode,
+                extent: desc.extent,
+                resource_manager: resource_manager.clone(),
+                surface: surface.clone(),
+                format: monarch_gpu::ImageFormat::B8G8R8A8SRGB,
+                usage: monarch_gpu::ImageUsage::ColorAttachment,
+                old_swapchain: None,
+            })
             .map_err(|e| RenderError::SwapchainCreationFailed(e.to_string()))?;
 
         let material_compiler = MaterialCompiler::new()
             .map_err(|e| RenderError::InitializationFailed(e.to_string()))?;
 
-        // Create bind group layout (set 2)
-        // binding 0: CameraUniforms (vertex + fragment for view-proj and camera pos)
-        // binding 1: LightArrayUniforms (fragment only for lighting)
-        // binding 2: ModelUniforms (vertex + fragment for model and normal matrices)
-        let scene_bind_group_layout = resource_manager
-            .create_bind_group_layout(
-                &BindGroupLayoutDesc::default().bindings(&[
-                    // Camera uniforms: view-projection and camera position
-                    BindingLayout::default()
-                        .binding_type(BindingType::UniformBuffer)
-                        .count(1)
-                        .shader_stage(ShaderStage::Vertex | ShaderStage::Fragment),
-                    // Light uniforms: light array
-                    BindingLayout::default()
-                        .binding_type(BindingType::UniformBuffer)
-                        .count(1)
-                        .shader_stage(ShaderStage::Fragment),
-                    // Model uniforms: model and normal matrices
-                    BindingLayout::default()
-                        .binding_type(BindingType::UniformBuffer)
-                        .count(1)
-                        .shader_stage(ShaderStage::Vertex | ShaderStage::Fragment),
-                ]),
-            )
-            .map_err(|e| RenderError::InitializationFailed(e.to_string()))?;
-
-        // Create camera uniform buffer (binding 0)
+        // Create camera buffer
         let camera_buffer = resource_manager
-            .create_buffer(
-                &BufferDesc::default()
-                    .debug_name("camera uniforms")
-                    .size(CameraUniforms::size())
-                    .usage(BufferUsage::Uniform)
-                    .location(MemoryLocation::CpuToGpu),
-            )
+            .create_buffer(&monarch_gpu::BufferDesc {
+                debug_name: Some("camera_storage".to_string()),
+                size: CameraUniforms::size(),
+                usage: monarch_gpu::BufferUsage::Storage,
+                location: monarch_gpu::MemoryLocation::CpuToGpu,
+                ..Default::default()
+            })
             .map_err(|e| RenderError::InitializationFailed(e.to_string()))?;
 
         // Initialize camera buffer with defaults
         resource_manager
-            .copy_slice_to_buffer(camera_buffer, &[CameraUniforms::default()])
+            .copy_slice_to_buffer(monarch_gpu::SliceToBufferCopyDesc {
+                slice: &[CameraUniforms::default()],
+                buffer: camera_buffer,
+                offset: 0,
+            })
             .map_err(|e| RenderError::InitializationFailed(e.to_string()))?;
 
         // Create light uniform buffer (binding 1)
         let light_buffer = resource_manager
-            .create_buffer(
-                &BufferDesc::default()
-                    .debug_name("light uniforms")
-                    .size(LightArrayUniforms::size())
-                    .usage(BufferUsage::Uniform)
-                    .location(MemoryLocation::CpuToGpu),
-            )
+            .create_buffer(&BufferDesc {
+                debug_name: Some("light_storage".to_string()),
+                size: LightArrayUniforms::size(),
+                usage: monarch_gpu::BufferUsage::Storage,
+                location: monarch_gpu::MemoryLocation::CpuToGpu,
+                ..Default::default()
+            })
             .map_err(|e| RenderError::InitializationFailed(e.to_string()))?;
 
         // Initialize light buffer with defaults (no lights, ambient only)
         resource_manager
-            .copy_slice_to_buffer(light_buffer, &[LightArrayUniforms::default()])
+            .copy_slice_to_buffer(monarch_gpu::SliceToBufferCopyDesc {
+                slice: &[LightArrayUniforms::default()],
+                buffer: light_buffer,
+                offset: 0,
+            })
             .map_err(|e| RenderError::InitializationFailed(e.to_string()))?;
 
         // Create model uniform buffer (binding 2)
         let model_buffer = resource_manager
-            .create_buffer(
-                &BufferDesc::default()
-                    .debug_name("model uniforms")
-                    .size(ModelUniforms::size())
-                    .usage(BufferUsage::Uniform)
-                    .location(MemoryLocation::CpuToGpu),
-            )
+            .create_buffer(&BufferDesc {
+                debug_name: Some("model_storage".to_string()),
+                size: ModelUniforms::size(),
+                usage: monarch_gpu::BufferUsage::Storage,
+                location: monarch_gpu::MemoryLocation::CpuToGpu,
+                ..Default::default()
+            })
             .map_err(|e| RenderError::InitializationFailed(e.to_string()))?;
 
         // Initialize model buffer with identity
         resource_manager
-            .copy_slice_to_buffer(model_buffer, &[ModelUniforms::default()])
-            .map_err(|e| RenderError::InitializationFailed(e.to_string()))?;
-
-        // Create bind group with all three buffers
-        let scene_bind_group = resource_manager
-            .create_bind_group(
-                &BindGroupDesc::new(scene_bind_group_layout).bindings(&[
-                    Binding::UniformBuffer(camera_buffer),
-                    Binding::UniformBuffer(light_buffer),
-                    Binding::UniformBuffer(model_buffer),
-                ]),
-            )
+            .copy_slice_to_buffer(monarch_gpu::SliceToBufferCopyDesc {
+                slice: &[ModelUniforms::default()],
+                buffer: model_buffer,
+                offset: 0,
+            })
             .map_err(|e| RenderError::InitializationFailed(e.to_string()))?;
 
         // Initialize GPU-driven rendering infrastructure
@@ -344,53 +312,51 @@ impl<A: Api> DefaultRenderer<A> {
         // Create scene data buffers (double-buffered)
         let scene_data_size = std::mem::size_of::<SceneDataGpu>();
         let scene_data_buffers = [
-            resource_manager.create_buffer(
-                &BufferDesc::default()
-                    .debug_name("scene_data[0]")
-                    .size(scene_data_size)
-                    .usage(BufferUsage::Uniform | BufferUsage::Storage)
-                    .location(MemoryLocation::CpuToGpu),
-            ).map_err(|e| RenderError::InitializationFailed(e.to_string()))?,
-            resource_manager.create_buffer(
-                &BufferDesc::default()
-                    .debug_name("scene_data[1]")
-                    .size(scene_data_size)
-                    .usage(BufferUsage::Uniform | BufferUsage::Storage)
-                    .location(MemoryLocation::CpuToGpu),
-            ).map_err(|e| RenderError::InitializationFailed(e.to_string()))?,
+            resource_manager.create_buffer(&monarch_gpu::BufferDesc {
+                debug_name: Some("scene_data[0]".to_string()),
+                size: scene_data_size,
+                usage: BufferUsage::Storage,
+                location: MemoryLocation::CpuToGpu,
+                scheme: monarch_gpu::BufferScheme::Managed,
+            }).map_err(|e| RenderError::InitializationFailed(e.to_string()))?,
+            resource_manager.create_buffer(&BufferDesc {
+                debug_name: Some("scene_data[1]".to_string()),
+                size: scene_data_size,
+                usage: BufferUsage::Storage,
+                location: MemoryLocation::CpuToGpu,
+                scheme: monarch_gpu::BufferScheme::Managed,
+            }).map_err(|e| RenderError::InitializationFailed(e.to_string()))?,
         ];
 
         // Create transform buffers (double-buffered, sized for max draws)
         let transform_size = std::mem::size_of::<glam::Mat4>() * indirect_manager.max_draws() as usize;
         let transform_buffers = [
-            resource_manager.create_buffer(
-                &BufferDesc::default()
-                    .debug_name("transforms[0]")
-                    .size(transform_size)
-                    .usage(BufferUsage::Storage)
-                    .location(MemoryLocation::CpuToGpu),
-            ).map_err(|e| RenderError::InitializationFailed(e.to_string()))?,
-            resource_manager.create_buffer(
-                &BufferDesc::default()
-                    .debug_name("transforms[1]")
-                    .size(transform_size)
-                    .usage(BufferUsage::Storage)
-                    .location(MemoryLocation::CpuToGpu),
-            ).map_err(|e| RenderError::InitializationFailed(e.to_string()))?,
+            resource_manager.create_buffer(&monarch_gpu::BufferDesc {
+                debug_name: Some("transforms[0]".to_string()),
+                size: transform_size,
+                usage: BufferUsage::Storage,
+                location: MemoryLocation::CpuToGpu,
+                scheme: monarch_gpu::BufferScheme::Managed,
+            }).map_err(|e| RenderError::InitializationFailed(e.to_string()))?,
+            resource_manager.create_buffer(&BufferDesc {
+                debug_name: Some("transforms[1]".to_string()),
+                size: transform_size,
+                usage: BufferUsage::Storage,
+                location: MemoryLocation::CpuToGpu,
+                scheme: monarch_gpu::BufferScheme::Managed,
+            }).map_err(|e| RenderError::InitializationFailed(e.to_string()))?,
         ];
 
         Ok(Self {
-            renderer,
+            instance: renderer,
             resource_manager,
             swapchain,
             dispatcher,
             surface,
             material_compiler,
-            scene_bind_group_layout,
             camera_buffer,
             light_buffer,
             model_buffer,
-            scene_bind_group,
             indirect_manager,
             culling_pass,
             scene_data_buffers,
@@ -401,22 +367,7 @@ impl<A: Api> DefaultRenderer<A> {
 
     /// Access the underlying GPU API renderer.
     pub fn gpu_renderer(&self) -> &A::Instance {
-        &self.renderer
-    }
-
-    /// Get the scene bind group layout for pipeline creation.
-    ///
-    /// This layout is used for set 2 in material pipelines, containing:
-    /// - binding 0: CameraUniforms (view-projection, camera position)
-    /// - binding 1: LightArrayUniforms (lights)
-    /// - binding 2: ModelUniforms (model matrix, normal matrix)
-    pub fn scene_bind_group_layout(&self) -> Handle<BindGroupLayout> {
-        self.scene_bind_group_layout
-    }
-
-    /// Get the scene bind group for draw commands.
-    pub fn scene_bind_group(&self) -> Handle<BindGroup> {
-        self.scene_bind_group
+        &self.instance
     }
 
     /// Update camera uniforms (view-projection matrix, camera position).
@@ -503,8 +454,7 @@ impl<A: Api> Renderer for DefaultRenderer<A> {
     type Api = A;
 
     fn begin_frame(&self) -> Result<Frame<'_, A>, RenderError> {
-        let span = self
-            .dispatcher
+        let span = self.dispatcher
             .begin_span(CommandBufferDesc::default().swapchain(Some(self.swapchain.clone())))
             .map_err(|e| RenderError::FrameBeginFailed(e.to_string()))?;
 
@@ -525,7 +475,7 @@ impl<A: Api> Renderer for DefaultRenderer<A> {
 
     fn recreate_swapchain(&mut self, extent: Extent2D<u32>) -> Result<(), RenderError> {
         let new_swapchain = self
-            .renderer
+            .instance
             .create_swapchain(
                 SwapchainCreateDesc::new(self.resource_manager.clone(), self.surface.clone())
                     .extent(extent)
@@ -553,39 +503,34 @@ impl<A: Api> Renderer for DefaultRenderer<A> {
             return Err(MeshError::EmptyVertices);
         }
 
-        // Create vertex buffer
-        let vb_size = desc.vertices.len() * V::stride() as usize;
-        let mut vb_desc = BufferDesc::default()
-            .size(vb_size)
-            .usage(BufferUsage::Vertex)
-            .location(MemoryLocation::CpuToGpu);
-
-        if let Some(name) = desc.debug_name {
-            vb_desc = vb_desc.debug_name(format!("{} vertices", name));
-        }
-
-        let vertex_buffer = self
-            .resource_manager
-            .create_buffer(&vb_desc)
+        let vertex_buffer = self.resource_manager
+            .create_buffer(&monarch_gpu::BufferDesc {
+                debug_name: desc.debug_name.map(|name| format!("{} vertices", name)),
+                size: desc.vertices.len() * V::stride() as usize,
+                usage: BufferUsage::Storage,
+                location: MemoryLocation::CpuToGpu,
+                scheme: monarch_gpu::BufferScheme::Managed,
+            })
             .map_err(|e| MeshError::VertexBufferCreation(e.to_string()))?;
 
         self.resource_manager
-            .copy_slice_to_buffer(vertex_buffer, desc.vertices)
+            .copy_slice_to_buffer(monarch_gpu::SliceToBufferCopyDesc {
+                slice: &desc.vertices,
+                buffer: vertex_buffer,
+                offset: 0,
+            })
             .map_err(|e| MeshError::VertexBufferCreation(e.to_string()))?;
 
         // Create index buffer if present
         let index_buffer = if let Some(indices) = desc.indices {
-            let ib_size = indices.byte_size();
-            let mut ib_desc = BufferDesc::default()
-                .size(ib_size)
-                .usage(BufferUsage::Index)
-                .location(MemoryLocation::CpuToGpu);
-            if let Some(name) = desc.debug_name {
-                ib_desc = ib_desc.debug_name(format!("{} indices", name));
-            }
-            let ib = self
-                .resource_manager
-                .create_buffer(&ib_desc)
+            let ib = self.resource_manager
+                .create_buffer(&monarch_gpu::BufferDesc {
+                    debug_name: desc.debug_name.map(|name| format!("{} indices", name)),
+                    size: indices.byte_size(),
+                    usage: monarch_gpu::BufferUsage::Index,
+                    location: monarch_gpu::MemoryLocation::CpuToGpu,
+                    scheme: monarch_gpu::BufferScheme::Managed,
+                })
                 .map_err(|e| MeshError::IndexBufferCreation(e.to_string()))?;
 
             match indices {

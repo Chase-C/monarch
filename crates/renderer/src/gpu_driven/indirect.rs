@@ -5,7 +5,7 @@
 use std::mem::size_of;
 
 use monarch_gpu::{
-    monarch::ResourceManager,
+    gpu::ResourceManager,
     types::{self, Handle, BufferUsage, MemoryLocation},
 };
 

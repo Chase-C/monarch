@@ -251,13 +251,25 @@ impl BindlessDescriptors {
         index: u32,
         sampler: vk::Sampler,
     ) {
+        assert!(
+            index < self.properties.num_samplers,
+            "Sampler index {} out of bounds (max {})",
+            index, self.properties.num_samplers
+        );
+
         let descriptor_info = vk::DescriptorGetInfoEXT::default()
             .ty(vk::DescriptorType::SAMPLER)
             .data(vk::DescriptorDataEXT { p_sampler: &sampler });
-        
+
         let offset = self.sampler_offset as usize
             + (index as usize * self.properties.sampler_size);
-        
+
+        debug_assert!(
+            offset + self.properties.sampler_size <= self.sampler_and_images.size as usize,
+            "Sampler write at index {} overflows buffer (offset {} + size {} > buffer size {})",
+            index, offset, self.properties.sampler_size, self.sampler_and_images.size
+        );
+
         unsafe {
             let dst = self.sampler_and_images.mapped_slab.base_ptr_mut().add(offset);
             ext.get_descriptor(
@@ -274,10 +286,16 @@ impl BindlessDescriptors {
         image_view: vk::ImageView,
         layout: vk::ImageLayout,
     ) {
+        assert!(
+            index < self.properties.num_images,
+            "Image index {} out of bounds (max {})",
+            index, self.properties.num_images
+        );
+
         let image_info = vk::DescriptorImageInfo::default()
             .image_view(image_view)
             .image_layout(layout);
-        
+
         let sampled_descriptor_info = vk::DescriptorGetInfoEXT::default()
             .ty(vk::DescriptorType::SAMPLED_IMAGE)
             .data(vk::DescriptorDataEXT { p_sampled_image: &image_info });
@@ -285,13 +303,24 @@ impl BindlessDescriptors {
         let storage_descriptor_info = vk::DescriptorGetInfoEXT::default()
             .ty(vk::DescriptorType::STORAGE_IMAGE)
             .data(vk::DescriptorDataEXT { p_storage_image: &image_info });
-        
+
         let sampled_offset = self.sampled_image_offset as usize
             + (index as usize * self.properties.sampled_image_size);
-        
+
         let storage_offset = self.storage_image_offset as usize
             + (index as usize * self.properties.storage_image_size);
-        
+
+        debug_assert!(
+            sampled_offset + self.properties.sampled_image_size <= self.sampler_and_images.size as usize,
+            "Sampled image write at index {} overflows buffer (offset {} + size {} > buffer size {})",
+            index, sampled_offset, self.properties.sampled_image_size, self.sampler_and_images.size
+        );
+        debug_assert!(
+            storage_offset + self.properties.storage_image_size <= self.storage_images.size as usize,
+            "Storage image write at index {} overflows buffer (offset {} + size {} > buffer size {})",
+            index, storage_offset, self.properties.storage_image_size, self.storage_images.size
+        );
+
         unsafe {
             let sampled_dst = self.sampler_and_images.mapped_slab.base_ptr_mut().add(sampled_offset);
             let storage_dst = self.storage_images.mapped_slab.base_ptr_mut().add(storage_offset);
@@ -302,7 +331,7 @@ impl BindlessDescriptors {
             );
             ext.get_descriptor(
                 &storage_descriptor_info,
-                std::slice::from_raw_parts_mut(storage_dst, self.properties.sampled_image_size),
+                std::slice::from_raw_parts_mut(storage_dst, self.properties.storage_image_size),
             );
         }
     }
@@ -318,12 +347,24 @@ impl BindlessDescriptors {
             return; // Acceleration structures not supported
         };
 
+        assert!(
+            index < self.properties.num_acceleration_structures,
+            "Acceleration structure index {} out of bounds (max {})",
+            index, self.properties.num_acceleration_structures
+        );
+
         let descriptor_info = vk::DescriptorGetInfoEXT::default()
             .ty(vk::DescriptorType::ACCELERATION_STRUCTURE_KHR)
             .data(vk::DescriptorDataEXT { acceleration_structure: accel_struct_address });
 
         let offset = self.accel_struct_offset as usize
             + (index as usize * self.properties.acceleration_structure_size);
+
+        debug_assert!(
+            offset + self.properties.acceleration_structure_size <= accel_buffer.size as usize,
+            "Acceleration structure write at index {} overflows buffer (offset {} + size {} > buffer size {})",
+            index, offset, self.properties.acceleration_structure_size, accel_buffer.size
+        );
 
         unsafe {
             let dst = accel_buffer.mapped_slab.base_ptr_mut().add(offset);
@@ -382,7 +423,7 @@ impl DescriptorBufferProperties {
         const MAX_ACCELERATION_STRUCTURES: u32 = 64;
 
         let num_samplers = props.max_sampler_descriptor_buffer_bindings.min(MAX_SAMPLERS);
-        let num_images = props.max_resource_descriptor_buffer_bindings.min(MAX_IMAGES);
+        let num_images = props.max_resource_descriptor_buffer_range.min(MAX_IMAGES as u64).min(u32::MAX as u64) as u32;
 
         let samplers = sampler_descs
             .unwrap_or(&DEFAULT_SAMPLERS)

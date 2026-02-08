@@ -58,7 +58,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             let window = event_loop.create_window(window_attrs).unwrap();
             let renderer = A::initialize(
-                monarch_gpu::RendererCreateDesc {
+                monarch_gpu::InstanceCreateDesc {
                     application_name: title,
                     application_version: 1,
                     raw_display_handle: Some(window.display_handle().unwrap().as_raw()),

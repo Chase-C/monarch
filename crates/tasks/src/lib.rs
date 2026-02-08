@@ -40,7 +40,6 @@ macro_rules! par {
 pub mod task;
 pub use task::Task;
 
-#[derive(monarch_builder_macro::ChainableBuilder)]
 pub struct LoopConfig {
     pub target_frame_time: Duration,
     pub max_frame_time: Duration,

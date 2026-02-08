@@ -1,7 +1,7 @@
 use log::{LevelFilter, debug, info};
 
 use monarch_gpu::traits::*;
-use monarch_gpu::types::PushData;
+use monarch_gpu::types::{IndirectDrawIndexedCommand, PushData};
 
 use glam::{Mat4, Quat, Vec3};
 use raw_window_handle::HasDisplayHandle;
@@ -12,7 +12,7 @@ use winit::{
     window::Window,
 };
 
-const INSTANCE_COUNT: u32 = 500;
+const INSTANCE_COUNT: u32 = 750;
 
 // Per-instance data (80 bytes, indexed by gl_InstanceIndex)
 #[repr(C)]
@@ -47,17 +47,6 @@ struct ViewProjBuffer {
     matrix: [[f32; 4]; 4],
 }
 
-// Vulkan DrawIndexedIndirectCommand (20 bytes)
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct DrawIndexedIndirectCommand {
-    index_count: u32,
-    instance_count: u32,
-    first_index: u32,
-    vertex_offset: i32,
-    first_instance: u32,
-}
-
 /// Generate cube vertices (8 unique vertices)
 fn make_cube_vertices(size: f32) -> Vec<Vertex> {
     let half = size / 2.0;
@@ -78,18 +67,12 @@ fn make_cube_vertices(size: f32) -> Vec<Vertex> {
 /// Generate cube indices (36 indices for 12 triangles)
 fn make_cube_indices() -> Vec<u32> {
     vec![
-        // Front face
-        0, 1, 2, 2, 3, 0,
-        // Right face
-        1, 5, 6, 6, 2, 1,
-        // Back face
-        5, 4, 7, 7, 6, 5,
-        // Left face
-        4, 0, 3, 3, 7, 4,
-        // Top face
-        3, 2, 6, 6, 7, 3,
-        // Bottom face
-        4, 5, 1, 1, 0, 4,
+        0, 1, 2, 2, 3, 0, // Front face
+        1, 5, 6, 6, 2, 1, // Right face
+        5, 4, 7, 7, 6, 5, // Back face
+        4, 0, 3, 3, 7, 4, // Left face
+        3, 2, 6, 6, 7, 3, // Top face
+        4, 5, 1, 1, 0, 4, // Bottom face
     ]
 }
 
@@ -152,10 +135,10 @@ fn generate_instances(count: u32) -> Vec<InstanceData> {
 }
 
 /// Generate indirect draw commands (one per instance)
-fn generate_draw_commands(count: u32) -> Vec<DrawIndexedIndirectCommand> {
+fn generate_draw_commands(count: u32) -> Vec<IndirectDrawIndexedCommand> {
     (0..count)
         .map(|i| {
-            DrawIndexedIndirectCommand {
+            IndirectDrawIndexedCommand {
                 index_count: 36,    // 12 triangles * 3 indices
                 instance_count: 1,  // One instance per command
                 first_index: 0,
@@ -200,17 +183,17 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .with_resizable(false);
 
             let window = event_loop.create_window(window_attrs).unwrap();
-            let renderer = A::initialize(
-                monarch_gpu::RendererCreateDesc {
+            let instance = A::initialize(
+                monarch_gpu::InstanceCreateDesc {
                     application_name: title,
                     application_version: 1,
                     raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
                     ..Default::default()
                 })
-                .expect("Failed to initialize Vulkan renderer");
+                .expect("Failed to initialize Vulkan instance");
 
-            let surface = renderer.create_surface(&window).expect("Failed to create surface");
-            let device_details = renderer
+            let surface = instance.create_surface(&window).expect("Failed to create surface");
+            let device_details = instance
                 .enumerate_devices(Some(&surface))
                 .expect("Failed to enumerate devices");
             let device_id = device_details.iter().next().map(|details| details.device_id);
@@ -218,7 +201,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let monarch_gpu::DeviceResources {
                 mut resource_manager,
                 dispatchers,
-            } = renderer
+            } = instance
                 .create_device(monarch_gpu::DeviceCreateDesc {
                     device_id: device_id.unwrap(),
                     dispatcher_descs: &[
@@ -236,7 +219,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             let dispatcher = dispatchers.into_iter().next().unwrap();
 
-            let swapchain = renderer
+            let swapchain = instance
                 .create_swapchain({
                     let mut desc = monarch_gpu::SwapchainCreateDesc::new(
                         resource_manager.clone(),
@@ -332,7 +315,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let draw_buffer = resource_manager
                 .create_buffer(&monarch_gpu::BufferDesc {
                     debug_name: Some("draw_commands".to_string()),
-                    size: draw_commands.len() * std::mem::size_of::<DrawIndexedIndirectCommand>(),
+                    size: draw_commands.len() * std::mem::size_of::<IndirectDrawIndexedCommand>(),
                     usage: monarch_gpu::BufferUsage::Storage | monarch_gpu::BufferUsage::Indirect,
                     location: monarch_gpu::MemoryLocation::CpuToGpu,
                     ..Default::default()
@@ -550,7 +533,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                         count_buffer: state.count_buffer,
                         count_offset: 0,
                         max_draw_count: INSTANCE_COUNT,
-                        stride: std::mem::size_of::<DrawIndexedIndirectCommand>() as u32,
+                        stride: std::mem::size_of::<IndirectDrawIndexedCommand>() as u32,
                         index_buffer: Some(state.index_buffer),
                     })
                     .expect("Failed to draw indirect");

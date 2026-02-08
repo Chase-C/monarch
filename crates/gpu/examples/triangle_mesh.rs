@@ -34,17 +34,17 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .with_resizable(false);
 
             let window = event_loop.create_window(window_attrs).unwrap();
-            let renderer = A::initialize(
-                monarch_gpu::RendererCreateDesc {
+            let instance = A::initialize(
+                monarch_gpu::InstanceCreateDesc {
                     application_name: title,
                     application_version: 1,
                     raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
                     ..Default::default()
                 })
-                .expect("Failed to initialize Vulkan renderer");
+                .expect("Failed to initialize Vulkan instance");
 
-            let surface = renderer.create_surface(&window).expect("Failed to create surface");
-            let device_details = renderer
+            let surface = instance.create_surface(&window).expect("Failed to create surface");
+            let device_details = instance
                 .enumerate_devices(Some(&surface))
                 .expect("Failed to enumerate devices");
             let device_id = device_details.iter().next().map(|details| details.device_id);
@@ -52,7 +52,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let monarch_gpu::DeviceResources {
                 mut resource_manager,
                 dispatchers,
-            } = renderer
+            } = instance
                 .create_device(monarch_gpu::DeviceCreateDesc {
                     device_id: device_id.unwrap(),
                     dispatcher_descs: &[
@@ -73,7 +73,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             info!("Mesh shaders are available and enabled on this device");
 
-            let swapchain = renderer
+            let swapchain = instance
                 .create_swapchain({
                     let mut desc = monarch_gpu::SwapchainCreateDesc::new(
                         resource_manager.clone(),

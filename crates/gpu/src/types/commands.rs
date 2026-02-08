@@ -104,6 +104,52 @@ pub struct ComputeIndirectDispatchDesc {
     pub indirect_offset: u64,
 }
 
+// ============================================================================
+// Indirect Command Buffer Structs
+// ============================================================================
+//
+// These structs define GPU buffer layouts for indirect draw/dispatch commands.
+// They match the Vulkan specification exactly and can be used directly when
+// populating indirect command buffers.
+
+/// GPU buffer layout for indexed indirect draw commands.
+///
+/// Matches `VkDrawIndexedIndirectCommand` exactly (20 bytes).
+/// Use this struct when populating buffers for `IndirectDrawDesc`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct IndirectDrawIndexedCommand {
+    pub index_count: u32,
+    pub instance_count: u32,
+    pub first_index: u32,
+    pub vertex_offset: i32,
+    pub first_instance: u32,
+}
+
+/// GPU buffer layout for indirect mesh shader dispatch commands.
+///
+/// Matches `VkDrawMeshTasksIndirectCommandEXT` exactly (12 bytes).
+/// Use this struct when populating buffers for `MeshIndirectDrawDesc`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct IndirectMeshDrawCommand {
+    pub group_count_x: u32,
+    pub group_count_y: u32,
+    pub group_count_z: u32,
+}
+
+/// GPU buffer layout for indirect compute dispatch commands.
+///
+/// Matches `VkDispatchIndirectCommand` exactly (12 bytes).
+/// Use this struct when populating buffers for `ComputeIndirectDispatchDesc`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct IndirectDispatchCommand {
+    pub x: u32,
+    pub y: u32,
+    pub z: u32,
+}
+
 bitflags! {
     /// Defines which parts of the GPU pipeline are producing or consuming data.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

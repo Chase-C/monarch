@@ -156,7 +156,7 @@ pub enum DeviceCreationError {
 }
 
 impl VulkanInstance {
-    pub fn initialize(create_desc: RendererCreateDesc) -> Result<Self, Box<dyn Error>> {
+    pub fn initialize(create_desc: InstanceCreateDesc) -> Result<Self, Box<dyn Error>> {
         let app_name = CString::new(create_desc.application_name)?;
         let engine_name = CString::new("Monarch")?;
 

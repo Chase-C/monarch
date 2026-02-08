@@ -28,23 +28,13 @@ pub enum SubAllocator {
 }
 
 impl SubAllocation {
-
     pub fn offset(&self) -> u32 {
         match self {
             Self::Offset(allocation) => allocation.offset(),
             _ => 0,
         }
     }
-
-    pub fn chunk_id(&self) -> u32 {
-        match self {
-            Self::Offset(allocation) => allocation.node_index().get(),
-            _ => 0,
-        }
-    }
 }
-
-
 
 impl SubAllocator {
     pub fn new(

@@ -7,7 +7,6 @@ authors = ["Chase Cummings <chaseecummings@gmail.com>"]
 
 [dependencies]
 monarch-gpu = { path = "../gpu" }
-monarch-builder-macro = { path = "../builder-macro" }
 monarch-renderer-macros = { path = "./macros" }
 thiserror = "2"
 raw-window-handle = "0.6"
