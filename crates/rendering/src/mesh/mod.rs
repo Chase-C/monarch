@@ -25,4 +25,4 @@ pub use mesh::{DynamicMesh, IndexData, Mesh, MeshError, StaticMesh, StreamingMes
 pub use traits::{VertexAttribute, VertexFormat};
 
 // Re-export the derive macro from our nested crate
-pub use monarch_renderer_macros::VertexFormat;
+pub use monarch_rendering_macros::VertexFormat;

@@ -16,7 +16,7 @@ use monarch_gpu::{
     types::commands::DrawDesc,
     Handle, VulkanApi,
 };
-use monarch_renderer::{
+use monarch_rendering::{
     mesh::{Mesh, MeshDesc, MeshIndices, VertexFormat},
     Camera, DefaultRenderer, Material, Renderer, RendererDesc, SwapchainPassDesc,
 };

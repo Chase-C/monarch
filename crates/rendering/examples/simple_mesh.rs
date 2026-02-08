@@ -1,4 +1,4 @@
-use monarch_renderer::mesh::{MeshDesc, MeshIndices, MeshUsage, VertexFormat};
+use monarch_rendering::mesh::{MeshDesc, MeshIndices, MeshUsage, VertexFormat};
 use monarch_gpu::types::rendering::PrimitiveTopology;
 
 /// Example vertex format for a simple colored mesh

@@ -11,7 +11,7 @@ use parser::VertexFormatData;
 ///
 /// # Example
 /// ```ignore
-/// use monarch_renderer::mesh::VertexFormat;
+/// use monarch_rendering::mesh::VertexFormat;
 ///
 /// #[derive(VertexFormat, Copy, Clone)]
 /// struct Vertex {

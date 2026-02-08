@@ -1,5 +1,5 @@
 [package]
-name = "monarch-renderer-macros"
+name = "monarch-rendering-macros"
 version = "0.1.0"
 edition = "2021"
 description = "Procedural macros for mesh and vertex format generation"
@@ -15,4 +15,4 @@ proc-macro2 = "1.0"
 [dev-dependencies]
 trybuild = "1.0"
 monarch-gpu = { path = "../../gpu" }
-monarch-renderer = { path = "../" }
+monarch-rendering = { path = "../" }

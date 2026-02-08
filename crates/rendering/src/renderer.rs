@@ -74,7 +74,7 @@ pub trait Renderer {
 /// # Example
 ///
 /// ```ignore
-/// use monarch_renderer::{DefaultRenderer, RendererDesc, Renderer};
+/// use monarch_rendering::{DefaultRenderer, RendererDesc, Renderer};
 /// use monarch_gpu::VulkanApi;
 ///
 /// // Caller creates GPU resources first

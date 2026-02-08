@@ -22,5 +22,5 @@ pub mod gpu {
 /// High-level rendering frontend with mesh, material, and camera abstractions.
 #[cfg(feature = "renderer")]
 pub mod renderer {
-    pub use monarch_renderer::*;
+    pub use monarch_rendering::*;
 }

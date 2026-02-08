@@ -10,7 +10,7 @@
 //! # Example
 //!
 //! ```ignore
-//! use monarch_renderer::light::*;
+//! use monarch_rendering::light::*;
 //!
 //! // Create a sun light
 //! let sun = DirectionalLightDesc::default()

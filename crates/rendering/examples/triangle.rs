@@ -1,11 +1,10 @@
-//! Triangle with vertex buffer example using monarch-renderer.
+//! Basic triangle example using monarch-renderer.
 //!
-//! This example demonstrates the Mesh abstraction provided by monarch-renderer.
-//! Vertices are defined using `#[derive(VertexFormat)]` and uploaded via
-//! `renderer.create_mesh()`, which handles buffer creation automatically.
+//! This example demonstrates the simplified API provided by monarch-renderer.
+//! The triangle vertices are hardcoded in the vertex shader.
 //!
-//! Note: In the bindless architecture, vertex data is read from storage buffers
-//! in the shader rather than via vertex input bindings.
+//! Note: The renderer now takes pre-created GPU resources rather than
+//! creating them internally. This example shows the full initialization flow.
 
 use log::{debug, info, LevelFilter};
 use winit::{
@@ -19,39 +18,11 @@ use monarch_gpu::{
     types::commands::DrawDesc,
     VulkanApi,
 };
-use monarch_renderer::{
-    mesh::{Mesh, MeshDesc, VertexFormat},
-    DefaultRenderer, Material, Renderer, RendererDesc, SwapchainPassDesc,
-};
-
-#[derive(VertexFormat, Clone, Debug, Copy)]
-#[repr(C)]
-struct Vertex {
-    #[vertex(location = 0)]
-    pos: [f32; 4],
-    #[vertex(location = 1)]
-    color: [f32; 4],
-}
-
-const VERTICES: [Vertex; 3] = [
-    Vertex {
-        pos: [-0.5, 0.5, 0.0, 1.0],
-        color: [0.0, 1.0, 0.0, 1.0],
-    },
-    Vertex {
-        pos: [0.5, 0.5, 0.0, 1.0],
-        color: [0.0, 0.0, 1.0, 1.0],
-    },
-    Vertex {
-        pos: [0.0, -0.5, 0.0, 1.0],
-        color: [1.0, 0.0, 0.0, 1.0],
-    },
-];
+use monarch_rendering::{DefaultRenderer, Material, Renderer, RendererDesc, SwapchainPassDesc};
 
 struct AppState {
     renderer: DefaultRenderer<VulkanApi>,
     material: Material,
-    mesh: Mesh<Vertex>,
     _window: Window,
 }
 
@@ -66,7 +37,7 @@ impl winit::application::ApplicationHandler for App {
             return;
         }
 
-        let title = "Monarch Render Triangle Vertices Example";
+        let title = "Monarch Render Triangle Example";
         let window_attrs = Window::default_attributes()
             .with_title(title)
             .with_inner_size(winit::dpi::LogicalSize::new(720.0, 480.0))
@@ -74,7 +45,7 @@ impl winit::application::ApplicationHandler for App {
 
         let window = event_loop.create_window(window_attrs).unwrap();
 
-        // Initialize GPU resources
+        // Initialize GPU resources manually
         let instance = <VulkanApi as monarch_gpu::Api>::initialize(monarch_gpu::InstanceCreateDesc {
             application_name: title,
             application_version: 1,
@@ -127,25 +98,25 @@ impl winit::application::ApplicationHandler for App {
             ))
             .expect("Failed to create swapchain");
 
-        let mut renderer = DefaultRenderer::<VulkanApi>::new(RendererDesc {
+        let renderer = DefaultRenderer::<VulkanApi>::new(RendererDesc {
             resource_manager: resource_manager.clone(),
             swapchain,
             dispatcher,
         });
 
-        // Get swapchain format
+        // Get swapchain format before borrowing resource manager
         let swapchain_format = renderer.swapchain_format();
 
         // Create shader pipeline
         let shader = resource_manager
             .create_shader(&monarch_gpu::ShaderDesc {
-                debug_name: Some("triangle_vertices".to_string()),
+                debug_name: Some("triangle".to_string()),
                 pipeline_type: monarch_gpu::PipelineType::Graphics,
                 stages: &[
                     monarch_gpu::ShaderEntry {
                         stage: monarch_gpu::ShaderStage::Vertex,
                         byte_code: include_bytes!(
-                            "../../gpu/examples/shaders/bin/triangle_vertices.vert.spv"
+                            "../../gpu/examples/shaders/bin/triangle.vert.spv"
                         ),
                         ..Default::default()
                     },
@@ -164,21 +135,11 @@ impl winit::application::ApplicationHandler for App {
             })
             .expect("Failed to create shader");
 
-        // Create mesh from vertex data
-        let mesh = renderer
-            .create_mesh(MeshDesc {
-                debug_name: Some("triangle"),
-                vertices: &VERTICES,
-                ..Default::default()
-            })
-            .expect("Failed to create mesh");
-
         let material = Material::from_pipeline(shader);
 
         self.state = Some(AppState {
             renderer,
             material,
-            mesh,
             _window: window,
         });
     }
@@ -214,11 +175,9 @@ impl winit::application::ApplicationHandler for App {
                         .begin_swapchain_pass(SwapchainPassDesc::default())
                         .expect("Failed to begin render pass");
 
-                    // In bindless mode, we pass vertex buffer info via push constants.
-                    // For this simple example, we just issue a basic draw.
                     pass.draw(&DrawDesc {
                         shader: state.material.pipeline(),
-                        index_count: state.mesh.vertex_count,
+                        index_count: 3,
                         ..Default::default()
                     })
                     .expect("Failed to draw");

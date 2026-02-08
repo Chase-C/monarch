@@ -43,7 +43,7 @@ pub enum CameraProjection {
 /// # Example
 ///
 /// ```ignore
-/// use monarch_renderer::Camera;
+/// use monarch_rendering::Camera;
 /// use glam::{Mat4, Vec3};
 ///
 /// let mut camera = Camera::perspective(
