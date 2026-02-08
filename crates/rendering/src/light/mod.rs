@@ -10,7 +10,7 @@
 //! # Example
 //!
 //! ```ignore
-//! use monarch_renderer::light::*;
+//! use monarch_rendering::light::*;
 //!
 //! // Create a sun light
 //! let sun = DirectionalLightDesc::default()
@@ -30,9 +30,6 @@
 //! ```
 
 mod desc;
-mod uniforms;
+pub(crate) mod gpu;
 
 pub use desc::*;
-pub use uniforms::{
-    CameraUniforms, GpuLight, LightArrayUniforms, LightType, ModelUniforms, MAX_LIGHTS,
-};

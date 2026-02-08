@@ -147,4 +147,13 @@ pub enum MeshError {
 
     #[error("Mesh update failed: {0}")]
     UpdateFailed(String),
+
+    #[error("Model buffer creation failed: {0}")]
+    ModelBufferCreation(String),
+
+    #[error("Model buffer upload failed: {0}")]
+    ModelUpload(String),
+
+    #[error("GPU address retrieval failed: {0}")]
+    GpuAddress(String),
 }

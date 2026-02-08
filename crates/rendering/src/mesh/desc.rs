@@ -1,6 +1,9 @@
-use super::traits::VertexFormat;
-use super::bounds::BoundingSphere;
+use monarch_gpu::traits::ResourceManager;
 use monarch_gpu::types::rendering::PrimitiveTopology;
+
+use super::bounds::BoundingSphere;
+use super::mesh::{Mesh, MeshError};
+use super::traits::VertexFormat;
 
 /// Builder-style descriptor for creating mesh resources.
 ///
@@ -39,6 +42,76 @@ impl<V: VertexFormat> Default for MeshDesc<'_, V> {
             primitive_topology: PrimitiveTopology::TriangleList,
             bounds: None,
         }
+    }
+}
+
+impl<'a, V: VertexFormat> MeshDesc<'a, V> {
+    /// Build a GPU mesh from this descriptor.
+    ///
+    /// Allocates GPU buffers for vertex and optional index data, uploading the
+    /// mesh data directly. The descriptor borrows vertex/index data which is
+    /// copied to GPU memory.
+    pub fn build(self, rm: &mut impl ResourceManager) -> Result<Mesh<V>, MeshError> {
+        if self.vertices.is_empty() {
+            return Err(MeshError::EmptyVertices);
+        }
+
+        let vertex_buffer = rm
+            .create_buffer(&monarch_gpu::BufferDesc {
+                debug_name: self.debug_name.map(|name| format!("{} vertices", name)),
+                size: self.vertices.len() * V::stride() as usize,
+                usage: monarch_gpu::BufferUsage::Storage,
+                location: monarch_gpu::MemoryLocation::CpuToGpu,
+                scheme: monarch_gpu::BufferScheme::Managed,
+            })
+            .map_err(|e| MeshError::VertexBufferCreation(e.to_string()))?;
+
+        rm.copy_slice_to_buffer(monarch_gpu::SliceToBufferCopyDesc {
+            slice: self.vertices,
+            buffer: vertex_buffer,
+            offset: 0,
+        })
+        .map_err(|e| MeshError::VertexBufferCreation(e.to_string()))?;
+
+        // Create index buffer if present
+        let index_buffer = if let Some(indices) = self.indices {
+            let ib = rm
+                .create_buffer(&monarch_gpu::BufferDesc {
+                    debug_name: self.debug_name.map(|name| format!("{} indices", name)),
+                    size: indices.byte_size(),
+                    usage: monarch_gpu::BufferUsage::Index,
+                    location: monarch_gpu::MemoryLocation::CpuToGpu,
+                    scheme: monarch_gpu::BufferScheme::Managed,
+                })
+                .map_err(|e| MeshError::IndexBufferCreation(e.to_string()))?;
+
+            match indices {
+                MeshIndices::U16(data) => rm.copy_slice_to_buffer(
+                    monarch_gpu::SliceToBufferCopyDesc { slice: data, buffer: ib, offset: 0 },
+                ),
+                MeshIndices::U32(data) => rm.copy_slice_to_buffer(
+                    monarch_gpu::SliceToBufferCopyDesc { slice: data, buffer: ib, offset: 0 },
+                ),
+            }
+            .map_err(|e| MeshError::IndexBufferCreation(e.to_string()))?;
+
+            Some(ib)
+        } else {
+            None
+        };
+
+        // Use provided bounds or default to a unit sphere at origin.
+        let bounds = self.bounds.unwrap_or_default();
+
+        Ok(Mesh::new(
+            vertex_buffer,
+            index_buffer,
+            self.vertices.len() as u32,
+            self.indices,
+            self.usage,
+            bounds,
+            self.debug_name,
+        ))
     }
 }
 

@@ -1,6 +1,53 @@
 //! Camera abstraction for rendering.
 
 use glam::{Mat4, Vec3};
+use monarch_gpu::{self as gpu, traits::ResourceManager, Handle, Buffer};
+
+/// Errors from camera buffer operations.
+#[derive(Debug, thiserror::Error)]
+pub enum CameraError {
+    #[error("Camera buffer creation failed: {0}")]
+    BufferCreation(String),
+
+    #[error("Camera buffer upload failed: {0}")]
+    Upload(String),
+
+    #[error("Camera GPU address retrieval failed: {0}")]
+    GpuAddress(String),
+}
+
+/// GPU representation of camera data for storage buffers.
+///
+/// 80 bytes, std140 layout.
+#[repr(C, align(16))]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct GpuCamera {
+    view_proj: [[f32; 4]; 4],
+    camera_pos: [f32; 3],
+}
+
+impl Default for GpuCamera {
+    fn default() -> Self {
+        Self {
+            view_proj: [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
+            camera_pos: [0.0, 0.0, 0.0],
+        }
+    }
+}
+
+impl GpuCamera {
+    fn from_camera(camera: &Camera) -> Self {
+        Self {
+            view_proj: camera.view_projection().to_cols_array_2d(),
+            camera_pos: camera.position.to_array(),
+        }
+    }
+}
 
 /// Camera projection type.
 #[derive(Debug, Clone, Copy)]
@@ -43,7 +90,7 @@ pub enum CameraProjection {
 /// # Example
 ///
 /// ```ignore
-/// use monarch_renderer::Camera;
+/// use monarch_rendering::Camera;
 /// use glam::{Mat4, Vec3};
 ///
 /// let mut camera = Camera::perspective(
@@ -218,5 +265,59 @@ impl Camera {
             CameraProjection::Orthographic { far, .. } => far,
             CameraProjection::Custom(_) => 1.0,
         }
+    }
+
+    /// Create a storage buffer containing this camera's GPU data.
+    ///
+    /// Returns the buffer handle and its device address for use in push constants.
+    pub fn create_buffer(
+        &self,
+        rm: &mut impl ResourceManager,
+    ) -> Result<(Handle<Buffer>, u64), CameraError> {
+        let gpu_camera = GpuCamera::from_camera(self);
+        let buffer = rm
+            .create_buffer(&gpu::BufferDesc {
+                debug_name: Some("camera".to_string()),
+                size: std::mem::size_of::<GpuCamera>(),
+                usage: gpu::BufferUsage::Storage,
+                location: gpu::MemoryLocation::CpuToGpu,
+                ..Default::default()
+            })
+            .map_err(|e| CameraError::BufferCreation(e.to_string()))?;
+        rm.copy_slice_to_buffer(gpu::SliceToBufferCopyDesc {
+            slice: std::slice::from_ref(&gpu_camera),
+            buffer,
+            offset: 0,
+        })
+        .map_err(|e| CameraError::Upload(e.to_string()))?;
+        let gpu_ptr = rm
+            .buffer_gpu_ptr(buffer)
+            .map_err(|e| CameraError::GpuAddress(e.to_string()))?;
+        Ok((buffer, gpu_ptr))
+    }
+
+    /// Re-upload this camera's data to an existing buffer.
+    pub fn update_buffer(
+        &self,
+        rm: &impl ResourceManager,
+        buffer: Handle<Buffer>,
+    ) -> Result<(), CameraError> {
+        let gpu_camera = GpuCamera::from_camera(self);
+        rm.copy_slice_to_buffer(gpu::SliceToBufferCopyDesc {
+            slice: std::slice::from_ref(&gpu_camera),
+            buffer,
+            offset: 0,
+        })
+        .map_err(|e| CameraError::Upload(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_gpu_camera_size() {
+        assert_eq!(std::mem::size_of::<GpuCamera>(), 80);
     }
 }

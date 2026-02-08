@@ -14,6 +14,7 @@
 
 mod bounds;
 mod desc;
+mod instance;
 #[allow(clippy::module_inception)]
 mod mesh;
 mod traits;
@@ -21,8 +22,9 @@ mod traits;
 // Re-export main types for convenience
 pub use bounds::BoundingSphere;
 pub use desc::{IndexType, MeshDesc, MeshIndices, MeshUsage};
+pub use instance::MeshInstance;
 pub use mesh::{DynamicMesh, IndexData, Mesh, MeshError, StaticMesh, StreamingMesh};
 pub use traits::{VertexAttribute, VertexFormat};
 
 // Re-export the derive macro from our nested crate
-pub use monarch_renderer_macros::VertexFormat;
+pub use monarch_rendering_macros::VertexFormat;

@@ -1191,7 +1191,7 @@ name = "monarch"
 version = "0.1.0"
 dependencies = [
  "monarch-gpu",
- "monarch-renderer",
+ "monarch-rendering",
  "monarch-tasks",
 ]
 
@@ -1224,7 +1224,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "monarch-renderer"
+name = "monarch-rendering"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
@@ -1233,17 +1233,17 @@ dependencies = [
  "gltf",
  "log",
  "monarch-gpu",
- "monarch-renderer-macros",
+ "monarch-rendering-macros",
  "thiserror 2.0.17",
  "winit",
 ]
 
 [[package]]
-name = "monarch-renderer-macros"
+name = "monarch-rendering-macros"
 version = "0.1.0"
 dependencies = [
  "monarch-gpu",
- "monarch-renderer",
+ "monarch-rendering",
  "proc-macro2",
  "quote",
  "syn 2.0.97",

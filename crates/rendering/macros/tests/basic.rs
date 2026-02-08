@@ -1,5 +1,5 @@
-use monarch_renderer_macros::VertexFormat;
-use monarch_renderer::mesh::VertexFormat as VertexFormatTrait;
+use monarch_rendering_macros::VertexFormat;
+use monarch_rendering::mesh::VertexFormat as VertexFormatTrait;
 use monarch_gpu::types::rendering::ImageFormat;
 
 #[derive(VertexFormat, Copy, Clone)]
