@@ -3,6 +3,22 @@
 //! These descriptors define lights in a physically-based manner following
 //! Google Filament's lighting model.
 
+use monarch_gpu::{self as gpu, traits::ResourceManager, Handle, Buffer};
+use super::gpu::GpuLightArray;
+
+/// Errors from light buffer operations.
+#[derive(Debug, thiserror::Error)]
+pub enum LightError {
+    #[error("Light buffer creation failed: {0}")]
+    BufferCreation(String),
+
+    #[error("Light buffer upload failed: {0}")]
+    Upload(String),
+
+    #[error("Light GPU address retrieval failed: {0}")]
+    GpuAddress(String),
+}
+
 /// Directional light descriptor (sun, moon).
 ///
 /// Models parallel light rays from infinitely far away. No position,
@@ -221,5 +237,49 @@ impl<'a> LightingDesc<'a> {
     pub fn ambient(mut self, ambient: AmbientLightDesc) -> Self {
         self.ambient = ambient;
         self
+    }
+
+    /// Create a storage buffer containing this lighting descriptor's GPU data.
+    ///
+    /// Returns the buffer handle and its device address for use in push constants.
+    pub fn create_buffer(
+        &self,
+        rm: &mut impl ResourceManager,
+    ) -> Result<(Handle<Buffer>, u64), LightError> {
+        let gpu_lights = GpuLightArray::from_desc(self);
+        let buffer = rm
+            .create_buffer(&gpu::BufferDesc {
+                debug_name: Some("lights".to_string()),
+                size: std::mem::size_of::<GpuLightArray>(),
+                usage: gpu::BufferUsage::Storage,
+                location: gpu::MemoryLocation::CpuToGpu,
+                ..Default::default()
+            })
+            .map_err(|e| LightError::BufferCreation(e.to_string()))?;
+        rm.copy_slice_to_buffer(gpu::SliceToBufferCopyDesc {
+            slice: std::slice::from_ref(&gpu_lights),
+            buffer,
+            offset: 0,
+        })
+        .map_err(|e| LightError::Upload(e.to_string()))?;
+        let gpu_ptr = rm
+            .buffer_gpu_ptr(buffer)
+            .map_err(|e| LightError::GpuAddress(e.to_string()))?;
+        Ok((buffer, gpu_ptr))
+    }
+
+    /// Re-upload this lighting descriptor's data to an existing buffer.
+    pub fn update_buffer(
+        &self,
+        rm: &impl ResourceManager,
+        buffer: Handle<Buffer>,
+    ) -> Result<(), LightError> {
+        let gpu_lights = GpuLightArray::from_desc(self);
+        rm.copy_slice_to_buffer(gpu::SliceToBufferCopyDesc {
+            slice: std::slice::from_ref(&gpu_lights),
+            buffer,
+            offset: 0,
+        })
+        .map_err(|e| LightError::Upload(e.to_string()))
     }
 }

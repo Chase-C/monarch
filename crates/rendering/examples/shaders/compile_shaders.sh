@@ -1,6 +1,6 @@
 #!/bin/bash
-# Compile shaders for monarch-renderer examples
-# Requires glslc (from Vulkan SDK or shaderc)
+# Compile Slang shaders for monarch-rendering examples
+# Requires slangc
 
 set -e
 
@@ -9,10 +9,20 @@ cd "$SCRIPT_DIR"
 
 mkdir -p bin
 
-echo "Compiling teacup.vert..."
-glslc -fshader-stage=vert teacup.vert -o bin/teacup.vert.spv --target-spv=spv1.4
+for slang_file in *.slang; do
+    [ -f "$slang_file" ] || continue
+    base=$(basename "$slang_file" .slang)
 
-echo "Compiling teacup.frag..."
-glslc -fshader-stage=frag teacup.frag -o bin/teacup.frag.spv --target-spv=spv1.4
+    if grep -q 'shader("vertex")' "$slang_file"; then
+        echo "Compiling ${base} vertex shader..."
+        slangc "$slang_file" -profile spirv_1_4 -target spirv -entry vertexMain -stage vertex -o "bin/${base}.vert.spv" &
+    fi
+
+    if grep -q 'shader("fragment")' "$slang_file"; then
+        echo "Compiling ${base} fragment shader..."
+        slangc "$slang_file" -profile spirv_1_4 -target spirv -entry fragmentMain -stage fragment -o "bin/${base}.frag.spv" &
+    fi
+done
+wait
 
 echo "Done! Compiled shaders are in bin/"

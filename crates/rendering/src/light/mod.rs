@@ -30,9 +30,6 @@
 //! ```
 
 mod desc;
-mod uniforms;
+pub(crate) mod gpu;
 
 pub use desc::*;
-pub use uniforms::{
-    CameraUniforms, GpuLight, LightArrayUniforms, LightType, ModelUniforms, MAX_LIGHTS,
-};
