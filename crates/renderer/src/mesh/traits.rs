@@ -14,17 +14,14 @@ pub struct VertexAttribute {
 
 /// Trait for vertex formats that can be used with GPU pipelines.
 ///
-/// This trait provides compile-time vertex layout information and is typically
-/// implemented via the `#[derive(VertexFormat)]` procedural macro.
+/// In the bindless architecture, vertex data is read from storage buffers
+/// in the shader. This trait provides compile-time layout information for
+/// mesh creation and buffer sizing.
+///
+/// Typically implemented via the `#[derive(VertexFormat)]` procedural macro.
 pub trait VertexFormat: Copy + Clone + Send + Sync + 'static {
     /// Compile-time array of vertex attributes with locations, offsets, and formats
     const ATTRIBUTES: &'static [VertexAttribute];
-
-    /// Compile-time array of buffer attributes for GPU pipeline creation
-    const BUFFER_ATTRIBUTES: &'static [monarch_gpu::types::shaders::BufferAttributes];
-
-    /// Generate a BufferBinding descriptor for pipeline creation
-    fn binding_desc() -> monarch_gpu::types::shaders::BufferBinding<'static>;
 
     /// Size in bytes of a single vertex
     fn stride() -> u32;

@@ -12,12 +12,14 @@
 //! - **Builder patterns** - Ergonomic API consistent with monarch-gpu style
 //! - **Index optimization** - Automatic 16-bit vs 32-bit index selection
 
+mod bounds;
 mod desc;
 #[allow(clippy::module_inception)]
 mod mesh;
 mod traits;
 
 // Re-export main types for convenience
+pub use bounds::BoundingSphere;
 pub use desc::{IndexType, MeshDesc, MeshIndices, MeshUsage};
 pub use mesh::{DynamicMesh, IndexData, Mesh, MeshError, StaticMesh, StreamingMesh};
 pub use traits::{VertexAttribute, VertexFormat};

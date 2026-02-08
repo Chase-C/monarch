@@ -9,8 +9,6 @@ authors = ["Chase Cummings <chaseecummings@gmail.com>"]
 monarch-gpu = { path = "../gpu" }
 monarch-renderer-macros = { path = "./macros" }
 thiserror = "2"
-raw-window-handle = "0.6"
-shaderc = "0.8"
 glam = "0.27"
 bytemuck = { version = "1.14", features = ["derive"] }
 

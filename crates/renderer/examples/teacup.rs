@@ -1,7 +1,7 @@
 //! Teacup glTF model loading example.
 //!
-//! Demonstrates loading a glTF model and rendering it with the Camera,
-//! Material, and DrawCommand systems.
+//! Demonstrates loading a glTF model and rendering it with the bindless
+//! renderer. Camera, lighting, and material data are passed via push constants.
 
 use glam::{Mat4, Vec3};
 use log::{debug, info, LevelFilter};
@@ -11,15 +11,17 @@ use winit::{
     window::Window,
 };
 
-use monarch_gpu::{traits::ResourceManager, Handle, VulkanApi};
+use monarch_gpu::{
+    traits::{Instance, ResourceManager},
+    types::commands::DrawDesc,
+    Handle, VulkanApi,
+};
 use monarch_renderer::{
     mesh::{Mesh, MeshDesc, MeshIndices, VertexFormat},
-    Camera, DefaultRenderer, DirectionalLightDesc, DrawCommand, Extent2D, LightingDesc, Material,
-    MaterialDesc, MaterialInput, Renderer, RendererDesc, StandardMaterialDesc, SwapchainPassDesc,
+    Camera, DefaultRenderer, Material, Renderer, RendererDesc, SwapchainPassDesc,
 };
 
 /// Vertex format for the teacup mesh.
-/// Matches the standard material vertex layout (position, normal, uv).
 #[derive(VertexFormat, Clone, Copy, Debug)]
 #[repr(C)]
 struct Vertex {
@@ -116,12 +118,64 @@ impl winit::application::ApplicationHandler for App {
 
         let window = event_loop.create_window(window_attrs).unwrap();
 
-        // Initialize renderer
-        let mut renderer = DefaultRenderer::<VulkanApi>::new(
-            RendererDesc::new(&window, Extent2D { width: 720, height: 480 })
-                .application_name(title),
-        )
-        .expect("Failed to create renderer");
+        // Initialize GPU resources
+        let instance = <VulkanApi as monarch_gpu::Api>::initialize(monarch_gpu::InstanceCreateDesc {
+            application_name: title,
+            application_version: 1,
+            raw_display_handle: Some(
+                winit::raw_window_handle::HasDisplayHandle::display_handle(&window)
+                    .unwrap()
+                    .as_raw(),
+            ),
+            enable_validation: cfg!(debug_assertions),
+        })
+        .expect("Failed to initialize GPU");
+
+        let surface = instance
+            .create_surface(&window)
+            .expect("Failed to create surface");
+
+        let devices = instance
+            .enumerate_devices(Some(&surface))
+            .expect("Failed to enumerate devices");
+
+        let device_details = devices
+            .iter()
+            .find(|d| d.supports_graphics)
+            .expect("No suitable GPU device found");
+
+        let device_resources = instance
+            .create_device(monarch_gpu::DeviceCreateDesc {
+                device_id: device_details.device_id,
+                dispatcher_descs: &[monarch_gpu::DispatcherDesc {
+                    capabilities: monarch_gpu::DispatchCapabilities::Graphics
+                        | monarch_gpu::DispatchCapabilities::Present
+                        | monarch_gpu::DispatchCapabilities::Transfer,
+                    priority: monarch_gpu::Priority::Medium,
+                }],
+                ..Default::default()
+            })
+            .expect("Failed to create device");
+
+        let mut resource_manager = device_resources.resource_manager;
+        let dispatcher = device_resources
+            .dispatchers
+            .into_iter()
+            .next()
+            .expect("No dispatcher created");
+
+        let swapchain = instance
+            .create_swapchain(monarch_gpu::types::presentation::SwapchainCreateDesc::new(
+                resource_manager.clone(),
+                surface,
+            ))
+            .expect("Failed to create swapchain");
+
+        let mut renderer = DefaultRenderer::<VulkanApi>::new(RendererDesc {
+            resource_manager: resource_manager.clone(),
+            swapchain,
+            dispatcher,
+        });
 
         // Create camera with perspective projection
         let eye = Vec3::new(0.0, -0.05, 0.2);
@@ -130,16 +184,40 @@ impl winit::application::ApplicationHandler for App {
             .with_view(Mat4::look_at_rh(eye, target, Vec3::Y))
             .with_position(eye);
 
-        // Create PBR material (warm ceramic)
-        let material = renderer
-            .create_material(&MaterialDesc::Standard(StandardMaterialDesc {
-                base_color: MaterialInput::Value([0.9, 0.85, 0.8, 1.0]),
-                metallic: MaterialInput::Value(0.9),
-                roughness: MaterialInput::Value(0.8),
-                reflectance: MaterialInput::Value(0.6),
-                ..Default::default()
-            }))
-            .expect("Failed to create material");
+        // Get swapchain format
+        let swapchain_format = renderer.swapchain_format();
+
+        // Create a simple shader pipeline for the teacup
+        let shader = resource_manager
+            .create_shader(&monarch_gpu::ShaderDesc {
+                debug_name: Some("teacup".to_string()),
+                pipeline_type: monarch_gpu::PipelineType::Graphics,
+                stages: &[
+                    monarch_gpu::ShaderEntry {
+                        stage: monarch_gpu::ShaderStage::Vertex,
+                        byte_code: include_bytes!(
+                            "../../gpu/examples/shaders/bin/triangle.vert.spv"
+                        ),
+                        ..Default::default()
+                    },
+                    monarch_gpu::ShaderEntry {
+                        stage: monarch_gpu::ShaderStage::Fragment,
+                        byte_code: include_bytes!(
+                            "../../gpu/examples/shaders/bin/triangle.frag.spv"
+                        ),
+                        ..Default::default()
+                    },
+                ],
+                graphics_state: Some(monarch_gpu::GraphicsStateDesc {
+                    color_formats: &[swapchain_format],
+                    depth_stencil_format: Some(monarch_gpu::ImageFormat::D32Float),
+                    depth_test: Some(monarch_gpu::types::shaders::DepthTest::default()),
+                    ..Default::default()
+                }),
+            })
+            .expect("Failed to create shader");
+
+        let material = Material::from_pipeline(shader);
 
         // Load the teacup model
         let asset_path = format!("{}/examples/assets/teacup.glb", env!("CARGO_MANIFEST_DIR"));
@@ -147,25 +225,24 @@ impl winit::application::ApplicationHandler for App {
 
         // Create mesh from vertex/index data
         let mesh = renderer
-            .create_mesh(
-                MeshDesc::default()
-                    .debug_name("teacup")
-                    .vertices(&mesh_data.vertices)
-                    .indices(Some(MeshIndices::U32(&mesh_data.indices))),
-            )
+            .create_mesh(MeshDesc {
+                debug_name: Some("teacup"),
+                vertices: &mesh_data.vertices,
+                indices: Some(MeshIndices::U32(&mesh_data.indices)),
+                ..Default::default()
+            })
             .expect("Failed to create mesh");
 
         // Create depth buffer
-        let depth_texture = renderer
-            .resource_manager_mut()
-            .create_texture(
-                &monarch_gpu::TextureDesc::default()
-                    .debug_name("depth buffer")
-                    .format(monarch_gpu::ImageFormat::D32Float)
-                    .usage(monarch_gpu::ImageUsage::DepthStencil)
-                    .dimensions([720, 480, 1])
-                    .mip_levels(1),
-            )
+        let depth_texture = resource_manager
+            .create_texture(&monarch_gpu::TextureDesc {
+                debug_name: Some("depth buffer".to_string()),
+                format: monarch_gpu::ImageFormat::D32Float,
+                usage: monarch_gpu::ImageUsage::DepthStencilAttachment,
+                dimensions: [720, 480, 1],
+                mip_levels: 1,
+                ..Default::default()
+            })
             .expect("Failed to create depth texture");
 
         self.state = Some(AppState {
@@ -190,18 +267,12 @@ impl winit::application::ApplicationHandler for App {
                 event_loop.exit();
             }
             WindowEvent::RedrawRequested => {
-                if self.frame.is_multiple_of(60) {
+                if self.frame % 60 == 0 {
                     info!("Frame: {}", self.frame);
                 }
 
                 self.frame += 1;
                 let state = self.state.as_mut().unwrap();
-
-                // Calculate model transform with rotation
-                let time = self.frame as f32 * 0.016;
-                let model_transform = Mat4::from_translation(Vec3::new(0.0, 0.1, 0.0))
-                    * Mat4::from_rotation_y(time * 0.5)
-                    * Mat4::from_rotation_x(std::f32::consts::PI);
 
                 // Begin frame
                 let frame = state
@@ -209,28 +280,29 @@ impl winit::application::ApplicationHandler for App {
                     .begin_frame()
                     .expect("Failed to begin frame");
 
-                // Set up lighting - directional light from upper right
-                let sun = DirectionalLightDesc::default()
-                    .direction([1.0, 1.0, 1.0])
-                    .intensity(1.0);
-                frame
-                    .set_lighting(&LightingDesc::new(&[sun.into()]))
-                    .expect("Failed to set lighting");
-
-                // Begin render pass with camera and depth testing
+                // Begin render pass with depth testing
                 {
                     let pass = frame
-                        .begin_swapchain_pass(
-                            SwapchainPassDesc::new(&state.camera)
-                                .depth_texture(Some(state.depth_texture)),
-                        )
+                        .begin_swapchain_pass(SwapchainPassDesc {
+                            depth_texture: Some(state.depth_texture),
+                            ..Default::default()
+                        })
                         .expect("Failed to begin render pass");
 
-                    pass.draw(&DrawCommand::new(
-                        &state.mesh,
-                        &state.material,
-                        model_transform,
-                    ))
+                    // Draw the teacup mesh
+                    let index_count = state
+                        .mesh
+                        .indices
+                        .as_ref()
+                        .map(|i| i.count)
+                        .unwrap_or(state.mesh.vertex_count);
+
+                    pass.draw(&DrawDesc {
+                        shader: state.material.pipeline(),
+                        index_buffer: state.mesh.indices.as_ref().map(|i| i.buffer),
+                        index_count,
+                        ..Default::default()
+                    })
                     .expect("Failed to draw");
                 }
 

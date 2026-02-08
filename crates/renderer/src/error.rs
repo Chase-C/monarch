@@ -1,19 +1,15 @@
-//! Error types for monarch-render operations.
+//! Error types for monarch-renderer operations.
 
 use thiserror::Error;
 
-/// Error type for material compilation operations.
+/// Error type for material operations.
 #[derive(Debug, Error)]
 pub enum MaterialError {
-    /// Failed to compile shader source.
-    #[error("Shader compilation failed: {0}")]
-    ShaderCompilation(String),
-
     /// Failed to create graphics pipeline.
     #[error("Pipeline creation failed: {0}")]
     PipelineCreation(String),
 
-    /// Failed to create GPU resource (buffer, bind group, etc.).
+    /// Failed to create GPU resource (buffer, texture, etc.).
     #[error("Resource creation failed: {0}")]
     ResourceCreation(String),
 }
@@ -21,14 +17,6 @@ pub enum MaterialError {
 /// Unified error type for renderer operations.
 #[derive(Debug, Error)]
 pub enum RenderError {
-    /// Failed to initialize the graphics API.
-    #[error("Initialization failed: {0}")]
-    InitializationFailed(String),
-
-    /// Failed to create the graphics device.
-    #[error("Device creation failed: {0}")]
-    DeviceCreationFailed(String),
-
     /// Failed to create or recreate the swapchain.
     #[error("Swapchain creation failed: {0}")]
     SwapchainCreationFailed(String),
@@ -49,17 +37,7 @@ pub enum RenderError {
     #[error("Submission failed: {0}")]
     SubmissionFailed(String),
 
-    /// No suitable GPU device was found.
-    #[error("No suitable GPU device found")]
-    NoSuitableDevice,
-
     /// Swapchain is out of date and needs recreation.
     #[error("Swapchain out of date - recreation needed")]
     SwapchainOutOfDate,
-}
-
-impl From<Box<dyn std::error::Error>> for RenderError {
-    fn from(err: Box<dyn std::error::Error>) -> Self {
-        RenderError::InitializationFailed(err.to_string())
-    }
 }

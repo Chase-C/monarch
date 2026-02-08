@@ -50,20 +50,6 @@ fn test_vertex_stride() {
 }
 
 #[test]
-fn test_binding_descriptor() {
-    let binding = SimpleVertex::binding_desc();
-    assert_eq!(binding.stride, SimpleVertex::stride());
-    assert_eq!(binding.attributes.len(), 2);
-
-    // Verify attributes match our expectations
-    assert_eq!(binding.attributes[0].offset, 0);
-    assert_eq!(binding.attributes[0].format, ImageFormat::R32G32B32Float);
-
-    assert_eq!(binding.attributes[1].offset, 12);
-    assert_eq!(binding.attributes[1].format, ImageFormat::R32G32B32A32Float);
-}
-
-#[test]
 fn test_complex_vertex_layout() {
     assert_eq!(ComplexVertex::ATTRIBUTES.len(), 6);
 

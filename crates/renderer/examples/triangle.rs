@@ -1,10 +1,10 @@
 //! Basic triangle example using monarch-renderer.
 //!
-//! This example mirrors `monarch-gpu/examples/triangle.rs` but demonstrates
-//! the simplified API provided by monarch-renderer. The triangle vertices are
-//! hardcoded in the vertex shader.
+//! This example demonstrates the simplified API provided by monarch-renderer.
+//! The triangle vertices are hardcoded in the vertex shader.
 //!
-//! Compare the initialization code here (~10 lines) vs monarch-gpu (~40 lines).
+//! Note: The renderer now takes pre-created GPU resources rather than
+//! creating them internally. This example shows the full initialization flow.
 
 use log::{debug, info, LevelFilter};
 use winit::{
@@ -14,11 +14,11 @@ use winit::{
 };
 
 use monarch_gpu::{
-    traits::ResourceManager,
+    traits::{Instance, ResourceManager},
     types::commands::DrawDesc,
     VulkanApi,
 };
-use monarch_renderer::{DefaultRenderer, Extent2D, Material, Renderer, RendererDesc, SwapchainPassDesc};
+use monarch_renderer::{DefaultRenderer, Material, Renderer, RendererDesc, SwapchainPassDesc};
 
 struct AppState {
     renderer: DefaultRenderer<VulkanApi>,
@@ -45,40 +45,94 @@ impl winit::application::ApplicationHandler for App {
 
         let window = event_loop.create_window(window_attrs).unwrap();
 
-        // Initialize renderer - handles device, surface, swapchain automatically
-        let mut renderer = DefaultRenderer::<VulkanApi>::new(
-            RendererDesc::new(&window, Extent2D { width: 720, height: 480 })
-                .application_name(title),
-        )
-        .expect("Failed to create renderer");
+        // Initialize GPU resources manually
+        let instance = <VulkanApi as monarch_gpu::Api>::initialize(monarch_gpu::InstanceCreateDesc {
+            application_name: title,
+            application_version: 1,
+            raw_display_handle: Some(
+                winit::raw_window_handle::HasDisplayHandle::display_handle(&window)
+                    .unwrap()
+                    .as_raw(),
+            ),
+            enable_validation: cfg!(debug_assertions),
+        })
+        .expect("Failed to initialize GPU");
+
+        let surface = instance
+            .create_surface(&window)
+            .expect("Failed to create surface");
+
+        let devices = instance
+            .enumerate_devices(Some(&surface))
+            .expect("Failed to enumerate devices");
+
+        let device_details = devices
+            .iter()
+            .find(|d| d.supports_graphics)
+            .expect("No suitable GPU device found");
+
+        let device_resources = instance
+            .create_device(monarch_gpu::DeviceCreateDesc {
+                device_id: device_details.device_id,
+                dispatcher_descs: &[monarch_gpu::DispatcherDesc {
+                    capabilities: monarch_gpu::DispatchCapabilities::Graphics
+                        | monarch_gpu::DispatchCapabilities::Present
+                        | monarch_gpu::DispatchCapabilities::Transfer,
+                    priority: monarch_gpu::Priority::Medium,
+                }],
+                ..Default::default()
+            })
+            .expect("Failed to create device");
+
+        let mut resource_manager = device_resources.resource_manager;
+        let dispatcher = device_resources
+            .dispatchers
+            .into_iter()
+            .next()
+            .expect("No dispatcher created");
+
+        let swapchain = instance
+            .create_swapchain(monarch_gpu::types::presentation::SwapchainCreateDesc::new(
+                resource_manager.clone(),
+                surface,
+            ))
+            .expect("Failed to create swapchain");
+
+        let renderer = DefaultRenderer::<VulkanApi>::new(RendererDesc {
+            resource_manager: resource_manager.clone(),
+            swapchain,
+            dispatcher,
+        });
 
         // Get swapchain format before borrowing resource manager
         let swapchain_format = renderer.swapchain_format();
 
         // Create shader pipeline
-        let shader = renderer
-            .resource_manager_mut()
-            .create_shader(
-                &monarch_gpu::ShaderDesc::default()
-                    .debug_name("triangle")
-                    .pipeline_type(monarch_gpu::PipelineType::Graphics)
-                    .stages(&[
-                        monarch_gpu::ShaderEntry::default()
-                            .stage(monarch_gpu::ShaderStage::Vertex)
-                            .byte_code(include_bytes!(
-                                "../../gpu/examples/shaders/bin/triangle.vert.spv"
-                            )),
-                        monarch_gpu::ShaderEntry::default()
-                            .stage(monarch_gpu::ShaderStage::Fragment)
-                            .byte_code(include_bytes!(
-                                "../../gpu/examples/shaders/bin/triangle.frag.spv"
-                            )),
-                    ])
-                    .graphics_state(
-                        monarch_gpu::GraphicsStateDesc::default()
-                            .color_formats(&[swapchain_format]),
-                    ),
-            )
+        let shader = resource_manager
+            .create_shader(&monarch_gpu::ShaderDesc {
+                debug_name: Some("triangle".to_string()),
+                pipeline_type: monarch_gpu::PipelineType::Graphics,
+                stages: &[
+                    monarch_gpu::ShaderEntry {
+                        stage: monarch_gpu::ShaderStage::Vertex,
+                        byte_code: include_bytes!(
+                            "../../gpu/examples/shaders/bin/triangle.vert.spv"
+                        ),
+                        ..Default::default()
+                    },
+                    monarch_gpu::ShaderEntry {
+                        stage: monarch_gpu::ShaderStage::Fragment,
+                        byte_code: include_bytes!(
+                            "../../gpu/examples/shaders/bin/triangle.frag.spv"
+                        ),
+                        ..Default::default()
+                    },
+                ],
+                graphics_state: Some(monarch_gpu::GraphicsStateDesc {
+                    color_formats: &[swapchain_format],
+                    ..Default::default()
+                }),
+            })
             .expect("Failed to create shader");
 
         let material = Material::from_pipeline(shader);
@@ -107,7 +161,7 @@ impl winit::application::ApplicationHandler for App {
                 }
                 self.frame += 1;
 
-                let state = self.state.as_ref().unwrap();
+                let state = self.state.as_mut().unwrap();
 
                 // Begin frame
                 let frame = state
@@ -121,9 +175,11 @@ impl winit::application::ApplicationHandler for App {
                         .begin_swapchain_pass(SwapchainPassDesc::default())
                         .expect("Failed to begin render pass");
 
-                    pass.draw_raw(
-                        &DrawDesc::new(state.material.pipeline()).triangles(1),
-                    )
+                    pass.draw(&DrawDesc {
+                        shader: state.material.pipeline(),
+                        index_count: 3,
+                        ..Default::default()
+                    })
                     .expect("Failed to draw");
                 }
 

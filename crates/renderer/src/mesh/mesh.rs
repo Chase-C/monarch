@@ -1,6 +1,6 @@
 use super::traits::VertexFormat;
 use super::desc::{MeshIndices, MeshUsage, IndexType};
-use crate::gpu_driven::BoundingSphere;
+use super::bounds::BoundingSphere;
 use monarch_gpu::{Handle, Buffer};
 use std::marker::PhantomData;
 

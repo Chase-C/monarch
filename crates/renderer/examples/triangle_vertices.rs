@@ -3,6 +3,9 @@
 //! This example demonstrates the Mesh abstraction provided by monarch-renderer.
 //! Vertices are defined using `#[derive(VertexFormat)]` and uploaded via
 //! `renderer.create_mesh()`, which handles buffer creation automatically.
+//!
+//! Note: In the bindless architecture, vertex data is read from storage buffers
+//! in the shader rather than via vertex input bindings.
 
 use log::{debug, info, LevelFilter};
 use winit::{
@@ -11,10 +14,14 @@ use winit::{
     window::Window,
 };
 
-use monarch_gpu::{traits::ResourceManager, VulkanApi};
+use monarch_gpu::{
+    traits::{Instance, ResourceManager},
+    types::commands::DrawDesc,
+    VulkanApi,
+};
 use monarch_renderer::{
     mesh::{Mesh, MeshDesc, VertexFormat},
-    DefaultRenderer, Extent2D, Material, Renderer, RendererDesc, SwapchainPassDesc,
+    DefaultRenderer, Material, Renderer, RendererDesc, SwapchainPassDesc,
 };
 
 #[derive(VertexFormat, Clone, Debug, Copy)]
@@ -67,50 +74,103 @@ impl winit::application::ApplicationHandler for App {
 
         let window = event_loop.create_window(window_attrs).unwrap();
 
-        // Initialize renderer - handles device, surface, swapchain automatically
-        let mut renderer = DefaultRenderer::<VulkanApi>::new(
-            RendererDesc::new(&window, Extent2D { width: 720, height: 480 })
-                .application_name(title),
-        )
-        .expect("Failed to create renderer");
+        // Initialize GPU resources
+        let instance = <VulkanApi as monarch_gpu::Api>::initialize(monarch_gpu::InstanceCreateDesc {
+            application_name: title,
+            application_version: 1,
+            raw_display_handle: Some(
+                winit::raw_window_handle::HasDisplayHandle::display_handle(&window)
+                    .unwrap()
+                    .as_raw(),
+            ),
+            enable_validation: cfg!(debug_assertions),
+        })
+        .expect("Failed to initialize GPU");
 
-        // Get swapchain format before borrowing resource manager
+        let surface = instance
+            .create_surface(&window)
+            .expect("Failed to create surface");
+
+        let devices = instance
+            .enumerate_devices(Some(&surface))
+            .expect("Failed to enumerate devices");
+
+        let device_details = devices
+            .iter()
+            .find(|d| d.supports_graphics)
+            .expect("No suitable GPU device found");
+
+        let device_resources = instance
+            .create_device(monarch_gpu::DeviceCreateDesc {
+                device_id: device_details.device_id,
+                dispatcher_descs: &[monarch_gpu::DispatcherDesc {
+                    capabilities: monarch_gpu::DispatchCapabilities::Graphics
+                        | monarch_gpu::DispatchCapabilities::Present
+                        | monarch_gpu::DispatchCapabilities::Transfer,
+                    priority: monarch_gpu::Priority::Medium,
+                }],
+                ..Default::default()
+            })
+            .expect("Failed to create device");
+
+        let mut resource_manager = device_resources.resource_manager;
+        let dispatcher = device_resources
+            .dispatchers
+            .into_iter()
+            .next()
+            .expect("No dispatcher created");
+
+        let swapchain = instance
+            .create_swapchain(monarch_gpu::types::presentation::SwapchainCreateDesc::new(
+                resource_manager.clone(),
+                surface,
+            ))
+            .expect("Failed to create swapchain");
+
+        let mut renderer = DefaultRenderer::<VulkanApi>::new(RendererDesc {
+            resource_manager: resource_manager.clone(),
+            swapchain,
+            dispatcher,
+        });
+
+        // Get swapchain format
         let swapchain_format = renderer.swapchain_format();
 
-        // Create shader pipeline with vertex input bindings from VertexFormat
-        let shader = renderer
-            .resource_manager_mut()
-            .create_shader(
-                &monarch_gpu::ShaderDesc::default()
-                    .debug_name("triangle_vertices")
-                    .pipeline_type(monarch_gpu::PipelineType::Graphics)
-                    .stages(&[
-                        monarch_gpu::ShaderEntry::default()
-                            .stage(monarch_gpu::ShaderStage::Vertex)
-                            .byte_code(include_bytes!(
-                                "../../gpu/examples/shaders/bin/triangle_vertices.vert.spv"
-                            )),
-                        monarch_gpu::ShaderEntry::default()
-                            .stage(monarch_gpu::ShaderStage::Fragment)
-                            .byte_code(include_bytes!(
-                                "../../gpu/examples/shaders/bin/triangle.frag.spv"
-                            )),
-                    ])
-                    .graphics_state(
-                        monarch_gpu::GraphicsStateDesc::default()
-                            .color_formats(&[swapchain_format])
-                            .buffer_bindings(&[Vertex::binding_desc()]),
-                    ),
-            )
+        // Create shader pipeline
+        let shader = resource_manager
+            .create_shader(&monarch_gpu::ShaderDesc {
+                debug_name: Some("triangle_vertices".to_string()),
+                pipeline_type: monarch_gpu::PipelineType::Graphics,
+                stages: &[
+                    monarch_gpu::ShaderEntry {
+                        stage: monarch_gpu::ShaderStage::Vertex,
+                        byte_code: include_bytes!(
+                            "../../gpu/examples/shaders/bin/triangle_vertices.vert.spv"
+                        ),
+                        ..Default::default()
+                    },
+                    monarch_gpu::ShaderEntry {
+                        stage: monarch_gpu::ShaderStage::Fragment,
+                        byte_code: include_bytes!(
+                            "../../gpu/examples/shaders/bin/triangle.frag.spv"
+                        ),
+                        ..Default::default()
+                    },
+                ],
+                graphics_state: Some(monarch_gpu::GraphicsStateDesc {
+                    color_formats: &[swapchain_format],
+                    ..Default::default()
+                }),
+            })
             .expect("Failed to create shader");
 
         // Create mesh from vertex data
         let mesh = renderer
-            .create_mesh(
-                MeshDesc::default()
-                    .debug_name("triangle")
-                    .vertices(&VERTICES),
-            )
+            .create_mesh(MeshDesc {
+                debug_name: Some("triangle"),
+                vertices: &VERTICES,
+                ..Default::default()
+            })
             .expect("Failed to create mesh");
 
         let material = Material::from_pipeline(shader);
@@ -140,7 +200,7 @@ impl winit::application::ApplicationHandler for App {
                 }
                 self.frame += 1;
 
-                let state = self.state.as_ref().unwrap();
+                let state = self.state.as_mut().unwrap();
 
                 // Begin frame
                 let frame = state
@@ -154,8 +214,14 @@ impl winit::application::ApplicationHandler for App {
                         .begin_swapchain_pass(SwapchainPassDesc::default())
                         .expect("Failed to begin render pass");
 
-                    pass.draw_mesh(&state.mesh, &state.material)
-                        .expect("Failed to draw");
+                    // In bindless mode, we pass vertex buffer info via push constants.
+                    // For this simple example, we just issue a basic draw.
+                    pass.draw(&DrawDesc {
+                        shader: state.material.pipeline(),
+                        index_count: state.mesh.vertex_count,
+                        ..Default::default()
+                    })
+                    .expect("Failed to draw");
                 }
 
                 // Submit frame

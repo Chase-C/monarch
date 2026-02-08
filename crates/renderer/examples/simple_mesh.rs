@@ -73,21 +73,25 @@ fn main() {
     println!("Monarch Mesh Examples");
 
     // Example 1: Simple triangle with colors (non-indexed)
-    let triangle = MeshDesc::default()
-        .debug_name("colored_triangle")
-        .vertices(&TRIANGLE_VERTICES)
-        .usage(MeshUsage::Static)
-        .primitive_topology(PrimitiveTopology::TriangleList);
+    let triangle = MeshDesc {
+        debug_name: Some("colored_triangle"),
+        vertices: &TRIANGLE_VERTICES,
+        usage: MeshUsage::Static,
+        primitive_topology: PrimitiveTopology::TriangleList,
+        ..Default::default()
+    };
 
     println!("Created colored triangle with {} vertices", triangle.vertices.len());
 
     // Example 2: Textured quad (indexed)
-    let quad = MeshDesc::default()
-        .debug_name("textured_quad")
-        .vertices(&QUAD_VERTICES)
-        .indices(Some(MeshIndices::U16(&QUAD_INDICES)))
-        .usage(MeshUsage::Static)
-        .primitive_topology(PrimitiveTopology::TriangleList);
+    let quad = MeshDesc {
+        debug_name: Some("textured_quad"),
+        vertices: &QUAD_VERTICES,
+        indices: Some(MeshIndices::U16(&QUAD_INDICES)),
+        usage: MeshUsage::Static,
+        primitive_topology: PrimitiveTopology::TriangleList,
+        ..Default::default()
+    };
 
     println!("Created textured quad with {} vertices and {} indices",
         quad.vertices.len(),
@@ -99,10 +103,12 @@ fn main() {
         ColoredVertex { position: [-1.0, -1.0, 0.0], color: [0.0, 1.0, 0.0, 1.0] },
         ColoredVertex { position: [1.0, -1.0, 0.0], color: [0.0, 0.0, 1.0, 1.0] },
     ];
-    let builder_mesh = MeshDesc::<ColoredVertex>::default()
-        .vertices(&dynamic_vertices);
+    let builder_mesh = MeshDesc::<ColoredVertex> {
+        vertices: &dynamic_vertices,
+        ..Default::default()
+    };
 
-    println!("Built mesh using MeshDesc builder with {} vertices", builder_mesh.vertices.len());
+    println!("Built mesh using MeshDesc with {} vertices", builder_mesh.vertices.len());
 
     // Display vertex format information
     println!("\nColoredVertex format:");

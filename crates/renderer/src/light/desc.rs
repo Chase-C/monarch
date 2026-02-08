@@ -3,8 +3,6 @@
 //! These descriptors define lights in a physically-based manner following
 //! Google Filament's lighting model.
 
-use monarch_builder_macro::ChainableBuilder;
-
 /// Directional light descriptor (sun, moon).
 ///
 /// Models parallel light rays from infinitely far away. No position,
@@ -13,12 +11,13 @@ use monarch_builder_macro::ChainableBuilder;
 /// # Example
 ///
 /// ```ignore
-/// let sun = DirectionalLightDesc::default()
-///     .direction([0.0, -1.0, -0.5])  // Pointing down and forward
-///     .color([1.0, 0.98, 0.95])      // Warm white
-///     .intensity(100_000.0);          // Bright sunlight in lux
+/// let sun = DirectionalLightDesc {
+///     direction: [0.0, -1.0, -0.5],
+///     color: [1.0, 0.98, 0.95],
+///     intensity: 100_000.0,
+/// };
 /// ```
-#[derive(Debug, Clone, Copy, ChainableBuilder)]
+#[derive(Debug, Clone, Copy)]
 pub struct DirectionalLightDesc {
     /// Direction the light is pointing (will be normalized).
     /// Default: [0.0, -1.0, 0.0] (pointing straight down)
@@ -50,13 +49,14 @@ impl Default for DirectionalLightDesc {
 /// # Example
 ///
 /// ```ignore
-/// let lamp = PointLightDesc::default()
-///     .position([5.0, 2.0, 0.0])
-///     .color([1.0, 0.9, 0.7])     // Warm incandescent
-///     .intensity(800.0)           // ~60W bulb in candela
-///     .radius(10.0);              // 10 meter influence
+/// let lamp = PointLightDesc {
+///     position: [5.0, 2.0, 0.0],
+///     color: [1.0, 0.9, 0.7],
+///     intensity: 800.0,
+///     radius: 10.0,
+/// };
 /// ```
-#[derive(Debug, Clone, Copy, ChainableBuilder)]
+#[derive(Debug, Clone, Copy)]
 pub struct PointLightDesc {
     /// World-space position of the light.
     /// Default: [0.0, 0.0, 0.0]
@@ -93,16 +93,15 @@ impl Default for PointLightDesc {
 /// # Example
 ///
 /// ```ignore
-/// let spotlight = SpotLightDesc::default()
-///     .position([0.0, 5.0, 0.0])
-///     .direction([0.0, -1.0, 0.0])  // Pointing down
-///     .color([1.0, 1.0, 1.0])
-///     .intensity(10_000.0)
-///     .radius(20.0)
-///     .inner_angle(15.0_f32.to_radians())   // 15° inner cone
-///     .outer_angle(30.0_f32.to_radians());  // 30° outer cone
+/// let spotlight = SpotLightDesc {
+///     position: [0.0, 5.0, 0.0],
+///     direction: [0.0, -1.0, 0.0],
+///     inner_angle: 15.0_f32.to_radians(),
+///     outer_angle: 30.0_f32.to_radians(),
+///     ..Default::default()
+/// };
 /// ```
-#[derive(Debug, Clone, Copy, ChainableBuilder)]
+#[derive(Debug, Clone, Copy)]
 pub struct SpotLightDesc {
     /// World-space position of the light.
     /// Default: [0.0, 0.0, 0.0]
@@ -178,7 +177,7 @@ impl From<SpotLightDesc> for LightDesc {
 ///
 /// Provides uniform illumination from all directions.
 /// Used as a simple approximation of indirect/environmental lighting.
-#[derive(Debug, Clone, Copy, ChainableBuilder)]
+#[derive(Debug, Clone, Copy)]
 pub struct AmbientLightDesc {
     /// Ambient color in linear RGB [0..1].
     /// Default: [1.0, 1.0, 1.0] (white)
@@ -200,25 +199,6 @@ impl Default for AmbientLightDesc {
 /// Complete lighting environment descriptor.
 ///
 /// Describes all lights affecting a frame. Pass to `Frame::set_lighting()`.
-///
-/// # Example
-///
-/// ```ignore
-/// let sun = DirectionalLightDesc::default()
-///     .direction([-0.5, -1.0, -0.3])
-///     .intensity(80_000.0);
-///
-/// let fill = PointLightDesc::default()
-///     .position([2.0, 1.0, 3.0])
-///     .intensity(500.0);
-///
-/// let lights = [sun.into(), fill.into()];
-///
-/// frame.set_lighting(&LightingDesc {
-///     lights: &lights,
-///     ambient: AmbientLightDesc::default(),
-/// })?;
-/// ```
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LightingDesc<'a> {
     /// Active lights (maximum 8).

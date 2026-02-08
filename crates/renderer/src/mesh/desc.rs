@@ -1,5 +1,5 @@
 use super::traits::VertexFormat;
-use crate::gpu_driven::BoundingSphere;
+use super::bounds::BoundingSphere;
 use monarch_gpu::types::rendering::PrimitiveTopology;
 
 /// Builder-style descriptor for creating mesh resources.
@@ -7,10 +7,9 @@ use monarch_gpu::types::rendering::PrimitiveTopology;
 /// Provides a type-safe interface for specifying vertex data, indices,
 /// and mesh properties for GPU resource creation. Borrows vertex and index
 /// data to avoid intermediate allocations before GPU upload.
-#[derive(Debug, Clone, Copy, monarch_builder_macro::ChainableBuilder)]
+#[derive(Debug, Clone, Copy)]
 pub struct MeshDesc<'a, V: VertexFormat> {
     /// Optional debug name for identification in debugging tools
-    #[builder(into)]
     pub debug_name: Option<&'a str>,
 
     /// Vertex data for the mesh (borrowed slice)
