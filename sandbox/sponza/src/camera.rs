@@ -3,12 +3,17 @@
 use glam::{Mat4, Vec3};
 use winit::keyboard::KeyCode;
 
+use monarch_rendering::Camera;
+
 use crate::input::InputState;
 
 /// A first-person fly camera with WASD movement and mouse look.
+///
+/// Wraps a `monarch_rendering::Camera` for GPU buffer management
+/// while providing input-driven camera control.
 pub struct FlyCamera {
-    /// Camera position in world space.
-    pub position: Vec3,
+    /// The underlying rendering camera (manages GPU data).
+    pub camera: Camera,
     /// Yaw angle in radians (rotation around Y axis).
     pub yaw: f32,
     /// Pitch angle in radians (rotation around X axis).
@@ -17,38 +22,39 @@ pub struct FlyCamera {
     pub speed: f32,
     /// Mouse sensitivity.
     pub sensitivity: f32,
-    /// Vertical field of view in radians.
-    pub fov_y: f32,
-    /// Aspect ratio (width / height).
-    pub aspect_ratio: f32,
-    /// Near clipping plane.
-    pub near: f32,
-    /// Far clipping plane.
-    pub far: f32,
-}
-
-impl Default for FlyCamera {
-    fn default() -> Self {
-        Self {
-            position: Vec3::new(0.0, 2.0, 5.0),
-            yaw: -std::f32::consts::FRAC_PI_2, // Looking toward -Z
-            pitch: 0.0,
-            speed: 5.0,
-            sensitivity: 0.002,
-            fov_y: std::f32::consts::FRAC_PI_4, // 45 degrees
-            aspect_ratio: 16.0 / 9.0,
-            near: 0.1,
-            far: 1000.0,
-        }
-    }
 }
 
 impl FlyCamera {
     /// Create a new fly camera at the given position.
     pub fn new(position: Vec3) -> Self {
+        let yaw = -std::f32::consts::FRAC_PI_2; // Looking toward -Z
+        let pitch = 0.0_f32;
+
+        let forward = Vec3::new(
+            yaw.cos() * pitch.cos(),
+            pitch.sin(),
+            yaw.sin() * pitch.cos(),
+        )
+        .normalize();
+        let target = position + forward;
+        let view = Mat4::look_at_rh(position, target, Vec3::Y);
+
+        let camera = Camera::perspective(
+            std::f32::consts::FRAC_PI_4, // 45 degrees
+            16.0 / 9.0,
+            0.1,
+            1000.0,
+        )
+        .with_y_flip()
+        .with_view(view)
+        .with_position(position);
+
         Self {
-            position,
-            ..Default::default()
+            camera,
+            yaw,
+            pitch,
+            speed: 5.0,
+            sensitivity: 0.002,
         }
     }
 
@@ -97,8 +103,12 @@ impl FlyCamera {
         // Normalize and apply speed
         if velocity.length_squared() > 0.0 {
             velocity = velocity.normalize() * self.speed * dt;
-            self.position += velocity;
+            self.camera.position += velocity;
         }
+
+        // Update the view matrix from current yaw/pitch/position
+        let target = self.camera.position + self.forward();
+        self.camera.set_view(Mat4::look_at_rh(self.camera.position, target, Vec3::Y));
     }
 
     /// Get the forward direction vector.
@@ -116,28 +126,10 @@ impl FlyCamera {
         self.forward().cross(Vec3::Y).normalize()
     }
 
-    /// Get the view matrix.
-    pub fn view_matrix(&self) -> Mat4 {
-        let target = self.position + self.forward();
-        Mat4::look_at_rh(self.position, target, Vec3::Y)
-    }
-
-    /// Get the projection matrix.
-    pub fn projection_matrix(&self) -> Mat4 {
-        let mut proj = Mat4::perspective_rh(self.fov_y, self.aspect_ratio, self.near, self.far);
-        proj.y_axis.y *= -1.0; // Flip Y for Vulkan's coordinate system
-        proj
-    }
-
-    /// Get the combined view-projection matrix.
-    pub fn view_projection(&self) -> Mat4 {
-        self.projection_matrix() * self.view_matrix()
-    }
-
     /// Update aspect ratio (call on window resize).
     pub fn set_aspect_ratio(&mut self, width: u32, height: u32) {
         if height > 0 {
-            self.aspect_ratio = width as f32 / height as f32;
+            self.camera.set_aspect_ratio(width as f32 / height as f32);
         }
     }
 }

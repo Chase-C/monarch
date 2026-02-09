@@ -2200,15 +2200,14 @@ dependencies = [
 name = "sponza-prototype"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
  "env_logger 0.10.2",
  "glam",
  "gltf",
  "image",
  "log",
  "monarch-gpu",
+ "monarch-rendering",
  "raw-window-handle",
- "smallvec",
  "winit",
 ]
 

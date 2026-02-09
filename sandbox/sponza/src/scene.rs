@@ -8,24 +8,27 @@ use log::info;
 use monarch_gpu as gpu;
 use monarch_gpu::traits::*;
 use monarch_gpu::types::*;
+use monarch_rendering::mesh::{MeshDesc, MeshIndices, MeshInstance, VertexFormat};
 
 /// A vertex with position, normal, and texture coordinates.
+#[derive(VertexFormat, Clone, Copy, Debug)]
 #[repr(C)]
-#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {
-    pub position: [f32; 4],
-    pub normal: [f32; 4],
+    #[vertex(location = 0)]
+    pub position: [f32; 3],
+    #[vertex(location = 1)]
+    pub normal: [f32; 3],
+    #[vertex(location = 2)]
     pub uv: [f32; 2],
-    pub _padding: [f32; 2],
 }
 
 /// A loaded mesh ready for GPU rendering.
 pub struct LoadedMesh {
+    pub instance: MeshInstance<Vertex>,
     #[allow(dead_code)]
-    pub vertex_buffer: gpu::Handle<gpu::Buffer>,
+    pub model_buffer: gpu::Handle<gpu::Buffer>,
+    pub model_gpu_ptr: u64,
     pub vertex_gpu_ptr: u64,
-    pub vertex_count: u32,
-    pub transform: Mat4,
     pub material_index: Option<usize>,
 }
 
@@ -352,60 +355,46 @@ impl Scene {
             .map(|iter| iter.into_u32().collect())
             .unwrap_or_else(|| (0..positions.len() as u32).collect());
 
-        // Build vertex buffer (unindexed for simplicity)
-        let vertices: Vec<Vertex> = indices
+        // Build vertex buffer (indexed — shared vertices, smaller GPU footprint)
+        let vertices: Vec<Vertex> = positions
             .iter()
-            .map(|&i| {
-                let i = i as usize;
-                Vertex {
-                    position: [positions[i][0], positions[i][1], positions[i][2], 1.0],
-                    normal: [normals[i][0], normals[i][1], normals[i][2], 0.0],
-                    uv: uvs[i],
-                    _padding: [0.0, 0.0],
-                }
+            .zip(normals.iter())
+            .zip(uvs.iter())
+            .map(|((p, n), uv)| Vertex {
+                position: *p,
+                normal: *n,
+                uv: *uv,
             })
             .collect();
 
-        let vertex_count = vertices.len() as u32;
+        // Build mesh via MeshDesc::build()
+        let mesh = MeshDesc {
+            debug_name: Some("sponza_mesh"),
+            vertices: &vertices,
+            indices: Some(MeshIndices::U32(&indices)),
+            ..Default::default()
+        }
+        .build(resource_manager)
+        .map_err(|e| format!("Failed to build mesh: {:?}", e))?;
 
-        let vertex_buffer = resource_manager
-            .create_buffer(&gpu::BufferDesc {
-                debug_name: Some("mesh_vertices".to_string()),
-                size: vertices.len() * std::mem::size_of::<Vertex>(),
-                usage: gpu::BufferUsage::Storage,
-                location: gpu::MemoryLocation::CpuToGpu,
-                ..Default::default()
-            })
-            .map_err(|e| format!("Failed to create vertex buffer: {:?}", e))?;
+        // Wrap in MeshInstance with the node transform
+        let instance = MeshInstance::new(mesh).with_transform(transform);
 
-        resource_manager
-            .copy_slice_to_buffer(gpu::SliceToBufferCopyDesc {
-                slice: &vertices,
-                buffer: vertex_buffer,
-                offset: 0,
-            })
-            .map_err(|e| format!("Failed to copy vertex data: {:?}", e))?;
+        // Create per-mesh model buffer (static — never changes)
+        let (model_buffer, model_gpu_ptr) = instance
+            .create_model_buffer(resource_manager)
+            .map_err(|e| format!("Failed to create model buffer: {:?}", e))?;
 
-        let vertex_gpu_ptr = resource_manager
-            .buffer_gpu_ptr(vertex_buffer)
-            .map_err(|e| format!("Failed to get buffer GPU ptr: {:?}", e))?;
+        let vertex_gpu_ptr = instance
+            .vertex_gpu_ptr(resource_manager)
+            .map_err(|e| format!("Failed to get vertex buffer GPU ptr: {:?}", e))?;
 
         Ok(Some(LoadedMesh {
-            vertex_buffer,
+            instance,
+            model_buffer,
+            model_gpu_ptr,
             vertex_gpu_ptr,
-            vertex_count,
-            transform,
             material_index: None,
         }))
-    }
-
-    /// Get the bindless texture index for a material's base color, or 0 (white) if none.
-    #[allow(dead_code)]
-    pub fn get_base_color_texture_index(&self, material_index: Option<usize>) -> u32 {
-        material_index
-            .and_then(|i| self.materials.get(i))
-            .and_then(|m| m.base_color_texture)
-            .and_then(|tex_idx| self.texture_bindless_indices.get(tex_idx as usize).copied())
-            .unwrap_or(0) // Default to first texture or handle in shader
     }
 }

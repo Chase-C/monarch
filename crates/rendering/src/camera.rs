@@ -114,6 +114,8 @@ pub struct Camera {
     pub view: Mat4,
     /// Camera position in world space (used for lighting calculations).
     pub position: Vec3,
+    /// Flip the projection Y-axis for Vulkan NDC (Y points down).
+    pub y_flip: bool,
 }
 
 impl Default for Camera {
@@ -127,6 +129,7 @@ impl Default for Camera {
             },
             view: Mat4::IDENTITY,
             position: Vec3::ZERO,
+            y_flip: false,
         }
     }
 }
@@ -147,6 +150,7 @@ impl Camera {
             },
             view: Mat4::IDENTITY,
             position: Vec3::ZERO,
+            y_flip: false,
         }
     }
 
@@ -174,6 +178,7 @@ impl Camera {
             },
             view: Mat4::IDENTITY,
             position: Vec3::ZERO,
+            y_flip: false,
         }
     }
 
@@ -183,12 +188,25 @@ impl Camera {
             projection: CameraProjection::Custom(projection),
             view: Mat4::IDENTITY,
             position: Vec3::ZERO,
+            y_flip: false,
         }
     }
 
+    /// Enable Y-axis flip for Vulkan NDC (chainable).
+    ///
+    /// Vulkan's NDC has Y pointing down, opposite to OpenGL. Enabling this
+    /// negates the projection's Y-axis so geometry renders right-side up.
+    pub fn with_y_flip(mut self) -> Self {
+        self.y_flip = true;
+        self
+    }
+
     /// Compute the projection matrix.
+    ///
+    /// When `y_flip` is enabled, the Y-axis of the projection is negated
+    /// to account for Vulkan's downward-pointing Y in NDC.
     pub fn projection_matrix(&self) -> Mat4 {
-        match self.projection {
+        let mut proj = match self.projection {
             CameraProjection::Perspective {
                 fov_y, aspect_ratio, near, far,
             } => Mat4::perspective_rh(fov_y, aspect_ratio, near, far),
@@ -196,7 +214,11 @@ impl Camera {
                 left, right, bottom, top, near, far,
             } => Mat4::orthographic_rh(left, right, bottom, top, near, far),
             CameraProjection::Custom(m) => m,
+        };
+        if self.y_flip {
+            proj.y_axis.y *= -1.0;
         }
+        proj
     }
 
     /// Compute the combined view-projection matrix.

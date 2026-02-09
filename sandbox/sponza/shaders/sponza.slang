@@ -1,22 +1,31 @@
-// Sponza scene shader - basic textured rendering with lighting
+// Sponza scene shader - textured rendering with per-mesh model transforms
+//
+// Uses separate Camera and Model buffers from monarch-rendering.
+// Vertex buffer is read bindlessly via push constant pointer.
 
 struct Vertex {
-    float4 position;
-    float4 normal;
+    float3 position;
+    float3 normal;
     float2 uv;
-    float2 _padding;
 };
 
-struct MvpBuffer {
-    float4x4 model;
+// Matches GpuCamera layout from monarch-rendering (80 bytes)
+struct CameraData {
     float4x4 viewProj;
     float3 cameraPos;
     float _pad;
 };
 
+// Matches GpuModel layout from monarch-rendering (128 bytes)
+struct ModelData {
+    float4x4 model;
+    float4x4 normalMatrix;
+};
+
 struct PushConstants {
     Ptr<Vertex> vertexBuffer;
-    Ptr<MvpBuffer> mvpBuffer;
+    Ptr<CameraData> camera;
+    Ptr<ModelData> model;
     uint textureIndex;
     uint samplerIndex;
     float4 baseColorFactor;
@@ -42,15 +51,14 @@ struct VertexOutput {
 [shader("vertex")]
 VertexOutput vertexMain(uint vertexId : SV_VertexID) {
     Vertex vertex = pushConstants.vertexBuffer[vertexId];
-    MvpBuffer mvp = *pushConstants.mvpBuffer;
+    ModelData md = *pushConstants.model;
 
-    float4 worldPos = mul(mvp.model, vertex.position);
+    float4 worldPos = mul(md.model, float4(vertex.position, 1.0));
 
     VertexOutput output;
-    output.position = mul(mvp.viewProj, worldPos);
+    output.position = mul(pushConstants.camera->viewProj, worldPos);
     output.worldPos = worldPos.xyz;
-    // Transform normal (assuming uniform scale for simplicity)
-    output.normal = mul((float3x3)mvp.model, vertex.normal.xyz);
+    output.normal = mul((float3x3)md.normalMatrix, vertex.normal);
     output.uv = vertex.uv;
     return output;
 }
