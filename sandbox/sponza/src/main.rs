@@ -8,7 +8,6 @@ use std::time::Instant;
 
 use log::{LevelFilter, info};
 use raw_window_handle::HasDisplayHandle;
-use smallvec::SmallVec;
 use winit::{
     event::{DeviceEvent, WindowEvent},
     event_loop::{ControlFlow, EventLoop},
@@ -18,6 +17,7 @@ use winit::{
 use monarch_gpu as gpu;
 use monarch_gpu::traits::*;
 use monarch_gpu::types::PushData;
+use monarch_rendering::Material;
 
 use camera::FlyCamera;
 use input::InputState;
@@ -26,37 +26,31 @@ use scene::Scene;
 const WINDOW_WIDTH: u32 = 1280;
 const WINDOW_HEIGHT: u32 = 720;
 
-/// Push constants matching the shader (std430 layout).
+/// Push constants matching the shader layout.
+///
+/// Pointers: vertex buffer, camera data, model data.
+/// Material: texture/sampler indices, base color factor, alpha cutoff.
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct PushConstants {
     vertex_buffer_ptr: u64,
-    mvp_buffer_ptr: u64,
+    camera_ptr: u64,
+    model_ptr: u64,
     texture_index: u32,
     sampler_index: u32,
-    _padding: [u32; 2],           // align base_color_factor to offset 32 (std430 float4 alignment)
-    base_color_factor: [f32; 4],  // offset 32
-    alpha_cutoff: f32,            // offset 48
-}
-
-/// MVP buffer matching the shader.
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct MvpBuffer {
-    model: [[f32; 4]; 4],
-    view_proj: [[f32; 4]; 4],
-    camera_pos: [f32; 3],
-    _pad: f32,
+    base_color_factor: [f32; 4],
+    alpha_cutoff: f32,
+    _padding: [f32; 3],
 }
 
 struct AppState<A: gpu::Api> {
     pub swapchain: A::Swapchain,
     pub dispatcher: A::Dispatcher,
     pub resource_manager: A::ResourceManager,
-    pub shader: gpu::Handle<gpu::Shader>,
+    pub material: Material,
     pub depth_texture: gpu::Handle<gpu::Texture>,
-    pub mvp_buffer: gpu::Handle<gpu::Buffer>,
-    pub mvp_gpu_ptr: u64,
+    pub camera_buffer: gpu::Handle<gpu::Buffer>,
+    pub camera_gpu_ptr: u64,
     pub scene: Scene,
     #[allow(dead_code)]
     pub default_texture: gpu::Handle<gpu::Texture>,
@@ -174,20 +168,15 @@ impl<A: gpu::Api> winit::application::ApplicationHandler for App<A> {
         let (default_texture, default_texture_index) =
             create_default_texture::<A>(&mut resource_manager, &dispatcher);
 
-        // Create MVP buffer
-        let mvp_buffer = resource_manager
-            .create_buffer(&gpu::BufferDesc {
-                debug_name: Some("mvp_buffer".to_string()),
-                size: std::mem::size_of::<MvpBuffer>(),
-                usage: gpu::BufferUsage::Storage,
-                location: gpu::MemoryLocation::CpuToGpu,
-                ..Default::default()
-            })
-            .expect("Failed to create MVP buffer");
+        // Initialize fly camera at a good viewing position for Sponza
+        let mut fly_camera = FlyCamera::new(glam::Vec3::new(0.0, 2.0, 0.0));
+        fly_camera.set_aspect_ratio(WINDOW_WIDTH, WINDOW_HEIGHT);
 
-        let mvp_gpu_ptr = resource_manager
-            .buffer_gpu_ptr(mvp_buffer)
-            .expect("Failed to get MVP buffer GPU ptr");
+        // Create camera buffer (80 bytes matching GpuCamera layout)
+        let (camera_buffer, camera_gpu_ptr) = fly_camera
+            .camera
+            .create_buffer(&mut resource_manager)
+            .expect("Failed to create camera buffer");
 
         // Load scene
         let asset_path = format!("{}/assets/Sponza.gltf", env!("CARGO_MANIFEST_DIR"));
@@ -233,18 +222,16 @@ impl<A: gpu::Api> winit::application::ApplicationHandler for App<A> {
             })
             .expect("Failed to create shader");
 
-        // Initialize fly camera at a good viewing position for Sponza
-        let mut fly_camera = FlyCamera::new(glam::Vec3::new(0.0, 2.0, 0.0));
-        fly_camera.set_aspect_ratio(WINDOW_WIDTH, WINDOW_HEIGHT);
+        let material = Material::from_pipeline(shader);
 
         self.state = Some(AppState {
             swapchain,
             dispatcher,
             resource_manager,
-            shader,
+            material,
             depth_texture,
-            mvp_buffer,
-            mvp_gpu_ptr,
+            camera_buffer,
+            camera_gpu_ptr,
             scene,
             default_texture,
             default_texture_index,
@@ -331,7 +318,7 @@ impl<A: gpu::Api> winit::application::ApplicationHandler for App<A> {
                         "Frame: {}, FPS: {:.1}, Camera: {:?}",
                         self.frame,
                         1.0 / dt,
-                        state.fly_camera.position
+                        state.fly_camera.camera.position
                     );
                 }
 
@@ -437,8 +424,12 @@ fn create_default_texture<A: gpu::Api>(
 }
 
 fn render_frame<A: gpu::Api>(state: &mut AppState<A>) {
-    // Update MVP buffer
-    let view_proj = state.fly_camera.view_projection();
+    // Update camera buffer
+    state
+        .fly_camera
+        .camera
+        .update_buffer(&state.resource_manager, state.camera_buffer)
+        .expect("Failed to update camera buffer");
 
     let mut cmd = state
         .dispatcher
@@ -462,23 +453,6 @@ fn render_frame<A: gpu::Api>(state: &mut AppState<A>) {
 
     // Draw each mesh
     for mesh in &state.scene.meshes {
-        // Update MVP for this mesh
-        let mvp_data = MvpBuffer {
-            model: mesh.transform.to_cols_array_2d(),
-            view_proj: view_proj.to_cols_array_2d(),
-            camera_pos: state.fly_camera.position.to_array(),
-            _pad: 0.0,
-        };
-
-        state
-            .resource_manager
-            .copy_slice_to_buffer(gpu::SliceToBufferCopyDesc {
-                slice: std::slice::from_ref(&mvp_data),
-                buffer: state.mvp_buffer,
-                offset: 0,
-            })
-            .expect("Failed to update MVP buffer");
-
         // Get texture index
         let texture_index = mesh
             .material_index
@@ -500,28 +474,21 @@ fn render_frame<A: gpu::Api>(state: &mut AppState<A>) {
 
         let push_constants = PushConstants {
             vertex_buffer_ptr: mesh.vertex_gpu_ptr,
-            mvp_buffer_ptr: state.mvp_gpu_ptr,
+            camera_ptr: state.camera_gpu_ptr,
+            model_ptr: mesh.model_gpu_ptr,
             texture_index,
             sampler_index: 0, // LinearRepeat sampler
-            _padding: [0; 2],
             base_color_factor,
             alpha_cutoff,
-        };
-
-        let push_data = PushData {
-            bytes: SmallVec::from_slice(unsafe {
-                std::slice::from_raw_parts(
-                    &push_constants as *const _ as *const u8,
-                    std::mem::size_of::<PushConstants>(),
-                )
-            }),
+            _padding: [0.0; 3],
         };
 
         pass_renderer
             .draw(&gpu::DrawDesc {
-                shader: state.shader,
-                push_data: Some(push_data),
-                index_count: mesh.vertex_count,
+                shader: state.material.pipeline(),
+                push_data: Some(PushData::from(&push_constants)),
+                index_buffer: mesh.instance.mesh.index_buffer_handle(),
+                index_count: mesh.instance.mesh.draw_count(),
                 ..Default::default()
             })
             .expect("Failed to draw mesh");

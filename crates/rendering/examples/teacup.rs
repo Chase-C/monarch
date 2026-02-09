@@ -201,6 +201,7 @@ impl winit::application::ApplicationHandler for App {
         let eye = Vec3::new(0.0, -0.05, 0.2);
         let target = Vec3::new(0.0, 0.05, 0.0);
         let camera = Camera::perspective(45.0_f32.to_radians(), 720.0 / 480.0, 0.01, 100.0)
+            .with_y_flip()
             .with_view(Mat4::look_at_rh(eye, target, Vec3::Y))
             .with_position(eye);
 
@@ -355,18 +356,11 @@ impl winit::application::ApplicationHandler for App {
                     base_color: [0.8, 0.6, 0.4, 1.0], // Warm ceramic color
                 };
 
-                let mesh = &state.instance.mesh;
-                let index_count = mesh
-                    .indices
-                    .as_ref()
-                    .map(|i| i.count)
-                    .unwrap_or(mesh.vertex_count);
-
                 pass.draw(&gpu::DrawDesc {
                     shader: state.material.pipeline(),
                     push_data: Some(PushData::from(&push_constants)),
-                    index_buffer: mesh.indices.as_ref().map(|i| i.buffer),
-                    index_count,
+                    index_buffer: state.instance.mesh.index_buffer_handle(),
+                    index_count: state.instance.mesh.draw_count(),
                     ..Default::default()
                 })
                 .expect("Failed to draw");

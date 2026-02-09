@@ -113,6 +113,19 @@ impl<V: VertexFormat> Mesh<V> {
         }
     }
 
+    /// Get the number of elements to draw (index count if indexed, vertex count otherwise).
+    pub fn draw_count(&self) -> u32 {
+        match &self.indices {
+            Some(index_data) => index_data.count,
+            None => self.vertex_count,
+        }
+    }
+
+    /// Get the index buffer handle, if this is an indexed mesh.
+    pub fn index_buffer_handle(&self) -> Option<Handle<Buffer>> {
+        self.indices.as_ref().map(|i| i.buffer)
+    }
+
     /// Get the stride (size in bytes) of a single vertex
     pub fn vertex_stride(&self) -> u32 {
         V::stride()
