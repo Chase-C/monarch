@@ -5,15 +5,18 @@ authors = [ "Chase Cummings <chaseecummings@gmail.com>" ]
 edition = "2021"
 
 [features]
-default = ["tasks", "gpu", "rendering"]
+default = ["tasks", "gpu", "rendering", "assets"]
 tasks = ["dep:monarch-tasks"]
-gpu = ["dep:monarch-gpu"]
+gpu = ["dep:monarch-gpu", "monarch-assets?/gpu"]
 rendering = ["dep:monarch-rendering", "gpu"]
+assets = ["dep:monarch-assets"]
+gltf = ["monarch-assets?/gltf"]
 
 [dependencies]
 monarch-tasks = { workspace = true, optional = true }
 monarch-gpu = { workspace = true, optional = true }
 monarch-rendering = { workspace = true, optional = true }
+monarch-assets = { workspace = true, optional = true }
 
 [workspace]
 members = [
@@ -21,6 +24,7 @@ members = [
   "crates/gpu",
   "crates/rendering",
   "crates/rendering/macros",
+  "crates/assets",
   "crates/genindex",
   "sandbox/sponza",
 ]
@@ -33,4 +37,5 @@ monarch-tasks = { path = "./crates/tasks" }
 monarch-gpu = { path = "./crates/gpu" }
 monarch-rendering = { path = "./crates/rendering" }
 monarch-rendering-macros = { path = "./crates/rendering/macros" }
+monarch-assets = { path = "./crates/assets" }
 monarch-genindex = { path = "./crates/genindex" }

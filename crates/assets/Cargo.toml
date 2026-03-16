@@ -1,0 +1,27 @@
+[package]
+name = "monarch-assets"
+version = "0.1.0"
+edition = "2021"
+description = "Lifecycle-managed asset framework for the Monarch game engine"
+authors = ["Chase Cummings <chaseecummings@gmail.com>"]
+
+[features]
+default = []
+gpu = ["dep:monarch-gpu"]
+gltf = ["dep:gltf", "dep:monarch-rendering", "dep:glam"]
+all = ["gpu", "gltf"]
+
+[dependencies]
+monarch-gpu = { workspace = true, optional = true }
+monarch-rendering = { workspace = true, optional = true }
+gltf = { version = "1", optional = true }
+glam = { version = "0.27", optional = true }
+parking_lot = "0.12"
+slotmap = "1.0"
+crossbeam-channel = "0.5"
+notify = "7"
+blake3 = "1"
+scopeguard = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+thiserror = "2"
+log = "0.4"
