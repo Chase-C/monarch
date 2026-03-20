@@ -17,11 +17,16 @@ use winit::{
 use monarch_gpu as gpu;
 use monarch_gpu::traits::*;
 use monarch_gpu::types::PushData;
+use monarch_assets::{
+    AssetManager, DecodeQueue, FileData, FileWatcher, ImageDecodeBridge,
+    GpuTexture, GpuTextureTeardown, GpuUploadBridge, GpuUploadContext,
+    upload_texture_from_pixels,
+};
 use monarch_rendering::Material;
 
 use camera::FlyCamera;
 use input::InputState;
-use scene::Scene;
+use scene::SceneData;
 
 const WINDOW_WIDTH: u32 = 1280;
 const WINDOW_HEIGHT: u32 = 720;
@@ -51,7 +56,6 @@ struct AppState<A: gpu::Api> {
     pub depth_texture: gpu::Handle<gpu::Texture>,
     pub camera_buffer: gpu::Handle<gpu::Buffer>,
     pub camera_gpu_ptr: u64,
-    pub scene: Scene,
     #[allow(dead_code)]
     pub default_texture: gpu::Handle<gpu::Texture>,
     pub default_texture_index: u32,
@@ -59,6 +63,10 @@ struct AppState<A: gpu::Api> {
     pub input: InputState,
     pub last_frame_time: Instant,
     pub window: Window,
+    pub asset_manager: AssetManager,
+    pub file_watcher: FileWatcher,
+    pub decode_ctx: (FileData, DecodeQueue),
+    pub scene: SceneData,
 }
 
 struct App<A: gpu::Api> {
@@ -66,7 +74,7 @@ struct App<A: gpu::Api> {
     pub frame: u32,
 }
 
-impl<A: gpu::Api> winit::application::ApplicationHandler for App<A> {
+impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
     fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
         if self.state.is_some() {
             return;
@@ -164,9 +172,19 @@ impl<A: gpu::Api> winit::application::ApplicationHandler for App<A> {
             .submit_command_buffer(cmd)
             .expect("Failed to submit depth transition");
 
-        // Create default white texture for meshes without textures
-        let (default_texture, default_texture_index) =
-            create_default_texture::<A>(&mut resource_manager, &dispatcher);
+        // Create default white texture
+        let default = upload_texture_from_pixels::<A>(
+            &mut resource_manager,
+            &dispatcher,
+            &[255, 255, 255, 255],
+            1,
+            1,
+            gpu::ImageFormat::R8G8B8A8Unorm,
+            Some("default_white"),
+        )
+        .expect("Failed to create default texture");
+        let default_texture = default.handle;
+        let default_texture_index = default.bindless_index;
 
         // Initialize fly camera at a good viewing position for Sponza
         let mut fly_camera = FlyCamera::new(glam::Vec3::new(0.0, 2.0, 0.0));
@@ -178,17 +196,22 @@ impl<A: gpu::Api> winit::application::ApplicationHandler for App<A> {
             .create_buffer(&mut resource_manager)
             .expect("Failed to create camera buffer");
 
+        // Set up asset manager
+        let mut asset_manager = AssetManager::new();
+        asset_manager.register_bridge::<ImageDecodeBridge>();
+        asset_manager.register_bridge::<GpuUploadBridge<A>>();
+
+        let file_watcher = FileWatcher::new(&asset_manager);
+        let decode_ctx = (FileData::new(), DecodeQueue::new());
+
         // Load scene
         let asset_path = format!("{}/assets/Sponza.gltf", env!("CARGO_MANIFEST_DIR"));
-        let scene = Scene::load_gltf::<A>(&asset_path, &mut resource_manager, &dispatcher)
-            .expect("Failed to load Sponza scene");
-
-        info!(
-            "Scene loaded: {} meshes, {} materials, {} textures",
-            scene.meshes.len(),
-            scene.materials.len(),
-            scene.textures.len()
-        );
+        let scene = scene::load_scene::<A>(
+            &asset_path,
+            &mut resource_manager,
+            &asset_manager,
+        )
+        .expect("Failed to load Sponza scene");
 
         // Create shader
         let shader = resource_manager
@@ -232,13 +255,16 @@ impl<A: gpu::Api> winit::application::ApplicationHandler for App<A> {
             depth_texture,
             camera_buffer,
             camera_gpu_ptr,
-            scene,
             default_texture,
             default_texture_index,
             fly_camera,
             input: InputState::new(),
             last_frame_time: Instant::now(),
             window,
+            asset_manager,
+            file_watcher,
+            decode_ctx,
+            scene,
         });
     }
 
@@ -322,6 +348,9 @@ impl<A: gpu::Api> winit::application::ApplicationHandler for App<A> {
                     );
                 }
 
+                // Run asset pipeline
+                run_asset_pipeline(state);
+
                 // Render frame
                 render_frame(state);
 
@@ -332,95 +361,27 @@ impl<A: gpu::Api> winit::application::ApplicationHandler for App<A> {
     }
 }
 
-fn create_default_texture<A: gpu::Api>(
-    resource_manager: &mut A::ResourceManager,
-    dispatcher: &A::Dispatcher,
-) -> (gpu::Handle<gpu::Texture>, u32) {
-    // Create a 1x1 white texture
-    let white_pixel: [u8; 4] = [255, 255, 255, 255];
+fn run_asset_pipeline<A: gpu::Api + 'static>(state: &mut AppState<A>) {
+    // Poll file watcher for new/changed files
+    state.file_watcher.poll(&state.asset_manager, &mut state.decode_ctx.0);
 
-    let texture = resource_manager
-        .create_texture(&gpu::TextureDesc {
-            debug_name: Some("default_white".to_string()),
-            dimensions: [1, 1, 1],
-            format: gpu::ImageFormat::R8G8B8A8Unorm,
-            usage: gpu::ImageUsage::Sampled | gpu::ImageUsage::TransferDst | gpu::ImageUsage::Storage,
-            ..Default::default()
-        })
-        .expect("Failed to create default texture");
+    // Run image decode bridge
+    state.asset_manager.run_bridge::<ImageDecodeBridge>(&mut state.decode_ctx);
 
-    let staging = resource_manager
-        .create_buffer(&gpu::BufferDesc {
-            debug_name: Some("default_staging".to_string()),
-            size: 4,
-            usage: gpu::BufferUsage::TransferSrc,
-            location: gpu::MemoryLocation::CpuToGpu,
-            ..Default::default()
-        })
-        .expect("Failed to create staging buffer");
+    // Run GPU upload bridge.
+    let mut gpu_ctx = GpuUploadContext::<A> {
+        resource_manager: &mut state.resource_manager,
+        dispatcher: &state.dispatcher,
+    };
+    state.asset_manager.run_bridge::<GpuUploadBridge<A>>(&mut gpu_ctx);
 
-    resource_manager
-        .copy_slice_to_buffer(gpu::SliceToBufferCopyDesc {
-            slice: &white_pixel,
-            buffer: staging,
-            offset: 0,
-        })
-        .expect("Failed to copy to staging");
+    // Teardown destroyed GPU textures
+    state
+        .asset_manager
+        .run_teardown::<GpuTextureTeardown<A>>(&mut state.resource_manager);
 
-    let mut cmd = dispatcher
-        .begin_command_buffer()
-        .expect("Failed to begin command buffer");
-
-    cmd.insert_barriers(&[gpu::types::BarrierDesc {
-        barrier_type: gpu::types::BarrierType::Image {
-            texture,
-            old_layout: gpu::types::ImageLayout::Undefined,
-            new_layout: gpu::types::ImageLayout::TransferDst,
-            queue_transfer: None,
-        },
-        src_stage: gpu::types::PipelineStage::empty(),
-        dst_stage: gpu::types::PipelineStage::Transfer,
-    }])
-    .expect("Failed to insert barrier");
-
-    cmd.copy_texture(&gpu::TextureCopyDesc {
-        direction: gpu::TextureCopyDirection::BufferToTexture,
-        texture,
-        buffer: staging,
-        regions: &[gpu::TextureCopyRegion {
-            buffer_offset: 0,
-            image_subresource: gpu::ImageSubresourceLayers::default(),
-            image_extent: gpu::Extent3D {
-                width: 1,
-                height: 1,
-                depth: 1,
-            },
-            ..Default::default()
-        }],
-    })
-    .expect("Failed to copy texture");
-
-    cmd.insert_barriers(&[gpu::types::BarrierDesc {
-        barrier_type: gpu::types::BarrierType::Image {
-            texture,
-            old_layout: gpu::types::ImageLayout::TransferDst,
-            new_layout: gpu::types::ImageLayout::General,
-            queue_transfer: None,
-        },
-        src_stage: gpu::types::PipelineStage::Transfer,
-        dst_stage: gpu::types::PipelineStage::FragmentShader,
-    }])
-    .expect("Failed to insert barrier");
-
-    dispatcher
-        .submit_command_buffer(cmd)
-        .expect("Failed to submit");
-
-    let bindless_index = resource_manager
-        .texture_bindless_index(texture)
-        .expect("Failed to get bindless index");
-
-    (texture, bindless_index)
+    // Reap destroyed assets
+    state.asset_manager.reap_destroyed();
 }
 
 fn render_frame<A: gpu::Api>(state: &mut AppState<A>) {
@@ -453,12 +414,14 @@ fn render_frame<A: gpu::Api>(state: &mut AppState<A>) {
 
     // Draw each mesh
     for mesh in &state.scene.meshes {
-        // Get texture index
+        // Resolve texture: look up the GpuTexture from the asset manager
         let texture_index = mesh
             .material_index
             .and_then(|mi| state.scene.materials.get(mi))
             .and_then(|mat| mat.base_color_texture)
-            .and_then(|ti| state.scene.texture_bindless_indices.get(ti as usize).copied())
+            .and_then(|ti| state.scene.texture_asset_ids.get(ti))
+            .and_then(|&asset_id| state.asset_manager.get::<GpuTexture>(asset_id))
+            .map(|gpu_tex| gpu_tex.bindless_index)
             .unwrap_or(state.default_texture_index);
 
         // Get material properties

@@ -24,3 +24,9 @@ pub mod gpu {
 pub mod renderer {
     pub use monarch_rendering::*;
 }
+
+/// Asset loading and GPU upload utilities.
+#[cfg(feature = "assets")]
+pub mod assets {
+    pub use monarch_assets::*;
+}

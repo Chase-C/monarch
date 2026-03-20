@@ -18,9 +18,10 @@ use monarch_gpu::{
     types::PushData,
     VulkanApi,
 };
+use monarch_assets::gltf::{GltfPrimitiveAttributes, GltfVertex};
 use monarch_rendering::{
     light::{AmbientLightDesc, DirectionalLightDesc, LightDesc, LightingDesc},
-    mesh::{MeshDesc, MeshIndices, MeshInstance, VertexFormat},
+    mesh::{MeshInstance, VertexFormat},
     Camera, Material,
 };
 
@@ -36,6 +37,16 @@ struct Vertex {
     uv: [f32; 2],
 }
 
+impl GltfVertex for Vertex {
+    fn from_attributes(attrs: &GltfPrimitiveAttributes, i: usize) -> Self {
+        Self {
+            position: attrs.positions[i],
+            normal: attrs.normals[i],
+            uv: attrs.tex_coords_0[i],
+        }
+    }
+}
+
 /// Push constants matching the teacup.slang shader layout.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -45,63 +56,6 @@ struct PushConstants {
     model_ptr: u64,
     lights_ptr: u64,
     base_color: [f32; 4],
-}
-
-/// Loaded mesh data from glTF.
-struct MeshData {
-    vertices: Vec<Vertex>,
-    indices: Vec<u32>,
-}
-
-/// Load a glTF mesh from file.
-fn load_gltf(path: &str) -> MeshData {
-    let (document, buffers, _images) = gltf::import(path).expect("Failed to load glTF");
-
-    let mesh = document.meshes().next().expect("No meshes in glTF");
-    let primitive = mesh.primitives().next().expect("No primitives in mesh");
-
-    let reader = primitive.reader(|buffer| Some(&buffers[buffer.index()]));
-
-    let positions: Vec<[f32; 3]> = reader
-        .read_positions()
-        .expect("No positions in mesh")
-        .collect();
-
-    let normals: Vec<[f32; 3]> = reader
-        .read_normals()
-        .expect("No normals in mesh")
-        .collect();
-
-    // UVs are optional - use zeros if not present
-    let uvs: Vec<[f32; 2]> = reader
-        .read_tex_coords(0)
-        .map(|iter| iter.into_f32().collect())
-        .unwrap_or_else(|| vec![[0.0, 0.0]; positions.len()]);
-
-    let indices: Vec<u32> = reader
-        .read_indices()
-        .expect("No indices in mesh")
-        .into_u32()
-        .collect();
-
-    let vertices = positions
-        .iter()
-        .zip(normals.iter())
-        .zip(uvs.iter())
-        .map(|((p, n), uv)| Vertex {
-            position: *p,
-            normal: *n,
-            uv: *uv,
-        })
-        .collect();
-
-    info!(
-        "Loaded mesh: {} vertices, {} indices",
-        positions.len(),
-        indices.len()
-    );
-
-    MeshData { vertices, indices }
 }
 
 #[allow(dead_code)]
@@ -253,21 +207,21 @@ impl winit::application::ApplicationHandler for App {
 
         let material = Material::from_pipeline(shader);
 
-        // Load the teacup model
+        // Load the teacup model via monarch-assets
         let asset_path = format!("{}/examples/assets/teacup.glb", env!("CARGO_MANIFEST_DIR"));
-        let mesh_data = load_gltf(&asset_path);
+        let (document, buffers, _images) =
+            gltf::import(&asset_path).expect("Failed to load glTF");
+        let gltf_mesh = document.meshes().next().expect("No meshes in glTF");
+        let primitive = gltf_mesh.primitives().next().expect("No primitives");
+        let loaded = monarch_assets::gltf::load_primitive::<Vertex>(
+            &mut resource_manager,
+            &buffers,
+            &primitive,
+        )
+        .expect("Failed to load primitive")
+        .expect("Primitive had no positions");
 
-        // Build mesh via MeshDesc::build() and wrap in MeshInstance
-        let mesh = MeshDesc {
-            debug_name: Some("teacup"),
-            vertices: &mesh_data.vertices,
-            indices: Some(MeshIndices::U32(&mesh_data.indices)),
-            ..Default::default()
-        }
-        .build(&mut resource_manager)
-        .expect("Failed to create mesh");
-
-        let instance = MeshInstance::new(mesh);
+        let instance = MeshInstance::new(loaded.mesh);
         let (model_buffer, model_gpu_ptr) = instance
             .create_model_buffer(&mut resource_manager)
             .expect("Failed to create model buffer");

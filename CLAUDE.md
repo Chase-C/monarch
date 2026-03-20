@@ -10,6 +10,7 @@ Monarch is a Rust game development library currently in development. Relevant co
 - **monarch-tasks**: Task system with sequential/parallel composition macros and event loop
 - **monarch-gpu**: Vulkan-based graphics API with resource management and rendering
 - **monarch-rendering**: High-level rendering frontend with mesh abstraction (includes monarch-rendering-macros)
+- **monarch-assets**: Asset loading and GPU upload utilities (AssetLoader trait, glTF scene loading, batched texture upload)
 
 
 ### File Structure
@@ -37,6 +38,11 @@ monarch/
 │   │   └── macros/      # VertexFormat derive macro
 │   │       ├── src/     # Macro implementation
 │   │       └── tests/   # Macro tests
+│   ├── assets/          # Asset loading and GPU upload
+│   │   └── src/
+│   │       ├── gltf/    # glTF vertex, mesh, material, texture, scene modules
+│   │       ├── image.rs # RawImage + ImageLoader (CPU-side decoding)
+│   │       └── texture.rs # Batched GPU texture upload
 │   └── .../             # Additional crates may be added
 ├── sandbox/             # Standalone prototype/demo applications
 │   └── sponza/          # Sponza scene renderer prototype
@@ -58,6 +64,7 @@ cargo build
 cargo build -p monarch-tasks
 cargo build -p monarch-gpu
 cargo build -p monarch-rendering
+cargo build -p monarch-assets
 
 # Run tests
 cargo test
