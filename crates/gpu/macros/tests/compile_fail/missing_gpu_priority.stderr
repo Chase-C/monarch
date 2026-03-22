@@ -1,0 +1,5 @@
+error: GpuState: variant `SingleQueue` is missing #[gpu(priority = N)] attribute
+ --> tests/compile_fail/missing_gpu_priority.rs:6:5
+  |
+6 |     SingleQueue {
+  |     ^^^^^^^^^^^

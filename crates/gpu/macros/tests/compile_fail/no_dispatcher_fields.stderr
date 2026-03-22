@@ -1,0 +1,8 @@
+error: GpuState: struct must have at least one #[dispatcher(...)] field
+ --> tests/compile_fail/no_dispatcher_fields.rs:4:1
+  |
+4 | / struct MyGpu<A: gpu::Api> {
+5 | |     pub name: String,
+6 | |     _marker: std::marker::PhantomData<A>,
+7 | | }
+  | |_^

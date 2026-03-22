@@ -3,7 +3,9 @@ use bitflags::bitflags;
 use std::cmp::Ordering;
 
 use crate::types::{
-    presentation::SurfaceDetails, primitives::{DeviceId, DeviceType, Priority, VendorId}
+    init::QueueFamilyInfo,
+    presentation::SurfaceDetails,
+    primitives::{DeviceId, DeviceType, Priority, VendorId},
 };
 
 /// Information about a physical graphics device discovered during enumeration.
@@ -36,6 +38,10 @@ pub struct DeviceDetails {
     /// Surface compatibility details if a surface was provided during enumeration.
     /// Contains format support, present modes, and other surface-specific capabilities.
     pub surface_details: Option<SurfaceDetails>,
+
+    /// Per-queue-family information for this device.
+    /// Populated during `enumerate_devices` when a surface is provided.
+    pub queue_families: Vec<QueueFamilyInfo>,
 }
 
 bitflags! {

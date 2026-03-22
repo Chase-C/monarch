@@ -172,6 +172,16 @@ pub trait Instance {
         &self,
         create_desc: types::SwapchainCreateDesc<Self::A>,
     ) -> Result<<Self::A as Api>::Swapchain, Box<dyn Error>>;
+
+    /// Query surface capabilities for a specific device.
+    ///
+    /// Used by `GpuContext::recreate_swapchain` to get current surface
+    /// state without full device re-enumeration.
+    fn query_surface_details(
+        &self,
+        device_id: types::DeviceId,
+        surface: &<Self::A as Api>::Surface,
+    ) -> Result<types::SurfaceDetails, Box<dyn Error>>;
 }
 
 /// Resources returned when creating a graphics device.
@@ -183,6 +193,8 @@ pub struct DeviceResources<A: Api> {
     pub resource_manager: A::ResourceManager,
     /// Command dispatchers configured with the requested capabilities
     pub dispatchers: Vec<A::Dispatcher>,
+    /// Runtime capabilities indicating which optional extensions are enabled.
+    pub capabilities: crate::types::DeviceCapabilities,
 }
 
 /// Represents a drawable surface (typically a window).

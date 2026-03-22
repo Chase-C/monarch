@@ -2,7 +2,7 @@
 name = "monarch"
 version = "0.1.0"
 authors = [ "Chase Cummings <chaseecummings@gmail.com>" ]
-edition = "2021"
+edition = "2024"
 
 [features]
 default = ["tasks", "gpu", "rendering", "assets"]
@@ -22,11 +22,15 @@ monarch-assets = { workspace = true, optional = true }
 members = [
   "crates/tasks",
   "crates/gpu",
+  "crates/gpu/macros",
   "crates/rendering",
   "crates/rendering/macros",
   "crates/assets",
   "crates/genindex",
   "sandbox/sponza",
+  "crates/app",
+  "crates/input",
+  "crates/audio",
 ]
 
 [profile.dev.package."*"]
@@ -37,5 +41,9 @@ monarch-tasks = { path = "./crates/tasks" }
 monarch-gpu = { path = "./crates/gpu" }
 monarch-rendering = { path = "./crates/rendering" }
 monarch-rendering-macros = { path = "./crates/rendering/macros" }
+monarch-gpu-macros = { path = "./crates/gpu/macros" }
 monarch-assets = { path = "./crates/assets" }
 monarch-genindex = { path = "./crates/genindex" }
+monarch-app = { path = "./crates/app" }
+monarch-input = { path = "./crates/input" }
+monarch-audio = { path = "./crates/audio" }

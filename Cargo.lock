@@ -1325,6 +1325,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "monarch-app"
+version = "0.1.0"
+
+[[package]]
 name = "monarch-assets"
 version = "0.1.0"
 dependencies = [
@@ -1344,6 +1348,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "monarch-audio"
+version = "0.1.0"
+
+[[package]]
 name = "monarch-genindex"
 version = "0.1.0"
 
@@ -1361,6 +1369,7 @@ dependencies = [
  "gpu-descriptor",
  "image",
  "log",
+ "monarch-gpu-macros",
  "presser",
  "raw-window-handle",
  "slotmap",
@@ -1370,6 +1379,21 @@ dependencies = [
  "thiserror 1.0.69",
  "winit",
 ]
+
+[[package]]
+name = "monarch-gpu-macros"
+version = "0.1.0"
+dependencies = [
+ "monarch-gpu",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.97",
+ "trybuild",
+]
+
+[[package]]
+name = "monarch-input"
+version = "0.1.0"
 
 [[package]]
 name = "monarch-rendering"

@@ -1,5 +1,6 @@
 pub mod allocate;
 pub mod gpu;
+pub mod init;
 pub mod temp_allocator;
 pub mod types;
 pub mod vulkan;
@@ -9,6 +10,17 @@ mod compute_test;
 
 pub use gpu::*;
 pub use types::*;
+
+pub use init::{
+    GpuState, GpuContext, initialize,
+    resolve_swapchain_config, can_satisfy_dispatchers,
+    predict_capabilities, select_device,
+};
+
+/// Re-export the `GpuState` derive macro.
+/// Both the trait and derive macro share the name `GpuState`:
+/// `#[derive(GpuState)]` invokes the macro, `impl GpuState<A>` refers to the trait.
+pub use monarch_gpu_macros::GpuState;
 
 pub use vulkan::VulkanApi;
 pub use vulkan::instance::VulkanInstance;

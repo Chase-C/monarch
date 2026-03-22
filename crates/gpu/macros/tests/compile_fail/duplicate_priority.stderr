@@ -1,0 +1,5 @@
+error: GpuState: duplicate priority 1 — variant `First` and `Second` have the same priority
+  --> tests/compile_fail/duplicate_priority.rs:11:22
+   |
+11 |     #[gpu(priority = 1)]
+   |                      ^

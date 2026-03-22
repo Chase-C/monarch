@@ -1,0 +1,14 @@
+error: GpuState: enum variants must have named fields, not unit variants
+ --> tests/compile_fail/unit_variant.rs:5:5
+  |
+5 | /     #[gpu(priority = 1)]
+6 | |     Empty,
+  | |_________^
+
+error[E0392]: type parameter `A` is never used
+ --> tests/compile_fail/unit_variant.rs:4:12
+  |
+4 | enum MyGpu<A: gpu::Api> {
+  |            ^ unused type parameter
+  |
+  = help: consider removing `A`, referring to it in a field, or using a marker such as `PhantomData`

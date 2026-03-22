@@ -455,6 +455,32 @@ impl Instance for VulkanInstance {
                     .take_while(|&c| c != '\0')
                     .collect();
 
+                // Build QueueFamilyInfo before moving surface_details
+                let queue_family_info: Vec<QueueFamilyInfo> = queue_families
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, qf)| {
+                        let mut caps = DispatchCapabilities::None;
+                        if qf.queue_flags.contains(vk::QueueFlags::GRAPHICS) {
+                            caps |= DispatchCapabilities::Graphics;
+                        }
+                        if qf.queue_flags.contains(vk::QueueFlags::COMPUTE) {
+                            caps |= DispatchCapabilities::Compute;
+                        }
+                        if qf.queue_flags.contains(vk::QueueFlags::TRANSFER) {
+                            caps |= DispatchCapabilities::Transfer;
+                        }
+                        QueueFamilyInfo {
+                            capabilities: caps,
+                            queue_count: qf.queue_count,
+                            supports_present: surface_details
+                                .as_ref()
+                                .map(|sd| sd.present_indices.contains(&(idx as u32)))
+                                .unwrap_or(false),
+                        }
+                    })
+                    .collect();
+
                 DeviceDetails {
                     device_name,
                     device_type: device_properties.device_type.into(),
@@ -472,6 +498,7 @@ impl Instance for VulkanInstance {
                     supports_mesh,
 
                     surface_details,
+                    queue_families: queue_family_info,
                 }
             })
             .collect();
@@ -962,7 +989,13 @@ impl Instance for VulkanInstance {
             })
             .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
 
-        Ok(DeviceResources { resource_manager, dispatchers })
+        Ok(DeviceResources {
+            resource_manager,
+            dispatchers,
+            capabilities: DeviceCapabilities {
+                mesh_shaders: enable_mesh_shaders,
+            },
+        })
     }
 
     #[allow(refining_impl_trait)]
@@ -1102,6 +1135,79 @@ impl Instance for VulkanInstance {
             }),
         })
     }
+
+    fn query_surface_details(
+        &self,
+        device_id: DeviceId,
+        surface: &VulkanSurface,
+    ) -> Result<SurfaceDetails, Box<dyn Error>> {
+        let physical_devices = unsafe {
+            self.renderer
+                .instance
+                .enumerate_physical_devices()
+                .expect("Physical device error")
+        };
+
+        let physical_device = physical_devices
+            .iter()
+            .find(|device| unsafe {
+                let properties = self.renderer.instance.get_physical_device_properties(**device);
+                properties.device_id == device_id
+            })
+            .unwrap_or_else(|| panic!("Could not find device with id {device_id}"));
+
+        unsafe {
+            let queue_families = self
+                .renderer
+                .instance
+                .get_physical_device_queue_family_properties(*physical_device);
+
+            let formats = surface
+                .shared
+                .surface_loader
+                .get_physical_device_surface_formats(*physical_device, surface.shared.surface)?;
+            let capabilities = surface
+                .shared
+                .surface_loader
+                .get_physical_device_surface_capabilities(
+                    *physical_device,
+                    surface.shared.surface,
+                )?;
+            let present_modes = surface
+                .shared
+                .surface_loader
+                .get_physical_device_surface_present_modes(
+                    *physical_device,
+                    surface.shared.surface,
+                )?;
+
+            let mut present_indices = Vec::new();
+            for (idx, _) in queue_families.iter().enumerate() {
+                if surface
+                    .shared
+                    .surface_loader
+                    .get_physical_device_surface_support(
+                        *physical_device,
+                        idx as u32,
+                        surface.shared.surface,
+                    )? {
+                    present_indices.push(idx as u32);
+                }
+            }
+
+            Ok(SurfaceDetails {
+                present_indices,
+                supported_formats: formats.iter().map(|f| f.format.into()).collect(),
+                supported_usage: capabilities.supported_usage_flags.into(),
+                present_modes: present_modes.iter().map(|m| (*m).into()).collect(),
+                min_image_count: capabilities.min_image_count,
+                max_image_count: capabilities.max_image_count,
+                min_extent: capabilities.min_image_extent.into(),
+                max_extent: capabilities.max_image_extent.into(),
+                current_extent: capabilities.current_extent.into(),
+            })
+        }
+    }
 }
 
 impl Drop for InstanceShared {
@@ -1198,6 +1304,9 @@ unsafe extern "system" fn vulkan_debug_callback(
     p_callback_data: *const vk::DebugUtilsMessengerCallbackDataEXT,
     _user_data: *mut std::os::raw::c_void,
 ) -> vk::Bool32 {
+    // SAFETY: p_callback_data is a valid pointer provided by the Vulkan runtime.
+    // The string pointers within are either null (handled) or valid C strings.
+    unsafe {
     let callback_data = *p_callback_data;
     let message_id_number: i32 = callback_data.message_id_number;
 
@@ -1263,4 +1372,5 @@ unsafe extern "system" fn vulkan_debug_callback(
     }
 
     vk::FALSE
+    } // unsafe
 }

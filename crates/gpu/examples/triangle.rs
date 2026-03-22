@@ -52,6 +52,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let monarch_gpu::DeviceResources {
                 mut resource_manager,
                 dispatchers,
+                ..
             } = renderer
                 .create_device(monarch_gpu::DeviceCreateDesc {
                     device_id: device_id.unwrap(),

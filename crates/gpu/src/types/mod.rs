@@ -6,6 +6,7 @@ pub mod rendering;
 pub mod shaders;
 pub mod commands;
 pub mod presentation;
+pub mod init;
 
 // pub mod dispatch;
 
@@ -17,6 +18,7 @@ pub use rendering::*;
 pub use shaders::*;
 pub use commands::*;
 pub use presentation::*;
+pub use init::*;
 
 // Re-export memory types
 pub use crate::allocate::types::MemoryLocation;

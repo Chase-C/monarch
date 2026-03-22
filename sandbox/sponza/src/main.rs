@@ -17,6 +17,12 @@ use winit::{
 use monarch_gpu as gpu;
 use monarch_gpu::traits::*;
 use monarch_gpu::types::PushData;
+
+#[derive(gpu::GpuState)]
+struct SponzaGpu<A: gpu::Api> {
+    #[dispatcher(Graphics | Compute | Transfer | Present)]
+    pub main: A::Dispatcher,
+}
 use monarch_assets::{
     AssetManager, DecodeQueue, FileData, FileWatcher, ImageDecodeBridge,
     GpuTexture, GpuTextureTeardown, GpuUploadBridge, GpuUploadContext,
@@ -92,56 +98,20 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
 
         let window = event_loop.create_window(window_attrs).unwrap();
 
-        let instance = A::initialize(gpu::InstanceCreateDesc {
-            application_name: title,
-            application_version: 1,
-            raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
+        let config = gpu::GpuConfig {
+            application_name: title.into(),
             ..Default::default()
-        })
-        .expect("Failed to initialize Vulkan instance");
+        };
+        let extent = gpu::Extent2D {
+            width: WINDOW_WIDTH,
+            height: WINDOW_HEIGHT,
+        };
+        let ctx = gpu::initialize::<A, SponzaGpu<A>>(&config, extent, &window)
+            .expect("Failed to initialize GPU");
 
-        let surface = instance
-            .create_surface(&window)
-            .expect("Failed to create surface");
-        let device_details = instance
-            .enumerate_devices(Some(&surface))
-            .expect("Failed to enumerate devices");
-        let device_id = device_details.iter().next().map(|d| d.device_id);
-
-        let gpu::DeviceResources {
-            mut resource_manager,
-            dispatchers,
-        } = instance
-            .create_device(gpu::DeviceCreateDesc {
-                device_id: device_id.unwrap(),
-                dispatcher_descs: &[gpu::DispatcherDesc {
-                    capabilities: gpu::DispatchCapabilities::Graphics
-                        | gpu::DispatchCapabilities::Present
-                        | gpu::DispatchCapabilities::Transfer,
-                    priority: gpu::Priority::Medium,
-                }],
-                extensions: gpu::DeviceExtensions::default(),
-                ..Default::default()
-            })
-            .expect("Failed to create device");
-
-        let dispatcher = dispatchers.into_iter().next().unwrap();
-
-        let swapchain = instance
-            .create_swapchain(gpu::SwapchainCreateDesc {
-                resource_manager: resource_manager.clone(),
-                surface: surface.clone(),
-                image_count: 2,
-                extent: gpu::Extent2D {
-                    width: WINDOW_WIDTH,
-                    height: WINDOW_HEIGHT,
-                },
-                format: gpu::ImageFormat::B8G8R8A8SRGB,
-                present_mode: gpu::PresentMode::Fifo,
-                usage: gpu::ImageUsage::ColorAttachment,
-                old_swapchain: None,
-            })
-            .expect("Failed to create swapchain");
+        let mut resource_manager = ctx.resource_manager;
+        let dispatcher = ctx.gpu.main;
+        let swapchain = ctx.swapchain;
 
         // Create depth texture
         let depth_texture = resource_manager

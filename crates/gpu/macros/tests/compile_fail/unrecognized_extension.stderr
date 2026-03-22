@@ -1,0 +1,5 @@
+error: GpuState: unrecognized extension `nonexistent_ext`. Valid extensions: mesh_shaders
+ --> tests/compile_fail/unrecognized_extension.rs:5:34
+  |
+5 |     #[gpu(priority = 1, requires(nonexistent_ext))]
+  |                                  ^^^^^^^^^^^^^^^

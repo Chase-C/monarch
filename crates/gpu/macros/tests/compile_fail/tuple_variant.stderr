@@ -1,0 +1,6 @@
+error: GpuState: enum variants must have named fields, not tuple variants
+ --> tests/compile_fail/tuple_variant.rs:5:5
+  |
+5 | /     #[gpu(priority = 1)]
+6 | |     First(A::Dispatcher),
+  | |________________________^
