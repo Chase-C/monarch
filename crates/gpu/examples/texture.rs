@@ -102,6 +102,7 @@ struct AppState<A: monarch_gpu::Api> {
     pub mvp_buffer: monarch_gpu::Handle<monarch_gpu::Buffer>,
     pub mvp_gpu_ptr: u64,
     pub texture_index: u32,
+    pub sampler_index: u32,
     pub _window: winit::window::Window,
 }
 
@@ -328,6 +329,15 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             info!("Texture bindless index: {}", texture_index);
 
+            // Create sampler
+            let sampler = resource_manager
+                .create_sampler(&monarch_gpu::SamplerDesc::linear_repeat())
+                .expect("Failed to create sampler");
+            let sampler_index = resource_manager
+                .sampler_bindless_index(sampler)
+                .expect("Failed to get sampler bindless index");
+            info!("Sampler bindless index: {}", sampler_index);
+
             // Create graphics shader (bindless)
             let shader = resource_manager
                 .create_shader(&monarch_gpu::ShaderDesc {
@@ -367,6 +377,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 mvp_buffer,
                 mvp_gpu_ptr,
                 texture_index,
+                sampler_index,
                 dispatcher,
                 resource_manager,
                 _window: window,
@@ -426,7 +437,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     vertex_buffer_ptr: state.vertex_gpu_ptr,
                     mvp_buffer_ptr: state.mvp_gpu_ptr,
                     texture_index: state.texture_index,
-                    sampler_index: 0, // LinearRepeat sampler (index 0 in default samplers)
+                    sampler_index: state.sampler_index,
                 };
 
                 let push_data = PushData {

@@ -20,7 +20,7 @@ PushConstants pushConstants;
 [[vk::binding(0, 0)]]
 SamplerState samplers[];
 
-[[vk::binding(1, 0)]]
+[[vk::binding(0, 1)]]
 Texture2D textures[];
 
 struct VertexOutput {

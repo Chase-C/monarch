@@ -81,22 +81,23 @@ impl Dispatcher for VulkanDispatcher {
         }
 
         // Build descriptor buffer binding infos using immutable descriptor_config (no lock needed!)
+        // Set 0: samplers, Set 1: sampled images, Set 2: storage images, Set 3: accel structs (optional)
         let config = &self.shared.device.descriptor_config;
 
         let mut binding_infos = vec![
             vk::DescriptorBufferBindingInfoEXT::default()
-                .address(config.sampler_and_images_address)
-                .usage(
-                    vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT |
-                    vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT,
-                ),
+                .address(config.samplers_address)
+                .usage(vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT),
+            vk::DescriptorBufferBindingInfoEXT::default()
+                .address(config.sampled_images_address)
+                .usage(vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT),
             vk::DescriptorBufferBindingInfoEXT::default()
                 .address(config.storage_images_address)
                 .usage(vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT),
         ];
 
-        let mut buffer_indices: Vec<u32> = vec![0, 1];
-        let mut offsets: Vec<u64> = vec![0, 0];
+        let mut buffer_indices: Vec<u32> = vec![0, 1, 2];
+        let mut offsets: Vec<u64> = vec![0, 0, 0];
 
         if let Some(accel_address) = config.accel_structs_address {
             binding_infos.push(
@@ -104,7 +105,7 @@ impl Dispatcher for VulkanDispatcher {
                     .address(accel_address)
                     .usage(vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT),
             );
-            buffer_indices.push(2);
+            buffer_indices.push(3);
             offsets.push(0);
         }
 

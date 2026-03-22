@@ -1,153 +1,40 @@
-//! Descriptor buffer management for bindless textures.
+//! Descriptor buffer management for bindless resources.
 //!
-//! This module implements VK_EXT_descriptor_buffer-based bindless textures,
-//! where texture descriptors are stored in a GPU buffer that can be indexed
-//! directly in shaders using the texture's generational handle index.
+//! This module implements VK_EXT_descriptor_buffer-based bindless resources,
+//! where descriptors are stored in GPU buffers that can be indexed directly
+//! in shaders using the resource's generational handle index.
+//!
+//! Descriptor set layout:
+//! - Set 0: Samplers (binding 0, PARTIALLY_BOUND)
+//! - Set 1: Sampled images (binding 0, PARTIALLY_BOUND)
+//! - Set 2: Storage images (binding 0, PARTIALLY_BOUND)
+//! - Set 3 (optional): Acceleration structures (binding 0, PARTIALLY_BOUND)
 
 use std::{error::Error, sync::{Arc, RwLock}};
 use ash::vk;
 use presser::Slab;
 
 use crate::{
-    BorderColor,
     allocate::{self, allocation::{Allocation, MappedAllocation}},
-    types::{CompareOp, Filter, MipmapMode, SamplerDesc, WrapMode},
     vulkan::allocate::{VulkanAllocator, VulkanMemory},
 };
 
 use super::instance::DeviceHandles;
 
-/// Default sampler configurations for common use cases.
-///
-/// These samplers are created when no custom samplers are provided:
-/// - Index 0: Linear filtering with repeat wrapping
-/// - Index 1: Linear filtering with clamp-to-edge
-/// - Index 2: Nearest filtering with repeat wrapping
-/// - Index 3: Nearest filtering with clamp-to-edge
-/// - Index 4: Linear filtering with mirrored repeat
-/// - Index 5: Linear filtering with clamp-to-edge and anisotropic filtering (8x)
-/// - Index 6: Linear filtering with clamp-to-edge and anisotropic filtering (16x)
-/// - Index 7: Shadow map comparison sampler (less-or-equal)
-pub const DEFAULT_SAMPLER_COUNT: usize = 8;
-const DEFAULT_SAMPLERS: [SamplerDesc; DEFAULT_SAMPLER_COUNT] = [
-    // 0: LinearRepeat
-    SamplerDesc {
-        debug_name: None,
-        mag_filter: Filter::Linear,
-        min_filter: Filter::Linear,
-        mipmap_mode: MipmapMode::Linear,
-        wrap_mode: WrapMode::Repeat,
-        compare_op: None,
-        anisotropy: None,
-        lod_clamp: None,
-        lod_bias: None,
-        border_color: BorderColor::OpaqueBlack,
-    },
-    // 1: LinearClamp
-    SamplerDesc {
-        debug_name: None,
-        mag_filter: Filter::Linear,
-        min_filter: Filter::Linear,
-        mipmap_mode: MipmapMode::Linear,
-        wrap_mode: WrapMode::ClampToEdge,
-        compare_op: None,
-        anisotropy: None,
-        lod_clamp: None,
-        lod_bias: None,
-        border_color: BorderColor::OpaqueBlack,
-    },
-    // 2: NearestRepeat
-    SamplerDesc {
-        debug_name: None,
-        mag_filter: Filter::Nearest,
-        min_filter: Filter::Nearest,
-        mipmap_mode: MipmapMode::Nearest,
-        wrap_mode: WrapMode::Repeat,
-        compare_op: None,
-        anisotropy: None,
-        lod_clamp: None,
-        lod_bias: None,
-        border_color: BorderColor::OpaqueBlack,
-    },
-    // 3: NearestClamp
-    SamplerDesc {
-        debug_name: None,
-        mag_filter: Filter::Nearest,
-        min_filter: Filter::Nearest,
-        mipmap_mode: MipmapMode::Nearest,
-        wrap_mode: WrapMode::ClampToEdge,
-        compare_op: None,
-        anisotropy: None,
-        lod_clamp: None,
-        lod_bias: None,
-        border_color: BorderColor::OpaqueBlack,
-    },
-    // 4: LinearMirror
-    SamplerDesc {
-        debug_name: None,
-        mag_filter: Filter::Linear,
-        min_filter: Filter::Linear,
-        mipmap_mode: MipmapMode::Linear,
-        wrap_mode: WrapMode::MirroredRepeat,
-        compare_op: None,
-        anisotropy: None,
-        lod_clamp: None,
-        lod_bias: None,
-        border_color: BorderColor::OpaqueBlack,
-    },
-    // 5: LinearClampAniso8x
-    SamplerDesc {
-        debug_name: None,
-        mag_filter: Filter::Linear,
-        min_filter: Filter::Linear,
-        mipmap_mode: MipmapMode::Linear,
-        wrap_mode: WrapMode::ClampToEdge,
-        compare_op: None,
-        anisotropy: Some(8.0),
-        lod_clamp: None,
-        lod_bias: None,
-        border_color: BorderColor::OpaqueBlack,
-    },
-    // 6: LinearClampAniso16x
-    SamplerDesc {
-        debug_name: None,
-        mag_filter: Filter::Linear,
-        min_filter: Filter::Linear,
-        mipmap_mode: MipmapMode::Linear,
-        wrap_mode: WrapMode::ClampToEdge,
-        compare_op: None,
-        anisotropy: Some(16.0),
-        lod_clamp: None,
-        lod_bias: None,
-        border_color: BorderColor::OpaqueBlack,
-    },
-    // 7: ShadowCompare
-    SamplerDesc {
-        debug_name: None,
-        mag_filter: Filter::Linear,
-        min_filter: Filter::Linear,
-        mipmap_mode: MipmapMode::Linear,
-        wrap_mode: WrapMode::ClampToEdge,
-        compare_op: Some(CompareOp::LessOrEqual),
-        anisotropy: None,
-        lod_clamp: None,
-        lod_bias: None,
-        border_color: BorderColor::OpaqueBlack,
-    },
-];
-
 pub(crate) struct BindlessDescriptors {
     device: ash::Device,
     allocator: Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
     pub(crate) properties: DescriptorBufferProperties,
-    /// Set 0: Samplers (binding 0) + Sampled images (binding 1)
-    pub(crate) sampler_and_images: DescriptorSetBuffer,
+    /// Set 0: Samplers (binding 0)
+    pub(crate) samplers: DescriptorSetBuffer,
     pub(crate) sampler_offset: u64,
+    /// Set 1: Sampled images (binding 0)
+    pub(crate) sampled_images: DescriptorSetBuffer,
     pub(crate) sampled_image_offset: u64,
-    /// Set 1: Storage images (binding 0)
+    /// Set 2: Storage images (binding 0)
     pub(crate) storage_images: DescriptorSetBuffer,
     pub(crate) storage_image_offset: u64,
-    /// Set 2: Acceleration structures (binding 0) - optional, only if extension is supported
+    /// Set 3: Acceleration structures (binding 0) - optional
     pub(crate) acceleration_structures: Option<DescriptorSetBuffer>,
     pub(crate) accel_struct_offset: u64,
     /// Flag to track if resources have already been cleaned up
@@ -155,11 +42,10 @@ pub(crate) struct BindlessDescriptors {
 }
 
 /// Descriptor buffer properties cached from the physical device
-/// Note: Some fields are for future descriptor write optimization.
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
 pub(crate) struct DescriptorBufferProperties {
-    pub(crate) num_samplers: u32,
+    pub(crate) max_samplers: u32,
     pub(crate) num_images: u32,
     pub(crate) num_acceleration_structures: u32,
     pub(crate) sampler_size: usize,
@@ -167,10 +53,10 @@ pub(crate) struct DescriptorBufferProperties {
     pub(crate) storage_image_size: usize,
     pub(crate) acceleration_structure_size: usize,
     pub(crate) offset_alignment: u64,
-    pub(crate) sampler_and_images: vk::DescriptorSetLayout,
+    pub(crate) samplers: vk::DescriptorSetLayout,
+    pub(crate) sampled_images: vk::DescriptorSetLayout,
     pub(crate) storage_images: vk::DescriptorSetLayout,
     pub(crate) acceleration_structures: Option<vk::DescriptorSetLayout>,
-    pub(crate) samplers: Vec<vk::Sampler>,
 }
 
 #[allow(dead_code)]
@@ -190,14 +76,22 @@ impl BindlessDescriptors {
         allocator: &Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
         properties: DescriptorBufferProperties,
     ) -> Result<Self, Box<dyn Error>> {
-        let (sampler_and_images, sampler_offset, image_offset) = unsafe {
-            let layout_size = handles.descriptor_buffer_ext.get_descriptor_set_layout_size(properties.sampler_and_images);
-            let sampler_offset = handles.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(properties.sampler_and_images, 0);
-            let image_offset = handles.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(properties.sampler_and_images, 1);
+        let (samplers, sampler_offset) = unsafe {
+            let layout_size = handles.descriptor_buffer_ext.get_descriptor_set_layout_size(properties.samplers);
+            let binding_offset = handles.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(properties.samplers, 0);
             let aligned_size = layout_size.next_multiple_of(properties.offset_alignment);
-            let usage = vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT | vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT;
-            let buffer = DescriptorSetBuffer::allocate_from_handles(handles, allocator.clone(), aligned_size, usage, properties.sampler_and_images)?;
-            (buffer, sampler_offset, image_offset)
+            let usage = vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT;
+            let buffer = DescriptorSetBuffer::allocate_from_handles(handles, allocator.clone(), aligned_size, usage, properties.samplers)?;
+            (buffer, binding_offset)
+        };
+
+        let (sampled_images, sampled_image_offset) = unsafe {
+            let layout_size = handles.descriptor_buffer_ext.get_descriptor_set_layout_size(properties.sampled_images);
+            let binding_offset = handles.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(properties.sampled_images, 0);
+            let aligned_size = layout_size.next_multiple_of(properties.offset_alignment);
+            let usage = vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT;
+            let buffer = DescriptorSetBuffer::allocate_from_handles(handles, allocator.clone(), aligned_size, usage, properties.sampled_images)?;
+            (buffer, binding_offset)
         };
 
         let (storage_images, storage_offset) = unsafe {
@@ -222,39 +116,32 @@ impl BindlessDescriptors {
             (None, 0)
         };
 
-        let mut result = Self {
+        Ok(Self {
             device: handles.device.clone(),
             allocator: allocator.clone(),
             properties,
-            sampler_and_images,
-            sampler_offset: sampler_offset,
-            sampled_image_offset: image_offset,
-            acceleration_structures,
-            accel_struct_offset: accel_offset,
+            samplers,
+            sampler_offset,
+            sampled_images,
+            sampled_image_offset,
             storage_images,
             storage_image_offset: storage_offset,
+            acceleration_structures,
+            accel_struct_offset: accel_offset,
             cleaned_up: false,
-        };
-
-        let count = result.properties.samplers.len();
-        for i in 0..count {
-            let sampler = result.properties.samplers[i];
-            result.write_sampler(&handles.descriptor_buffer_ext, i as u32, sampler);
-        }
-
-        Ok(result)
+        })
     }
-    
-    pub fn write_sampler(
+
+    pub(crate) fn write_sampler(
         &mut self,
         ext: &ash::ext::descriptor_buffer::Device,
         index: u32,
         sampler: vk::Sampler,
     ) {
         assert!(
-            index < self.properties.num_samplers,
+            index < self.properties.max_samplers,
             "Sampler index {} out of bounds (max {})",
-            index, self.properties.num_samplers
+            index, self.properties.max_samplers
         );
 
         let descriptor_info = vk::DescriptorGetInfoEXT::default()
@@ -265,20 +152,20 @@ impl BindlessDescriptors {
             + (index as usize * self.properties.sampler_size);
 
         debug_assert!(
-            offset + self.properties.sampler_size <= self.sampler_and_images.size as usize,
+            offset + self.properties.sampler_size <= self.samplers.size as usize,
             "Sampler write at index {} overflows buffer (offset {} + size {} > buffer size {})",
-            index, offset, self.properties.sampler_size, self.sampler_and_images.size
+            index, offset, self.properties.sampler_size, self.samplers.size
         );
 
         unsafe {
-            let dst = self.sampler_and_images.mapped_slab.base_ptr_mut().add(offset);
+            let dst = self.samplers.mapped_slab.base_ptr_mut().add(offset);
             ext.get_descriptor(
                 &descriptor_info,
                 std::slice::from_raw_parts_mut(dst, self.properties.sampler_size),
             );
         }
     }
-    
+
     pub fn write_image(
         &mut self,
         ext: &ash::ext::descriptor_buffer::Device,
@@ -311,9 +198,9 @@ impl BindlessDescriptors {
             + (index as usize * self.properties.storage_image_size);
 
         debug_assert!(
-            sampled_offset + self.properties.sampled_image_size <= self.sampler_and_images.size as usize,
+            sampled_offset + self.properties.sampled_image_size <= self.sampled_images.size as usize,
             "Sampled image write at index {} overflows buffer (offset {} + size {} > buffer size {})",
-            index, sampled_offset, self.properties.sampled_image_size, self.sampler_and_images.size
+            index, sampled_offset, self.properties.sampled_image_size, self.sampled_images.size
         );
         debug_assert!(
             storage_offset + self.properties.storage_image_size <= self.storage_images.size as usize,
@@ -322,7 +209,7 @@ impl BindlessDescriptors {
         );
 
         unsafe {
-            let sampled_dst = self.sampler_and_images.mapped_slab.base_ptr_mut().add(sampled_offset);
+            let sampled_dst = self.sampled_images.mapped_slab.base_ptr_mut().add(sampled_offset);
             let storage_dst = self.storage_images.mapped_slab.base_ptr_mut().add(storage_offset);
 
             ext.get_descriptor(
@@ -383,13 +270,12 @@ impl Drop for BindlessDescriptors {
             return;
         }
 
-        // Destroy samplers
-        for &sampler in &self.properties.samplers {
-            unsafe { self.device.destroy_sampler(sampler, None); }
-        }
-
         // Destroy descriptor set buffers (each destroys its buffer + layout)
-        let _ = self.sampler_and_images.destroy(
+        let _ = self.samplers.destroy(
+            &self.device,
+            self.allocator.clone(),
+        );
+        let _ = self.sampled_images.destroy(
             &self.device,
             self.allocator.clone(),
         );
@@ -411,65 +297,28 @@ impl DescriptorBufferProperties {
         instance: &ash::Instance,
         device: &ash::Device,
         physical_device: vk::PhysicalDevice,
-        sampler_descs: Option<&[SamplerDesc]>,
         enable_acceleration_structures: bool,
     ) -> Result<Self, Box<dyn Error>> {
         let mut props = vk::PhysicalDeviceDescriptorBufferPropertiesEXT::default();
         let mut props2 = vk::PhysicalDeviceProperties2::default().push_next(&mut props);
         unsafe { instance.get_physical_device_properties2(physical_device, &mut props2) };
 
-        const MAX_SAMPLERS: u32 = 32;
+        const MAX_SAMPLERS: u32 = 2048;
         const MAX_IMAGES: u32 = 65536; // 2^16
         const MAX_ACCELERATION_STRUCTURES: u32 = 64;
 
-        let num_samplers = props.max_sampler_descriptor_buffer_bindings.min(MAX_SAMPLERS);
+        let max_samplers = (props.max_sampler_descriptor_buffer_bindings as u32).min(MAX_SAMPLERS);
         let num_images = props.max_resource_descriptor_buffer_range.min(MAX_IMAGES as u64).min(u32::MAX as u64) as u32;
 
-        let samplers = sampler_descs
-            .unwrap_or(&DEFAULT_SAMPLERS)
-            .iter()
-            .map(|desc| {
-                let create_info = vk::SamplerCreateInfo::default()
-                    .mag_filter(desc.mag_filter.into())
-                    .min_filter(desc.min_filter.into())
-                    .mipmap_mode(desc.mipmap_mode.into())
-                    .address_mode_u(desc.wrap_mode.into())
-                    .address_mode_v(desc.wrap_mode.into())
-                    .address_mode_w(desc.wrap_mode.into())
-                    .anisotropy_enable(desc.anisotropy.is_some())
-                    .max_anisotropy(desc.anisotropy.unwrap_or(1.0))
-                    .compare_enable(desc.compare_op.is_some())
-                    .compare_op(desc.compare_op.map(Into::into).unwrap_or(vk::CompareOp::ALWAYS))
-                    .min_lod(desc.lod_clamp.as_ref().map_or(0.0, |r| r.start))
-                    .max_lod(desc.lod_clamp.as_ref().map_or(vk::LOD_CLAMP_NONE, |r| r.end))
-                    .mip_lod_bias(desc.lod_bias.unwrap_or(0.0))
-                    .border_color(desc.border_color.into())
-                    .unnormalized_coordinates(false);
+        // Set 0: Samplers
+        let samplers_layout = {
+            let bindings = [vk::DescriptorSetLayoutBinding::default()
+                .binding(0)
+                .descriptor_type(vk::DescriptorType::SAMPLER)
+                .descriptor_count(max_samplers)
+                .stage_flags(vk::ShaderStageFlags::ALL)];
 
-                unsafe { device.create_sampler(&create_info, None) }
-            })
-            .collect::<Result<Vec<_>, vk::Result>>()?;
-
-        let sampler_and_images = {
-            let bindings = [
-                vk::DescriptorSetLayoutBinding::default()
-                    .binding(0)
-                    .descriptor_type(vk::DescriptorType::SAMPLER)
-                    .descriptor_count(samplers.len() as u32)
-                    .stage_flags(vk::ShaderStageFlags::ALL)
-                    .immutable_samplers(&samplers),
-                vk::DescriptorSetLayoutBinding::default()
-                    .binding(1)
-                    .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
-                    .descriptor_count(num_images)
-                    .stage_flags(vk::ShaderStageFlags::ALL),
-            ];
-
-            let binding_flags = [
-                vk::DescriptorBindingFlags::empty(),
-                vk::DescriptorBindingFlags::PARTIALLY_BOUND,
-            ];
-
+            let binding_flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND];
             let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default()
                 .binding_flags(&binding_flags);
 
@@ -481,14 +330,35 @@ impl DescriptorBufferProperties {
             unsafe { device.create_descriptor_set_layout(&layout_info, None)? }
         };
 
-        let storage_images = {
+        // Set 1: Sampled images
+        let sampled_images_layout = {
+            let bindings = [vk::DescriptorSetLayoutBinding::default()
+                .binding(0)
+                .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                .descriptor_count(num_images)
+                .stage_flags(vk::ShaderStageFlags::ALL)];
+
+            let binding_flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND];
+            let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default()
+                .binding_flags(&binding_flags);
+
+            let layout_info = vk::DescriptorSetLayoutCreateInfo::default()
+                .bindings(&bindings)
+                .flags(vk::DescriptorSetLayoutCreateFlags::DESCRIPTOR_BUFFER_EXT)
+                .push_next(&mut flags_info);
+
+            unsafe { device.create_descriptor_set_layout(&layout_info, None)? }
+        };
+
+        // Set 2: Storage images
+        let storage_images_layout = {
             let bindings = [vk::DescriptorSetLayoutBinding::default()
                 .binding(0)
                 .descriptor_type(vk::DescriptorType::STORAGE_IMAGE)
                 .descriptor_count(num_images)
                 .stage_flags(vk::ShaderStageFlags::ALL)];
 
-            let binding_flags = [ vk::DescriptorBindingFlags::PARTIALLY_BOUND ];
+            let binding_flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND];
             let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default()
                 .binding_flags(&binding_flags);
 
@@ -500,14 +370,15 @@ impl DescriptorBufferProperties {
             unsafe { device.create_descriptor_set_layout(&layout_info, None)? }
         };
 
-        let acceleration_structures = if enable_acceleration_structures {
+        // Set 3 (optional): Acceleration structures
+        let acceleration_structures_layout = if enable_acceleration_structures {
             let bindings = [vk::DescriptorSetLayoutBinding::default()
                 .binding(0)
                 .descriptor_type(vk::DescriptorType::ACCELERATION_STRUCTURE_KHR)
                 .descriptor_count(MAX_ACCELERATION_STRUCTURES)
                 .stage_flags(vk::ShaderStageFlags::ALL)];
 
-            let binding_flags = [ vk::DescriptorBindingFlags::PARTIALLY_BOUND ];
+            let binding_flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND];
             let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default()
                 .binding_flags(&binding_flags);
 
@@ -522,7 +393,7 @@ impl DescriptorBufferProperties {
         };
 
         Ok(Self {
-            num_samplers,
+            max_samplers,
             num_images,
             num_acceleration_structures: if enable_acceleration_structures { MAX_ACCELERATION_STRUCTURES } else { 0 },
             sampler_size: props.sampler_descriptor_size,
@@ -530,10 +401,10 @@ impl DescriptorBufferProperties {
             storage_image_size: props.storage_image_descriptor_size,
             acceleration_structure_size: props.acceleration_structure_descriptor_size,
             offset_alignment: props.descriptor_buffer_offset_alignment as u64,
-            sampler_and_images,
-            storage_images,
-            acceleration_structures,
-            samplers,
+            samplers: samplers_layout,
+            sampled_images: sampled_images_layout,
+            storage_images: storage_images_layout,
+            acceleration_structures: acceleration_structures_layout,
         })
     }
 }

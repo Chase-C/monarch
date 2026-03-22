@@ -59,6 +59,7 @@ struct AppState<A: gpu::Api> {
     #[allow(dead_code)]
     pub default_texture: gpu::Handle<gpu::Texture>,
     pub default_texture_index: u32,
+    pub sampler_index: u32,
     pub fly_camera: FlyCamera,
     pub input: InputState,
     pub last_frame_time: Instant,
@@ -186,6 +187,14 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
         let default_texture = default.handle;
         let default_texture_index = default.bindless_index;
 
+        // Create sampler
+        let sampler = resource_manager
+            .create_sampler(&gpu::SamplerDesc::linear_repeat())
+            .expect("Failed to create sampler");
+        let sampler_index = resource_manager
+            .sampler_bindless_index(sampler)
+            .expect("Failed to get sampler bindless index");
+
         // Initialize fly camera at a good viewing position for Sponza
         let mut fly_camera = FlyCamera::new(glam::Vec3::new(0.0, 2.0, 0.0));
         fly_camera.set_aspect_ratio(WINDOW_WIDTH, WINDOW_HEIGHT);
@@ -257,6 +266,7 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
             camera_gpu_ptr,
             default_texture,
             default_texture_index,
+            sampler_index,
             fly_camera,
             input: InputState::new(),
             last_frame_time: Instant::now(),
@@ -440,7 +450,7 @@ fn render_frame<A: gpu::Api>(state: &mut AppState<A>) {
             camera_ptr: state.camera_gpu_ptr,
             model_ptr: mesh.model_gpu_ptr,
             texture_index,
-            sampler_index: 0, // LinearRepeat sampler
+            sampler_index: state.sampler_index,
             base_color_factor,
             alpha_cutoff,
             _padding: [0.0; 3],

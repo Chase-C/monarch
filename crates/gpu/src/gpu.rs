@@ -255,6 +255,27 @@ pub trait ResourceManager {
         shader: types::Handle<types::Shader>,
     ) -> Result<(), Box<dyn Error>>;
 
+    /// Create a GPU sampler for texture sampling.
+    ///
+    /// Samplers define how the GPU reads texture data (filtering, wrapping, etc.).
+    /// The returned handle can be used to get a bindless index via
+    /// [`sampler_bindless_index`](Self::sampler_bindless_index).
+    fn create_sampler(
+        &mut self,
+        sampler_desc: &types::SamplerDesc,
+    ) -> Result<types::Handle<types::Sampler>, Box<dyn Error>>;
+
+    fn destroy_sampler(
+        &mut self,
+        sampler: types::Handle<types::Sampler>,
+    ) -> Result<(), Box<dyn Error>>;
+
+    /// Get the bindless index for a sampler (for use in push constants).
+    fn sampler_bindless_index(
+        &self,
+        sampler: types::Handle<types::Sampler>,
+    ) -> Result<u32, Box<dyn Error>>;
+
     /// Create a GPU buffer for storing data.
     ///
     /// Buffers can store vertex data, uniform data, or other GPU-accessible

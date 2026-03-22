@@ -108,23 +108,15 @@ impl Resource for Texture {
     type HandleData = slotmap::DefaultKey;
 }
 
-/// Marker type for GPU sampler resources, parameterized by index.
+/// Marker type for GPU sampler resources.
 ///
-/// The const parameter encodes sampler identity at compile time,
-/// enabling zero-cost handle construction without registry lookups.
-/// Samplers are created at device initialization and indexed directly.
+/// Samplers are created dynamically via [`ResourceManager::create_sampler`] and
+/// referenced by bindless index in shaders, matching how textures work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Sampler<const INDEX: usize>;
+pub struct Sampler;
 
-impl<const INDEX: usize> Resource for Sampler<INDEX> {
-    type HandleData = ();  // ZST - identity is encoded in the type parameter
-}
-
-impl<const INDEX: usize> Handle<Sampler<INDEX>> {
-    /// Construct a sampler handle. Zero-cost since identity is compile-time.
-    pub const fn sampler() -> Self {
-        Self::new(())
-    }
+impl Resource for Sampler {
+    type HandleData = slotmap::DefaultKey;
 }
 
 /// Marker type for compiled shader programs (graphics or compute pipelines)
@@ -171,20 +163,69 @@ pub struct SamplerDesc {
     pub border_color: BorderColor,
 }
 
+impl SamplerDesc {
+    const BASE: Self = Self {
+        debug_name: None,
+        mag_filter: Filter::Linear,
+        min_filter: Filter::Linear,
+        mipmap_mode: MipmapMode::Linear,
+        wrap_mode: WrapMode::Repeat,
+        compare_op: None,
+        anisotropy: None,
+        lod_clamp: None,
+        lod_bias: None,
+        border_color: BorderColor::OpaqueBlack,
+    };
+
+    pub const fn linear_repeat() -> Self { Self::BASE }
+
+    pub const fn linear_clamp() -> Self {
+        Self { wrap_mode: WrapMode::ClampToEdge, ..Self::BASE }
+    }
+
+    pub const fn nearest_repeat() -> Self {
+        Self {
+            mag_filter: Filter::Nearest,
+            min_filter: Filter::Nearest,
+            mipmap_mode: MipmapMode::Nearest,
+            ..Self::BASE
+        }
+    }
+
+    pub const fn nearest_clamp() -> Self {
+        Self {
+            mag_filter: Filter::Nearest,
+            min_filter: Filter::Nearest,
+            mipmap_mode: MipmapMode::Nearest,
+            wrap_mode: WrapMode::ClampToEdge,
+            ..Self::BASE
+        }
+    }
+
+    pub const fn linear_mirror() -> Self {
+        Self { wrap_mode: WrapMode::MirroredRepeat, ..Self::BASE }
+    }
+
+    pub const fn linear_clamp_aniso(max_anisotropy: f32) -> Self {
+        Self {
+            wrap_mode: WrapMode::ClampToEdge,
+            anisotropy: Some(max_anisotropy),
+            ..Self::BASE
+        }
+    }
+
+    pub const fn shadow() -> Self {
+        Self {
+            wrap_mode: WrapMode::ClampToEdge,
+            compare_op: Some(CompareOp::LessOrEqual),
+            ..Self::BASE
+        }
+    }
+}
+
 impl Default for SamplerDesc {
     fn default() -> Self {
-        Self {
-            debug_name: None,
-            mag_filter: Filter::Linear,
-            min_filter: Filter::Linear,
-            mipmap_mode: MipmapMode::Linear,
-            wrap_mode: WrapMode::Repeat,
-            compare_op: None,
-            anisotropy: None,
-            lod_clamp: None,
-            lod_bias: None,
-            border_color: BorderColor::OpaqueBlack,
-        }
+        Self::linear_repeat()
     }
 }
 
@@ -390,5 +431,6 @@ impl Default for TextureCopyRegion {
 // Ensure handle sizes meet expectations
 const _: () = assert!(std::mem::size_of::<Handle<Buffer>>() == std::mem::size_of::<slotmap::DefaultKey>());
 const _: () = assert!(std::mem::size_of::<Handle<Texture>>() == std::mem::size_of::<slotmap::DefaultKey>());
+const _: () = assert!(std::mem::size_of::<Handle<Sampler>>() == std::mem::size_of::<slotmap::DefaultKey>());
 const _: () = assert!(std::mem::size_of::<Handle<Semaphore>>() == std::mem::size_of::<slotmap::DefaultKey>());
 const _: () = assert!(std::mem::size_of::<Handle<Shader>>() == std::mem::size_of::<slotmap::DefaultKey>());

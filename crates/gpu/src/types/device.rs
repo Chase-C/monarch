@@ -2,9 +2,9 @@ use raw_window_handle::RawDisplayHandle;
 use bitflags::bitflags;
 use std::cmp::Ordering;
 
-use crate::{SamplerDesc, types::{
+use crate::types::{
     presentation::SurfaceDetails, primitives::{DeviceId, DeviceType, Priority, VendorId}
-}};
+};
 
 /// Information about a physical graphics device discovered during enumeration.
 ///
@@ -156,9 +156,6 @@ pub struct DeviceCreateDesc<'a> {
     /// Configuration for optional renderer extensions.
     /// Controls which advanced GPU features to attempt to enable.
     pub extensions: DeviceExtensions,
-    /// Immutable samplers to create with the device.
-    /// These samplers will be available globally in every shader created on this device.
-    pub immutable_samplers: Option<&'a [SamplerDesc]>,
 }
 
 /// Configuration for initializing the graphics renderer.

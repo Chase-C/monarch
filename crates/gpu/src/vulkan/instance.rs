@@ -70,13 +70,13 @@ pub(crate) struct DeviceHandles {
 
 /// Immutable descriptor buffer configuration cached at device creation.
 /// These addresses never change, so they can be read without locks.
-/// Note: Some fields (offsets, properties) are for future descriptor write optimization.
 #[allow(dead_code)]
 pub(crate) struct DescriptorConfig {
-    pub(crate) sampler_and_images_address: vk::DeviceAddress,
+    pub(crate) samplers_address: vk::DeviceAddress,
+    pub(crate) sampled_images_address: vk::DeviceAddress,
     pub(crate) storage_images_address: vk::DeviceAddress,
     pub(crate) accel_structs_address: Option<vk::DeviceAddress>,
-    /// Offsets within descriptor buffers
+    /// Per-set binding 0 offsets
     pub(crate) sampler_offset: u64,
     pub(crate) sampled_image_offset: u64,
     pub(crate) storage_image_offset: u64,
@@ -124,6 +124,7 @@ struct QueueDesc {
 pub(crate) struct VulkanResources {
     pub(crate) buffers: SlotMap<DefaultKey, BufferMetadata>,
     pub(crate) textures: SlotMap<DefaultKey, TextureMetadata>,
+    pub(crate) samplers: SlotMap<DefaultKey, SamplerMetadata>,
     pub(crate) shaders: SlotMap<DefaultKey, ShaderMetadata>,
     pub(crate) semaphores: SlotMap<DefaultKey, SemaphoreMetadata>,
 }
@@ -133,6 +134,7 @@ impl Default for VulkanResources {
         Self {
             buffers: SlotMap::new(),
             textures: SlotMap::new(),
+            samplers: SlotMap::new(),
             shaders: SlotMap::new(),
             semaphores: SlotMap::new(),
         }
@@ -482,7 +484,7 @@ impl Instance for VulkanInstance {
         &self,
         create_desc: DeviceCreateDesc,
     ) -> Result<DeviceResources<Self::A>, Box<dyn Error>> {
-        let DeviceCreateDesc { device_id, dispatcher_descs, extensions, immutable_samplers } = create_desc;
+        let DeviceCreateDesc { device_id, dispatcher_descs, extensions } = create_desc;
 
         let physical_devices = unsafe {
             self.renderer.instance
@@ -770,15 +772,15 @@ impl Instance for VulkanInstance {
             &self.renderer.instance,
             &device,
             *physical_device,
-            immutable_samplers,
             enable_acceleration_structures,
         )?;
 
         debug!("Descriptor buffer properties: {:?}", descriptor_buffer_props);
 
-        // Build descriptor set layouts - acceleration structures is optional
+        // Build descriptor set layouts: set 0=samplers, set 1=sampled images, set 2=storage images, set 3=accel structs (optional)
         let mut descriptor_set_layouts = vec![
-            descriptor_buffer_props.sampler_and_images,
+            descriptor_buffer_props.samplers,
+            descriptor_buffer_props.sampled_images,
             descriptor_buffer_props.storage_images,
         ];
         if let Some(accel_layout) = descriptor_buffer_props.acceleration_structures {
@@ -829,7 +831,8 @@ impl Instance for VulkanInstance {
             let desc = descriptors.read()
                 .map_err(|_| "Failed to lock descriptors for reading")?;
             DescriptorConfig {
-                sampler_and_images_address: desc.sampler_and_images.device_address,
+                samplers_address: desc.samplers.device_address,
+                sampled_images_address: desc.sampled_images.device_address,
                 storage_images_address: desc.storage_images.device_address,
                 accel_structs_address: desc.acceleration_structures.as_ref().map(|a| a.device_address),
                 sampler_offset: desc.sampler_offset,
@@ -1158,22 +1161,21 @@ impl Drop for DeviceContext {
             }
             resources.semaphores.clear();
 
+            // Destroy sampler objects (no allocations)
+            for (_, sampler_metadata) in resources.samplers.drain() {
+                self.handles.device.destroy_sampler(sampler_metadata.sampler, None);
+            }
+
             // Drop resources and allocator locks before cleaning up descriptors
             drop(resources);
             drop(allocator);
 
-            // Clean up bindless descriptors (buffers, layouts, samplers)
+            // Clean up bindless descriptor buffers and layouts
             // This must happen before destroy_device but after freeing resource allocations
             if let Ok(mut descriptors) = self.descriptors.write() {
-                // Destroy samplers
-                for &sampler in &descriptors.properties.samplers {
-                    self.handles.device.destroy_sampler(sampler, None);
-                }
-                descriptors.properties.samplers.clear();
-
-                // Destroy descriptor set buffers
                 let allocator = self.allocator.clone();
-                let _ = descriptors.sampler_and_images.destroy(&self.handles.device, allocator.clone());
+                let _ = descriptors.samplers.destroy(&self.handles.device, allocator.clone());
+                let _ = descriptors.sampled_images.destroy(&self.handles.device, allocator.clone());
                 let _ = descriptors.storage_images.destroy(&self.handles.device, allocator.clone());
                 if let Some(ref accel) = descriptors.acceleration_structures {
                     let _ = accel.destroy(&self.handles.device, allocator);

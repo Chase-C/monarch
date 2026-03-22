@@ -19,6 +19,7 @@ use super::{
     VulkanApi,
     metadata::{
         BufferMetadata,
+        SamplerMetadata,
         SemaphoreMetadata,
         ShaderMetadata,
         TextureMetadata,
@@ -276,6 +277,71 @@ impl ResourceManager for VulkanResourceManager {
         }
 
         Ok(())
+    }
+
+    fn create_sampler(
+        &mut self,
+        sampler_desc: &types::SamplerDesc,
+    ) -> Result<types::Handle<types::Sampler>, Box<dyn Error>> {
+        let create_info = vk::SamplerCreateInfo::default()
+            .mag_filter(sampler_desc.mag_filter.into())
+            .min_filter(sampler_desc.min_filter.into())
+            .mipmap_mode(sampler_desc.mipmap_mode.into())
+            .address_mode_u(sampler_desc.wrap_mode.into())
+            .address_mode_v(sampler_desc.wrap_mode.into())
+            .address_mode_w(sampler_desc.wrap_mode.into())
+            .anisotropy_enable(sampler_desc.anisotropy.is_some())
+            .max_anisotropy(sampler_desc.anisotropy.unwrap_or(1.0))
+            .compare_enable(sampler_desc.compare_op.is_some())
+            .compare_op(sampler_desc.compare_op.map(Into::into).unwrap_or(vk::CompareOp::ALWAYS))
+            .min_lod(sampler_desc.lod_clamp.as_ref().map_or(0.0, |r| r.start))
+            .max_lod(sampler_desc.lod_clamp.as_ref().map_or(vk::LOD_CLAMP_NONE, |r| r.end))
+            .mip_lod_bias(sampler_desc.lod_bias.unwrap_or(0.0))
+            .border_color(sampler_desc.border_color.into())
+            .unnormalized_coordinates(false);
+
+        let sampler = unsafe { self.device.handles.device.create_sampler(&create_info, None)? };
+
+        let mut resources = self.device.resources.write().unwrap();
+        let key = resources.samplers.insert(SamplerMetadata {
+            sampler,
+            _debug_name: sampler_desc.debug_name.clone(),
+        });
+        drop(resources);
+
+        let index = key.data().as_ffi() as u32;
+        let mut descriptors = self.device.descriptors.write()
+            .map_err(|_| "Failed to lock descriptors for writing")?;
+        descriptors.write_sampler(
+            &self.device.handles.descriptor_buffer_ext,
+            index,
+            sampler,
+        );
+
+        Ok(types::Handle::new(key))
+    }
+
+    fn destroy_sampler(
+        &mut self,
+        sampler: types::Handle<types::Sampler>,
+    ) -> Result<(), Box<dyn Error>> {
+        let mut resources = self.device.resources.write().unwrap();
+        let sampler_metadata = resources.samplers
+            .remove(sampler.data())
+            .ok_or("Unable to find sampler for destruction")?;
+
+        unsafe {
+            self.device.handles.device.destroy_sampler(sampler_metadata.sampler, None);
+        }
+
+        Ok(())
+    }
+
+    fn sampler_bindless_index(
+        &self,
+        sampler: types::Handle<types::Sampler>,
+    ) -> Result<u32, Box<dyn Error>> {
+        Ok(sampler.data().data().as_ffi() as u32)
     }
 
     fn create_buffer(

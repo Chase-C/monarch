@@ -30,3 +30,8 @@ pub(crate) struct SemaphoreMetadata {
     pub(crate) semaphore: vk::Semaphore,
     pub(crate) _debug_name: Option<String>,
 }
+
+pub(crate) struct SamplerMetadata {
+    pub(crate) sampler: vk::Sampler,
+    pub(crate) _debug_name: Option<String>,
+}
