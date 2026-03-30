@@ -1,0 +1,5 @@
+error: each variant requires a #[signal(...)] attribute
+ --> tests/compile_fail/missing_signal.rs:5:5
+  |
+5 |     Jump,
+  |     ^^^^

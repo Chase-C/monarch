@@ -1,0 +1,6 @@
+error: InputActions variants must be unit variants (no fields)
+ --> tests/compile_fail/variant_with_fields.rs:5:5
+  |
+5 | /     #[signal(bool)]
+6 | |     Jump(u32),
+  | |_____________^
