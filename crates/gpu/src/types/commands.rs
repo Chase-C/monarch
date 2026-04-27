@@ -7,17 +7,12 @@ use crate::types::{
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct PushData {
-    pub bytes: smallvec::SmallVec<[u8; 128]>, 
+    pub bytes: smallvec::SmallVec<[u8; 128]>,
 }
 
 impl<T: Copy + 'static> From<&T> for PushData {
     fn from(data: &T) -> Self {
-        let slice = unsafe {
-            std::slice::from_raw_parts(
-                (data as *const T) as *const u8,
-                std::mem::size_of::<T>(),
-            )
-        };
+        let slice = unsafe { std::slice::from_raw_parts((data as *const T) as *const u8, std::mem::size_of::<T>()) };
         Self { bytes: slice.into() }
     }
 }

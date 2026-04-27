@@ -1,7 +1,7 @@
-use super::traits::VertexFormat;
-use super::desc::{MeshIndices, MeshUsage, IndexType};
 use super::bounds::BoundingSphere;
-use monarch_gpu::{Handle, Buffer};
+use super::desc::{IndexType, MeshIndices, MeshUsage};
+use super::traits::VertexFormat;
+use monarch_gpu::{Buffer, Handle};
 use std::marker::PhantomData;
 
 /// Type-safe mesh resource containing vertex and optional index data.
@@ -47,7 +47,11 @@ pub struct IndexData {
 
 impl IndexData {
     /// Create new index data
-    pub fn new(buffer: Handle<Buffer>, count: u32, index_type: IndexType) -> Self {
+    pub fn new(
+        buffer: Handle<Buffer>,
+        count: u32,
+        index_type: IndexType,
+    ) -> Self {
         Self {
             buffer,
             count,
@@ -76,11 +80,7 @@ impl<V: VertexFormat> Mesh<V> {
         debug_name: Option<&str>,
     ) -> Self {
         let index_data = match (index_buffer, indices) {
-            (Some(buffer), Some(indices)) => Some(IndexData::new(
-                buffer,
-                indices.len() as u32,
-                indices.index_type(),
-            )),
+            (Some(buffer), Some(indices)) => Some(IndexData::new(buffer, indices.len() as u32, indices.index_type())),
             _ => None,
         };
 

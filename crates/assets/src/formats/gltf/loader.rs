@@ -2,12 +2,10 @@ use std::path::Path;
 
 use glam::Mat4;
 use monarch_gpu::gpu::Api;
-use monarch_rendering::mesh::{MeshDesc, MeshIndices, MeshUsage};
 use monarch_gpu::types::rendering::PrimitiveTopology;
+use monarch_rendering::mesh::{MeshDesc, MeshIndices, MeshUsage};
 
-use crate::{
-    AssetHandle, AssetManager, GpuUploadBridge, ImageDecodeBridge, StorageRef,
-};
+use crate::{AssetHandle, AssetManager, GpuUploadBridge, ImageDecodeBridge, StorageRef};
 
 use super::error::GltfError;
 use super::material::GltfMaterial;
@@ -35,9 +33,7 @@ where
     A: Api + 'static,
 {
     let (document, buffers, _images) = gltf::import(path)?;
-    let gltf_dir = Path::new(path)
-        .parent()
-        .unwrap_or_else(|| Path::new("."));
+    let gltf_dir = Path::new(path).parent().unwrap_or_else(|| Path::new("."));
 
     // --- Create texture assets ---
     let mut image_handles: Vec<AssetHandle> = Vec::new();
@@ -53,12 +49,12 @@ where
                     .build();
                 assets.enroll_bridge::<GpuUploadBridge<A>>(handle.id());
                 image_handles.push(handle);
-            }
+            },
             gltf::image::Source::View { .. } => {
                 log::warn!("Embedded glTF images not yet supported; using placeholder");
                 let handle = assets.create().named("embedded_image").build();
                 image_handles.push(handle);
-            }
+            },
         }
     }
 
@@ -69,10 +65,7 @@ where
         .collect();
 
     // --- Extract materials ---
-    let materials: Vec<GltfMaterial> = document
-        .materials()
-        .map(|mat| GltfMaterial::from_gltf(&mat))
-        .collect();
+    let materials: Vec<GltfMaterial> = document.materials().map(|mat| GltfMaterial::from_gltf(&mat)).collect();
 
     // --- Extract meshes ---
     let mut meshes = Vec::new();

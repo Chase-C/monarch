@@ -7,8 +7,8 @@ use std::{
     sync::{Arc, RwLock, atomic},
 };
 
-use crate::{gpu::Swapchain, types};
 use super::{VulkanApi, instance::DeviceShared, surface::SurfaceShared};
+use crate::{gpu::Swapchain, types};
 
 #[derive(Clone)]
 pub struct VulkanSwapchain {
@@ -55,15 +55,12 @@ impl SwapchainShared {
         acquire_semaphore: &vk::Semaphore,
     ) -> Result<SwapchainImage, Box<dyn Error>> {
         let (image_index, _) = unsafe {
-            self.swapchain_loader.acquire_next_image(
-                self.swapchain,
-                u64::MAX,
-                *acquire_semaphore,
-                vk::Fence::null(),
-            )?
+            self.swapchain_loader
+                .acquire_next_image(self.swapchain, u64::MAX, *acquire_semaphore, vk::Fence::null())?
         };
 
-        let mut images = self.images
+        let mut images = self
+            .images
             .write()
             .map_err(|_| "Failed to acquire write lock on swapchain images")?;
 
@@ -78,7 +75,8 @@ impl SwapchainShared {
         &self,
         image: SwapchainImage,
     ) -> Result<(), Box<dyn Error>> {
-        let mut images = self.images
+        let mut images = self
+            .images
             .write()
             .map_err(|_| "Failed to acquire write lock on swapchain images")?;
 

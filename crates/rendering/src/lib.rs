@@ -25,9 +25,8 @@ pub mod material;
 pub mod mesh;
 
 pub use camera::{Camera, CameraError, CameraProjection};
-pub use material::Material;
 pub use light::{
-    AmbientLightDesc, DirectionalLightDesc, LightDesc,
-    LightError, LightingDesc, PointLightDesc, SpotLightDesc,
+    AmbientLightDesc, DirectionalLightDesc, LightDesc, LightError, LightingDesc, PointLightDesc, SpotLightDesc,
 };
+pub use material::Material;
 pub use mesh::{MeshError, MeshInstance};

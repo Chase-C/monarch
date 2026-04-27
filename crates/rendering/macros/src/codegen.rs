@@ -1,7 +1,7 @@
-use proc_macro2::TokenStream;
-use quote::quote;
 use crate::parser::VertexFormatData;
 use crate::types::map_type_to_image_format;
+use proc_macro2::TokenStream;
+use quote::quote;
 
 pub fn generate_vertex_format_impl(vertex_data: &VertexFormatData) -> TokenStream {
     let struct_name = &vertex_data.struct_name;
@@ -11,8 +11,7 @@ pub fn generate_vertex_format_impl(vertex_data: &VertexFormatData) -> TokenStrea
     let attributes = vertex_data.attributes.iter().map(|attr| {
         let location = attr.location;
         let offset = attr.offset as u32;
-        let format = map_type_to_image_format(&attr.field_type)
-            .unwrap_or_else(|err| err.to_compile_error());
+        let format = map_type_to_image_format(&attr.field_type).unwrap_or_else(|err| err.to_compile_error());
 
         quote! {
             monarch_rendering::mesh::VertexAttribute {

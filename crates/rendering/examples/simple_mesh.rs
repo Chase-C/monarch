@@ -1,5 +1,5 @@
-use monarch_rendering::mesh::{MeshDesc, MeshIndices, MeshUsage, VertexFormat};
 use monarch_gpu::types::rendering::PrimitiveTopology;
+use monarch_rendering::mesh::{MeshDesc, MeshIndices, MeshUsage, VertexFormat};
 
 /// Example vertex format for a simple colored mesh
 #[derive(VertexFormat, Debug, Clone, Copy)]
@@ -25,15 +25,15 @@ struct TexturedVertex {
 const TRIANGLE_VERTICES: [ColoredVertex; 3] = [
     ColoredVertex {
         position: [0.0, 0.5, 0.0],
-        color: [1.0, 0.0, 0.0, 1.0] // Red
+        color: [1.0, 0.0, 0.0, 1.0], // Red
     },
     ColoredVertex {
         position: [-0.5, -0.5, 0.0],
-        color: [0.0, 1.0, 0.0, 1.0] // Green
+        color: [0.0, 1.0, 0.0, 1.0], // Green
     },
     ColoredVertex {
         position: [0.5, -0.5, 0.0],
-        color: [0.0, 0.0, 1.0, 1.0] // Blue
+        color: [0.0, 0.0, 1.0, 1.0], // Blue
     },
 ];
 
@@ -65,8 +65,8 @@ const QUAD_VERTICES: [TexturedVertex; 4] = [
 ];
 
 const QUAD_INDICES: [u16; 6] = [
-    0, 1, 2,  // First triangle
-    2, 3, 0,  // Second triangle
+    0, 1, 2, // First triangle
+    2, 3, 0, // Second triangle
 ];
 
 fn main() {
@@ -93,37 +93,55 @@ fn main() {
         ..Default::default()
     };
 
-    println!("Created textured quad with {} vertices and {} indices",
+    println!(
+        "Created textured quad with {} vertices and {} indices",
         quad.vertices.len(),
-        quad.indices.map(|i| i.len()).unwrap_or(0));
+        quad.indices.map(|i| i.len()).unwrap_or(0)
+    );
 
     // Example 3: Dynamic vertex data (kept alive for MeshDesc lifetime)
     let dynamic_vertices = [
-        ColoredVertex { position: [0.0, 1.0, 0.0], color: [1.0, 0.0, 0.0, 1.0] },
-        ColoredVertex { position: [-1.0, -1.0, 0.0], color: [0.0, 1.0, 0.0, 1.0] },
-        ColoredVertex { position: [1.0, -1.0, 0.0], color: [0.0, 0.0, 1.0, 1.0] },
+        ColoredVertex {
+            position: [0.0, 1.0, 0.0],
+            color: [1.0, 0.0, 0.0, 1.0],
+        },
+        ColoredVertex {
+            position: [-1.0, -1.0, 0.0],
+            color: [0.0, 1.0, 0.0, 1.0],
+        },
+        ColoredVertex {
+            position: [1.0, -1.0, 0.0],
+            color: [0.0, 0.0, 1.0, 1.0],
+        },
     ];
     let builder_mesh = MeshDesc::<ColoredVertex> {
         vertices: &dynamic_vertices,
         ..Default::default()
     };
 
-    println!("Built mesh using MeshDesc with {} vertices", builder_mesh.vertices.len());
+    println!(
+        "Built mesh using MeshDesc with {} vertices",
+        builder_mesh.vertices.len()
+    );
 
     // Display vertex format information
     println!("\nColoredVertex format:");
     println!("  Stride: {} bytes", ColoredVertex::stride());
     println!("  Attributes: {}", ColoredVertex::ATTRIBUTES.len());
     for attr in ColoredVertex::ATTRIBUTES {
-        println!("    Location {}: offset {} bytes, format {:?}",
-            attr.location, attr.offset, attr.format);
+        println!(
+            "    Location {}: offset {} bytes, format {:?}",
+            attr.location, attr.offset, attr.format
+        );
     }
 
     println!("\nTexturedVertex format:");
     println!("  Stride: {} bytes", TexturedVertex::stride());
     println!("  Attributes: {}", TexturedVertex::ATTRIBUTES.len());
     for attr in TexturedVertex::ATTRIBUTES {
-        println!("    Location {}: offset {} bytes, format {:?}",
-            attr.location, attr.offset, attr.format);
+        println!(
+            "    Location {}: offset {} bytes, format {:?}",
+            attr.location, attr.offset, attr.format
+        );
     }
 }

@@ -12,21 +12,20 @@ pub use gpu::*;
 pub use types::*;
 
 pub use init::{
-    GpuState, GpuContext, initialize,
-    resolve_swapchain_config, can_satisfy_dispatchers,
-    predict_capabilities, select_device,
+    GpuContext, GpuState, can_satisfy_dispatchers, initialize, predict_capabilities, resolve_swapchain_config,
+    select_device,
 };
 
 /// Re-export the `GpuState` derive macro.
 /// Both the trait and derive macro share the name `GpuState`:
-/// `#[derive(GpuState)]` invokes the macro, `impl GpuState<A>` refers to the trait.
+/// `#[derive(GpuState)]` invokes the macro, `impl GpuState` refers to the trait.
 pub use monarch_gpu_macros::GpuState;
 
 pub use vulkan::VulkanApi;
 pub use vulkan::instance::VulkanInstance;
 
 pub mod traits {
-    pub use crate::gpu::{Api, Dispatcher, CommandBuffer, PassRenderer, Instance, ResourceManager, Surface, Swapchain};
+    pub use crate::gpu::{Api, CommandBuffer, Dispatcher, Instance, PassRenderer, ResourceManager, Surface, Swapchain};
 }
 
 #[cfg(test)]

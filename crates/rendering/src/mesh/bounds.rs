@@ -14,7 +14,10 @@ pub struct BoundingSphere {
 
 impl BoundingSphere {
     /// Create a new bounding sphere.
-    pub fn new(center: [f32; 3], radius: f32) -> Self {
+    pub fn new(
+        center: [f32; 3],
+        radius: f32,
+    ) -> Self {
         Self { center, radius }
     }
 
@@ -72,10 +75,7 @@ impl BoundingSphere {
     pub fn from_positions_flat(positions: &[f32]) -> Self {
         assert!(positions.len() % 3 == 0, "Position slice length must be divisible by 3");
 
-        let positions: Vec<[f32; 3]> = positions
-            .chunks_exact(3)
-            .map(|c| [c[0], c[1], c[2]])
-            .collect();
+        let positions: Vec<[f32; 3]> = positions.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
 
         Self::from_positions(&positions)
     }

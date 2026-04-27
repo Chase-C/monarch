@@ -1,7 +1,10 @@
 use ash::ext::debug_utils;
 use ash::ext::descriptor_buffer;
 use ash::ext::mesh_shader;
-use ash::khr::{acceleration_structure, buffer_device_address, deferred_host_operations, dynamic_rendering, surface, swapchain, synchronization2, timeline_semaphore};
+use ash::khr::{
+    acceleration_structure, buffer_device_address, deferred_host_operations, dynamic_rendering, surface, swapchain,
+    synchronization2, timeline_semaphore,
+};
 use ash::vk;
 
 use log::{debug, error, trace, warn};
@@ -23,24 +26,22 @@ use std::{
 use thiserror::Error;
 
 use crate::{
-    Api,
-    DeviceResources,
-    gpu::ResourceManager,
-    Instance,
+    Api, DeviceResources, Instance,
     allocate::{Allocator, allocator::AllocatorCreateDesc},
+    gpu::ResourceManager,
     temp_allocator,
     types::*,
 };
 
 use super::{
-    metadata::*,
     //registry::{SyncRegistry, TextureSlot},
     VulkanApi,
     allocate::VulkanAllocator,
-    descriptor_buffer::{BindlessDescriptors, DescriptorBufferProperties},
-    dispatcher::{DispatcherShared, VulkanDispatcher, NUM_COMMAND_BUFFERS},
-    resource_manager::VulkanResourceManager,
     command_buffer::{CommandBufferMutable, CommandBufferShared, VulkanCommandBuffer},
+    descriptor_buffer::{BindlessDescriptors, DescriptorBufferProperties},
+    dispatcher::{DispatcherShared, NUM_COMMAND_BUFFERS, VulkanDispatcher},
+    metadata::*,
+    resource_manager::VulkanResourceManager,
     surface::{SurfaceShared, VulkanSurface},
     swapchain::{SwapchainImage, SwapchainShared, VulkanSwapchain},
 };
@@ -399,35 +400,44 @@ impl Instance for VulkanInstance {
         let details = physical_devices
             .iter()
             .map(|device| unsafe {
-                let device_properties = self.renderer.instance
-                    .get_physical_device_properties(*device);
+                let device_properties = self.renderer.instance.get_physical_device_properties(*device);
 
-                let queue_families = self.renderer.instance
+                let queue_families = self
+                    .renderer
+                    .instance
                     .get_physical_device_queue_family_properties(*device);
 
                 // Check mesh shader support
                 let mut mesh_shader_features = vk::PhysicalDeviceMeshShaderFeaturesEXT::default();
-                let mut features2 = vk::PhysicalDeviceFeatures2::default()
-                    .push_next(&mut mesh_shader_features);
+                let mut features2 = vk::PhysicalDeviceFeatures2::default().push_next(&mut mesh_shader_features);
 
-                self.renderer.instance
+                self.renderer
+                    .instance
                     .get_physical_device_features2(*device, &mut features2);
 
                 let supports_mesh = mesh_shader_features.mesh_shader != 0;
                 let surface_details = surface.map(|surface| {
-                    let formats = surface.shared.surface_loader
+                    let formats = surface
+                        .shared
+                        .surface_loader
                         .get_physical_device_surface_formats(*device, surface.shared.surface)
                         .unwrap();
-                    let capabilities = surface.shared.surface_loader
+                    let capabilities = surface
+                        .shared
+                        .surface_loader
                         .get_physical_device_surface_capabilities(*device, surface.shared.surface)
                         .unwrap();
-                    let present_modes = surface.shared.surface_loader
+                    let present_modes = surface
+                        .shared
+                        .surface_loader
                         .get_physical_device_surface_present_modes(*device, surface.shared.surface)
                         .unwrap();
 
                     let mut present_indices = Vec::new();
                     queue_families.iter().enumerate().for_each(|(idx, _queue)| {
-                        let supports_surface = surface.shared.surface_loader
+                        let supports_surface = surface
+                            .shared
+                            .surface_loader
                             .get_physical_device_surface_support(*device, idx as u32, surface.shared.surface)
                             .unwrap();
 
@@ -449,7 +459,8 @@ impl Instance for VulkanInstance {
                     }
                 });
 
-                let device_name: String = device_properties.device_name
+                let device_name: String = device_properties
+                    .device_name
                     .iter()
                     .map(|&c| c as u8 as char)
                     .take_while(|&c| c != '\0')
@@ -487,13 +498,17 @@ impl Instance for VulkanInstance {
                     device_id: device_properties.device_id,
                     vendor_id: device_properties.vendor_id,
 
-                    supports_graphics: queue_families.iter()
+                    supports_graphics: queue_families
+                        .iter()
                         .any(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS)),
-                    supports_compute: queue_families.iter()
+                    supports_compute: queue_families
+                        .iter()
                         .any(|q| q.queue_flags.contains(vk::QueueFlags::COMPUTE)),
-                    supports_transfer: queue_families.iter()
+                    supports_transfer: queue_families
+                        .iter()
                         .any(|q| q.queue_flags.contains(vk::QueueFlags::TRANSFER)),
-                    supports_sparse_binding: queue_families.iter()
+                    supports_sparse_binding: queue_families
+                        .iter()
                         .any(|q| q.queue_flags.contains(vk::QueueFlags::SPARSE_BINDING)),
                     supports_mesh,
 
@@ -506,15 +521,19 @@ impl Instance for VulkanInstance {
         Ok(details)
     }
 
-
     fn create_device(
         &self,
         create_desc: DeviceCreateDesc,
     ) -> Result<DeviceResources<Self::A>, Box<dyn Error>> {
-        let DeviceCreateDesc { device_id, dispatcher_descs, extensions } = create_desc;
+        let DeviceCreateDesc {
+            device_id,
+            dispatcher_descs,
+            extensions,
+        } = create_desc;
 
         let physical_devices = unsafe {
-            self.renderer.instance
+            self.renderer
+                .instance
                 .enumerate_physical_devices()
                 .expect("Physical device error")
         };
@@ -650,7 +669,8 @@ impl Instance for VulkanInstance {
 
         // Check availability of optional extensions and update flags accordingly
         let available_extensions = unsafe {
-            self.renderer.instance
+            self.renderer
+                .instance
                 .enumerate_device_extension_properties(*physical_device)
                 .map_err(|source| DeviceCreationError::ExtensionEnumeration { source })?
         };
@@ -731,14 +751,13 @@ impl Instance for VulkanInstance {
             .mesh_shader(true)
             .task_shader(true);
 
-        let mut acceleration_structure_feature = vk::PhysicalDeviceAccelerationStructureFeaturesKHR::default()
-            .acceleration_structure(true);
+        let mut acceleration_structure_feature =
+            vk::PhysicalDeviceAccelerationStructureFeaturesKHR::default().acceleration_structure(true);
 
-        let mut descriptor_buffer_feature = vk::PhysicalDeviceDescriptorBufferFeaturesEXT::default()
-            .descriptor_buffer(true);
+        let mut descriptor_buffer_feature =
+            vk::PhysicalDeviceDescriptorBufferFeaturesEXT::default().descriptor_buffer(true);
 
-        let mut vulkan_11_features = vk::PhysicalDeviceVulkan11Features::default()
-            .shader_draw_parameters(true);
+        let mut vulkan_11_features = vk::PhysicalDeviceVulkan11Features::default().shader_draw_parameters(true);
 
         let mut vulkan_12_features = vk::PhysicalDeviceVulkan12Features::default()
             .buffer_device_address(true)
@@ -775,14 +794,16 @@ impl Instance for VulkanInstance {
         }
 
         let device = unsafe {
-            self.renderer.instance
+            self.renderer
+                .instance
                 .create_device(*physical_device, &device_create_info, None)
                 .map_err(|source| DeviceCreationError::VulkanDeviceCreation { source })
                 .map_err(|e| Box::new(e) as Box<dyn Error>)?
         };
 
         let _memory_properties = unsafe {
-            self.renderer.instance
+            self.renderer
+                .instance
                 .get_physical_device_memory_properties(*physical_device)
         };
 
@@ -814,20 +835,16 @@ impl Instance for VulkanInstance {
             descriptor_set_layouts.push(accel_layout);
         }
 
-        let push_constant_ranges = [
-            vk::PushConstantRange::default()
-                .stage_flags(vk::ShaderStageFlags::ALL)
-                .offset(0)
-                .size(128)
-        ];
+        let push_constant_ranges = [vk::PushConstantRange::default()
+            .stage_flags(vk::ShaderStageFlags::ALL)
+            .offset(0)
+            .size(128)];
 
         let pipeline_layout_info = vk::PipelineLayoutCreateInfo::default()
             .set_layouts(&descriptor_set_layouts)
             .push_constant_ranges(&push_constant_ranges);
 
-        let pipeline_layout = unsafe {
-            device.create_pipeline_layout(&pipeline_layout_info, None)?
-        };
+        let pipeline_layout = unsafe { device.create_pipeline_layout(&pipeline_layout_info, None)? };
 
         // Create the device handles struct
         let handles = DeviceHandles {
@@ -855,7 +872,8 @@ impl Instance for VulkanInstance {
 
         // Extract immutable descriptor config from the created descriptors
         let descriptor_config = {
-            let desc = descriptors.read()
+            let desc = descriptors
+                .read()
                 .map_err(|_| "Failed to lock descriptors for reading")?;
             DescriptorConfig {
                 samplers_address: desc.samplers.device_address,
@@ -914,22 +932,16 @@ impl Instance for VulkanInstance {
                         .queue_family_index(slot.queue_family as _)
                         .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER);
 
-                    let command_pool = unsafe {
-                        device.create_command_pool(&pool_create_info, None)?
-                    };
+                    let command_pool = unsafe { device.create_command_pool(&pool_create_info, None)? };
 
                     let buffer_create_info = vk::CommandBufferAllocateInfo::default()
                         .command_pool(command_pool)
                         .level(vk::CommandBufferLevel::PRIMARY)
                         .command_buffer_count(1);
 
-                    let command_buffer = unsafe {
-                        device.allocate_command_buffers(&buffer_create_info)?[0]
-                    };
+                    let command_buffer = unsafe { device.allocate_command_buffers(&buffer_create_info)?[0] };
 
-                    let image_acquired = unsafe {
-                        device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?
-                    };
+                    let image_acquired = unsafe { device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)? };
 
                     let temp_allocator = RwLock::new(temp_allocator::TempAllocator::new(
                         16 * 1024 * 1024, // 16MB blocks
@@ -955,13 +967,10 @@ impl Instance for VulkanInstance {
                             }),
                         }),
                     })))
-                }) as [ Result<_, Box<dyn Error>>; NUM_COMMAND_BUFFERS ];
+                }) as [Result<_, Box<dyn Error>>; NUM_COMMAND_BUFFERS];
 
                 if command_buffers.iter().any(|res| res.is_err()) {
-                    return Err(command_buffers
-                        .into_iter()
-                        .find_map(|res| res.err())
-                        .unwrap());
+                    return Err(command_buffers.into_iter().find_map(|res| res.err()).unwrap());
                 }
 
                 let timeline = {
@@ -1008,13 +1017,17 @@ impl Instance for VulkanInstance {
         let old_swapchain = create_desc.old_swapchain;
 
         let surface_formats = unsafe {
-            surface.shared.surface_loader
-                .get_physical_device_surface_formats(resource_manager.device.handles.physical_device, surface.shared.surface)?
+            surface.shared.surface_loader.get_physical_device_surface_formats(
+                resource_manager.device.handles.physical_device,
+                surface.shared.surface,
+            )?
         };
 
         let surface_capabilities = unsafe {
-            surface.shared.surface_loader
-                .get_physical_device_surface_capabilities(resource_manager.device.handles.physical_device, surface.shared.surface)?
+            surface.shared.surface_loader.get_physical_device_surface_capabilities(
+                resource_manager.device.handles.physical_device,
+                surface.shared.surface,
+            )?
         };
 
         let selected_format = surface_formats
@@ -1023,13 +1036,13 @@ impl Instance for VulkanInstance {
             .expect("Could not find suitable surface format");
 
         // Clamp image count to surface limits
-        let image_count = create_desc.image_count
-            .max(surface_capabilities.min_image_count)
-            .min(if surface_capabilities.max_image_count == 0 {
+        let image_count = create_desc.image_count.max(surface_capabilities.min_image_count).min(
+            if surface_capabilities.max_image_count == 0 {
                 u32::MAX
             } else {
                 surface_capabilities.max_image_count
-            });
+            },
+        );
 
         let swapchain_loader = swapchain::Device::new(&self.renderer.instance, &resource_manager.device.handles.device);
         let swapchain_builder = vk::SwapchainCreateInfoKHR::default()
@@ -1049,7 +1062,10 @@ impl Instance for VulkanInstance {
         let swapchain_create_info = if let Some(old_swapchain) = old_swapchain {
             unsafe {
                 for image in old_swapchain.shared.images.write().unwrap().iter() {
-                    resource_manager.device.handles.device
+                    resource_manager
+                        .device
+                        .handles
+                        .device
                         .destroy_image_view(image.image_view, None);
                 }
             }
@@ -1086,12 +1102,17 @@ impl Instance for VulkanInstance {
                     .image(*image);
 
                 let image_view = unsafe {
-                    resource_manager.device.handles.device
+                    resource_manager
+                        .device
+                        .handles
+                        .device
                         .create_image_view(&create_view_info, None)?
                 };
 
                 // Allocate handle in registry for swapchain image
-                let mut resources = resource_manager.device.resources
+                let mut resources = resource_manager
+                    .device
+                    .resources
                     .write()
                     .map_err(|_| "Failed to lock resource registry for writing")?;
 
@@ -1106,7 +1127,10 @@ impl Instance for VulkanInstance {
                 });
 
                 let image_rendered = unsafe {
-                    resource_manager.device.handles.device
+                    resource_manager
+                        .device
+                        .handles
+                        .device
                         .create_semaphore(&vk::SemaphoreCreateInfo::default(), None)?
                 };
 
@@ -1169,28 +1193,19 @@ impl Instance for VulkanInstance {
             let capabilities = surface
                 .shared
                 .surface_loader
-                .get_physical_device_surface_capabilities(
-                    *physical_device,
-                    surface.shared.surface,
-                )?;
+                .get_physical_device_surface_capabilities(*physical_device, surface.shared.surface)?;
             let present_modes = surface
                 .shared
                 .surface_loader
-                .get_physical_device_surface_present_modes(
-                    *physical_device,
-                    surface.shared.surface,
-                )?;
+                .get_physical_device_surface_present_modes(*physical_device, surface.shared.surface)?;
 
             let mut present_indices = Vec::new();
             for (idx, _) in queue_families.iter().enumerate() {
-                if surface
-                    .shared
-                    .surface_loader
-                    .get_physical_device_surface_support(
-                        *physical_device,
-                        idx as u32,
-                        surface.shared.surface,
-                    )? {
+                if surface.shared.surface_loader.get_physical_device_surface_support(
+                    *physical_device,
+                    idx as u32,
+                    surface.shared.surface,
+                )? {
                     present_indices.push(idx as u32);
                 }
             }
@@ -1251,7 +1266,9 @@ impl Drop for DeviceContext {
             // Destroy textures and free their allocations
             for (_, texture_metadata) in resources.textures.drain() {
                 if !texture_metadata.swapchain_image {
-                    self.handles.device.destroy_image_view(texture_metadata.image_view, None);
+                    self.handles
+                        .device
+                        .destroy_image_view(texture_metadata.image_view, None);
                     self.handles.device.destroy_image(texture_metadata.image, None);
                     if let Some(allocation) = texture_metadata.allocation {
                         if let Err(e) = allocator.free(allocation) {
@@ -1263,7 +1280,9 @@ impl Drop for DeviceContext {
 
             // Destroy semaphores (no allocations)
             for semaphore_metadata in resources.semaphores.values() {
-                self.handles.device.destroy_semaphore(semaphore_metadata.semaphore, None);
+                self.handles
+                    .device
+                    .destroy_semaphore(semaphore_metadata.semaphore, None);
             }
             resources.semaphores.clear();
 
@@ -1281,8 +1300,12 @@ impl Drop for DeviceContext {
             if let Ok(mut descriptors) = self.descriptors.write() {
                 let allocator = self.allocator.clone();
                 let _ = descriptors.samplers.destroy(&self.handles.device, allocator.clone());
-                let _ = descriptors.sampled_images.destroy(&self.handles.device, allocator.clone());
-                let _ = descriptors.storage_images.destroy(&self.handles.device, allocator.clone());
+                let _ = descriptors
+                    .sampled_images
+                    .destroy(&self.handles.device, allocator.clone());
+                let _ = descriptors
+                    .storage_images
+                    .destroy(&self.handles.device, allocator.clone());
                 if let Some(ref accel) = descriptors.acceleration_structures {
                     let _ = accel.destroy(&self.handles.device, allocator);
                 }
@@ -1292,7 +1315,9 @@ impl Drop for DeviceContext {
             }
 
             // Now destroy pipeline layout and device
-            self.handles.device.destroy_pipeline_layout(self.handles.pipeline_layout, None);
+            self.handles
+                .device
+                .destroy_pipeline_layout(self.handles.pipeline_layout, None);
             self.handles.device.destroy_device(None);
         }
     }
@@ -1307,70 +1332,70 @@ unsafe extern "system" fn vulkan_debug_callback(
     // SAFETY: p_callback_data is a valid pointer provided by the Vulkan runtime.
     // The string pointers within are either null (handled) or valid C strings.
     unsafe {
-    let callback_data = *p_callback_data;
-    let message_id_number: i32 = callback_data.message_id_number;
+        let callback_data = *p_callback_data;
+        let message_id_number: i32 = callback_data.message_id_number;
 
-    let message_id_name = if callback_data.p_message_id_name.is_null() {
-        Cow::from("")
-    } else {
-        CStr::from_ptr(callback_data.p_message_id_name).to_string_lossy()
-    };
+        let message_id_name = if callback_data.p_message_id_name.is_null() {
+            Cow::from("")
+        } else {
+            CStr::from_ptr(callback_data.p_message_id_name).to_string_lossy()
+        };
 
-    let message = if callback_data.p_message.is_null() {
-        Cow::from("")
-    } else {
-        CStr::from_ptr(callback_data.p_message).to_string_lossy()
-    };
+        let message = if callback_data.p_message.is_null() {
+            Cow::from("")
+        } else {
+            CStr::from_ptr(callback_data.p_message).to_string_lossy()
+        };
 
-    match message_severity {
-        vk::DebugUtilsMessageSeverityFlagsEXT::VERBOSE => {
-            trace!(
-                "({:?} - {} [{}]): {}",
-                message_type,
-                message_id_name,
-                &message_id_number.to_string(),
-                message,
-            );
-        },
-        vk::DebugUtilsMessageSeverityFlagsEXT::INFO => {
-            debug!(
-                "({:?} - {} [{}]): {}",
-                message_type,
-                message_id_name,
-                &message_id_number.to_string(),
-                message,
-            );
-        },
-        vk::DebugUtilsMessageSeverityFlagsEXT::WARNING => {
-            warn!(
-                "({:?} - {} [{}]): {}",
-                message_type,
-                message_id_name,
-                &message_id_number.to_string(),
-                message,
-            );
-        },
-        vk::DebugUtilsMessageSeverityFlagsEXT::ERROR => {
-            error!(
-                "({:?} - {} [{}]): {}",
-                message_type,
-                message_id_name,
-                &message_id_number.to_string(),
-                message,
-            );
-        },
-        _ => {
-            debug!(
-                "[{:?}] ({:?} - {} [{}]): {}",
-                message_severity,
-                message_type,
-                message_id_name,
-                &message_id_number.to_string(),
-                message,
-            );
-        },
-    }
+        match message_severity {
+            vk::DebugUtilsMessageSeverityFlagsEXT::VERBOSE => {
+                trace!(
+                    "({:?} - {} [{}]): {}",
+                    message_type,
+                    message_id_name,
+                    &message_id_number.to_string(),
+                    message,
+                );
+            },
+            vk::DebugUtilsMessageSeverityFlagsEXT::INFO => {
+                debug!(
+                    "({:?} - {} [{}]): {}",
+                    message_type,
+                    message_id_name,
+                    &message_id_number.to_string(),
+                    message,
+                );
+            },
+            vk::DebugUtilsMessageSeverityFlagsEXT::WARNING => {
+                warn!(
+                    "({:?} - {} [{}]): {}",
+                    message_type,
+                    message_id_name,
+                    &message_id_number.to_string(),
+                    message,
+                );
+            },
+            vk::DebugUtilsMessageSeverityFlagsEXT::ERROR => {
+                error!(
+                    "({:?} - {} [{}]): {}",
+                    message_type,
+                    message_id_name,
+                    &message_id_number.to_string(),
+                    message,
+                );
+            },
+            _ => {
+                debug!(
+                    "[{:?}] ({:?} - {} [{}]): {}",
+                    message_severity,
+                    message_type,
+                    message_id_name,
+                    &message_id_number.to_string(),
+                    message,
+                );
+            },
+        }
 
-    vk::FALSE
+        vk::FALSE
     } // unsafe
 }

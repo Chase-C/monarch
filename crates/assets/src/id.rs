@@ -32,7 +32,10 @@ impl AssetHandle {
         self.id
     }
 
-    pub(crate) fn new(id: AssetId, destroy_tx: Sender<AssetId>) -> Self {
+    pub(crate) fn new(
+        id: AssetId,
+        destroy_tx: Sender<AssetId>,
+    ) -> Self {
         Self {
             id,
             _drop_guard: Arc::new(DropGuard { id, destroy_tx }),

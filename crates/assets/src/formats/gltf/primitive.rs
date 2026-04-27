@@ -31,42 +31,23 @@ impl PrimitiveData {
     ) -> Result<Self, GltfError> {
         let reader = primitive.reader(|buf| Some(&buffers[buf.index()]));
 
-        let positions: Vec<[f32; 3]> = reader
-            .read_positions()
-            .ok_or(GltfError::MissingPositions)?
-            .collect();
+        let positions: Vec<[f32; 3]> = reader.read_positions().ok_or(GltfError::MissingPositions)?.collect();
 
-        let normals = reader
-            .read_normals()
-            .map(|iter| iter.collect());
+        let normals = reader.read_normals().map(|iter| iter.collect());
 
-        let tex_coords_0 = reader
-            .read_tex_coords(0)
-            .map(|iter| iter.into_f32().collect());
+        let tex_coords_0 = reader.read_tex_coords(0).map(|iter| iter.into_f32().collect());
 
-        let tex_coords_1 = reader
-            .read_tex_coords(1)
-            .map(|iter| iter.into_f32().collect());
+        let tex_coords_1 = reader.read_tex_coords(1).map(|iter| iter.into_f32().collect());
 
-        let tangents = reader
-            .read_tangents()
-            .map(|iter| iter.collect());
+        let tangents = reader.read_tangents().map(|iter| iter.collect());
 
-        let colors_0 = reader
-            .read_colors(0)
-            .map(|iter| iter.into_rgba_f32().collect());
+        let colors_0 = reader.read_colors(0).map(|iter| iter.into_rgba_f32().collect());
 
-        let joints_0 = reader
-            .read_joints(0)
-            .map(|iter| iter.into_u16().collect());
+        let joints_0 = reader.read_joints(0).map(|iter| iter.into_u16().collect());
 
-        let weights_0 = reader
-            .read_weights(0)
-            .map(|iter| iter.into_f32().collect());
+        let weights_0 = reader.read_weights(0).map(|iter| iter.into_f32().collect());
 
-        let indices = reader
-            .read_indices()
-            .map(|iter| iter.into_u32().collect());
+        let indices = reader.read_indices().map(|iter| iter.into_u32().collect());
 
         Ok(Self {
             positions,

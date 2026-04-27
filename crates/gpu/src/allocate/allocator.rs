@@ -37,11 +37,13 @@ impl<D: DeviceAllocator> Allocator<D> {
         create_desc: AllocationCreateDesc<'_, D::Buffer, D::Texture>,
     ) -> Result<Allocation<D::Memory>, AllocationError> {
         let requirements = self.device_allocator.memory_requirements(&create_desc.scheme);
-        let memory_type = self.device_allocator
+        let memory_type = self
+            .device_allocator
             .memory_type_for_usage(requirements, create_desc.location)
             .ok_or(AllocationError::NoCompatibleMemoryTypeFound)?;
 
-        let block_heap = self.block_heaps
+        let block_heap = self
+            .block_heaps
             .entry((create_desc.location, requirements.alignment(), memory_type.into()))
             .or_insert(BlockHeap {
                 memory_blocks: Vec::new(),

@@ -30,21 +30,28 @@ impl InputState {
     }
 
     /// Process a keyboard event.
-    pub fn handle_keyboard(&mut self, event: &KeyEvent) {
+    pub fn handle_keyboard(
+        &mut self,
+        event: &KeyEvent,
+    ) {
         if let PhysicalKey::Code(key_code) = event.physical_key {
             match event.state {
                 ElementState::Pressed => {
                     self.held_keys.insert(key_code);
-                }
+                },
                 ElementState::Released => {
                     self.held_keys.remove(&key_code);
-                }
+                },
             }
         }
     }
 
     /// Process cursor movement. Returns true if cursor is captured.
-    pub fn handle_cursor_moved(&mut self, dx: f64, dy: f64) -> bool {
+    pub fn handle_cursor_moved(
+        &mut self,
+        dx: f64,
+        dy: f64,
+    ) -> bool {
         if self.cursor_captured {
             self.mouse_delta.0 += dx;
             self.mouse_delta.1 += dy;
@@ -53,7 +60,11 @@ impl InputState {
     }
 
     /// Process mouse button events. Returns true if capture state changed.
-    pub fn handle_mouse_button(&mut self, button: MouseButton, state: ElementState) -> bool {
+    pub fn handle_mouse_button(
+        &mut self,
+        button: MouseButton,
+        state: ElementState,
+    ) -> bool {
         if button == MouseButton::Left && state == ElementState::Pressed {
             self.cursor_captured = !self.cursor_captured;
             return true;
@@ -62,7 +73,10 @@ impl InputState {
     }
 
     /// Check if a key is currently held.
-    pub fn is_key_held(&self, key: KeyCode) -> bool {
+    pub fn is_key_held(
+        &self,
+        key: KeyCode,
+    ) -> bool {
         self.held_keys.contains(&key)
     }
 

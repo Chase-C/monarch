@@ -25,7 +25,11 @@ impl<T: 'static> FormStore<T> {
     }
 
     /// Insert a new form value. Emits `Created`.
-    pub fn create(&mut self, id: AssetId, value: T) {
+    pub fn create(
+        &mut self,
+        id: AssetId,
+        value: T,
+    ) {
         self.arena.insert(id, Tracked::new(value));
         self.events.emit(id, AssetEvent::Created);
         for queue in self.dirty_queues.values() {
@@ -36,7 +40,10 @@ impl<T: 'static> FormStore<T> {
     /// Signal that an existing form value was updated in-place.
     /// Bumps the generation counter, emits `Updated`, and enqueues
     /// into all dirty queues.
-    pub fn mark_updated(&mut self, id: AssetId) {
+    pub fn mark_updated(
+        &mut self,
+        id: AssetId,
+    ) {
         debug_assert!(
             self.arena.contains_key(id),
             "mark_updated called for asset not present in this form store"
@@ -53,16 +60,20 @@ impl<T: 'static> FormStore<T> {
     /// Replace a form value. If the old value exists, its data is
     /// pushed to the garbage queue and a `Recreated` event is emitted.
     /// If no previous value existed, emits `Created` instead.
-    pub fn recreate(&mut self, id: AssetId, value: T) {
+    pub fn recreate(
+        &mut self,
+        id: AssetId,
+        value: T,
+    ) {
         let old = self.arena.insert(id, Tracked::new(value));
         match old {
             Some(old) => {
                 self.garbage.push((id, old.into_inner()));
                 self.events.emit(id, AssetEvent::Recreated);
-            }
+            },
             None => {
                 self.events.emit(id, AssetEvent::Created);
-            }
+            },
         }
         for queue in self.dirty_queues.values() {
             queue.lock().push(id);
@@ -71,7 +82,10 @@ impl<T: 'static> FormStore<T> {
 }
 
 pub(crate) trait FormStoreErased: Any + Send + Sync {
-    fn remove_id(&mut self, id: AssetId);
+    fn remove_id(
+        &mut self,
+        id: AssetId,
+    );
     fn has_garbage(&self) -> bool;
     fn gc_events(&mut self);
     fn as_any(&self) -> &dyn Any;
@@ -79,7 +93,10 @@ pub(crate) trait FormStoreErased: Any + Send + Sync {
 }
 
 impl<T: Send + Sync + 'static> FormStoreErased for FormStore<T> {
-    fn remove_id(&mut self, id: AssetId) {
+    fn remove_id(
+        &mut self,
+        id: AssetId,
+    ) {
         if let Some(tracked) = self.arena.remove(id) {
             self.garbage.push((id, tracked.into_inner()));
             self.events.emit(id, AssetEvent::Destroyed);

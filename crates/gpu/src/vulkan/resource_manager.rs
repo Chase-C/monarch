@@ -1,30 +1,15 @@
 use ash::{util::read_spv, vk};
 use slotmap::Key;
-use std::{
-    error::Error,
-    ffi::CString,
-    io::Cursor,
-    sync::Arc,
-};
+use std::{error::Error, ffi::CString, io::Cursor, sync::Arc};
 
 use log::debug;
 
-use crate::{
-    allocate,
-    gpu::ResourceManager,
-    types,
-};
+use crate::{allocate, gpu::ResourceManager, types};
 
 use super::{
     VulkanApi,
-    metadata::{
-        BufferMetadata,
-        SamplerMetadata,
-        SemaphoreMetadata,
-        ShaderMetadata,
-        TextureMetadata,
-    },
     instance::DeviceShared,
+    metadata::{BufferMetadata, SamplerMetadata, SemaphoreMetadata, ShaderMetadata, TextureMetadata},
 };
 
 /// Resource manager for creating and destroying GPU resources.
@@ -45,21 +30,23 @@ impl ResourceManager for VulkanResourceManager {
             return self.create_compute_pipeline(shader_desc);
         }
 
-        let graphics_state = shader_desc.graphics_state.as_ref()
+        let graphics_state = shader_desc
+            .graphics_state
+            .as_ref()
             .ok_or("Graphics pipeline missing graphics state")?;
 
         let mut shader_modules = Vec::new();
         let mut entry_point_names = Vec::new();
-        let shader_stage_create_infos = shader_desc.stages.iter()
+        let shader_stage_create_infos = shader_desc
+            .stages
+            .iter()
             .map(|entry| {
                 let mut spv = Cursor::new(&entry.byte_code);
                 let code = read_spv(&mut spv)?;
                 let shader_info = vk::ShaderModuleCreateInfo::default().code(&code);
                 let entry_point_name = CString::new(entry.entry_point.clone())?;
                 let name_pointer = entry_point_name.as_ptr();
-                let shader_module = unsafe {
-                    self.device.handles.device.create_shader_module(&shader_info, None)?
-                };
+                let shader_module = unsafe { self.device.handles.device.create_shader_module(&shader_info, None)? };
 
                 shader_modules.push(shader_module);
                 entry_point_names.push(entry_point_name);
@@ -87,8 +74,8 @@ impl ResourceManager for VulkanResourceManager {
             rasterization_info = rasterization_info.cull_mode(vk::CullModeFlags::BACK);
         }
 
-        let multisample_state_info = vk::PipelineMultisampleStateCreateInfo::default()
-            .rasterization_samples(vk::SampleCountFlags::TYPE_1);
+        let multisample_state_info =
+            vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(vk::SampleCountFlags::TYPE_1);
 
         let mut depth_state_info = vk::PipelineDepthStencilStateCreateInfo::default();
 
@@ -114,9 +101,7 @@ impl ResourceManager for VulkanResourceManager {
                     .max_depth_bounds(bounds.max);
             }
         } else {
-            depth_state_info = depth_state_info
-                .depth_test_enable(false)
-                .depth_write_enable(false);
+            depth_state_info = depth_state_info.depth_test_enable(false).depth_write_enable(false);
         }
 
         if let Some(stencil_test) = graphics_state.stencil_test.as_ref() {
@@ -213,17 +198,15 @@ impl ResourceManager for VulkanResourceManager {
             .map(|format| (*format).into())
             .collect::<Vec<_>>();
 
-        let mut rendering_create_info = vk::PipelineRenderingCreateInfo::default()
-            .color_attachment_formats(&color_attachment_formats);
+        let mut rendering_create_info =
+            vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&color_attachment_formats);
 
         if let Some(depth_stencil_format) = graphics_state.depth_stencil_format {
-            rendering_create_info = rendering_create_info
-                .depth_attachment_format(depth_stencil_format.into());
+            rendering_create_info = rendering_create_info.depth_attachment_format(depth_stencil_format.into());
 
             // Only set stencil attachment format if the format actually has stencil components
             if depth_stencil_format.has_stencil() {
-                rendering_create_info = rendering_create_info
-                    .stencil_attachment_format(depth_stencil_format.into());
+                rendering_create_info = rendering_create_info.stencil_attachment_format(depth_stencil_format.into());
             }
         }
 
@@ -242,20 +225,20 @@ impl ResourceManager for VulkanResourceManager {
             .push_next(&mut rendering_create_info);
 
         let graphics_pipelines = unsafe {
-            self.device.handles.device
+            self.device
+                .handles
+                .device
                 .create_graphics_pipelines(vk::PipelineCache::null(), &[graphic_pipeline_info], None)
                 .expect("Unable to create graphics pipeline")
         };
 
         let graphics_pipeline = graphics_pipelines[0];
         let mut resources = self.device.resources.write().unwrap();
-        let key = resources.shaders.insert(
-            ShaderMetadata {
-                pipeline: graphics_pipeline,
-                shader_modules,
-                _debug_name: Some("Pipeline".into()),
-            }
-        );
+        let key = resources.shaders.insert(ShaderMetadata {
+            pipeline: graphics_pipeline,
+            shader_modules,
+            _debug_name: Some("Pipeline".into()),
+        });
 
         Ok(types::Handle::new(key))
     }
@@ -265,12 +248,16 @@ impl ResourceManager for VulkanResourceManager {
         shader: types::Handle<types::Shader>,
     ) -> Result<(), Box<dyn Error>> {
         let mut resources = self.device.resources.write().unwrap();
-        let shader_metadata = resources.shaders
+        let shader_metadata = resources
+            .shaders
             .remove(shader.data())
             .ok_or("Unable to find shader for destruction")?;
 
         unsafe {
-            self.device.handles.device.destroy_pipeline(shader_metadata.pipeline, None);
+            self.device
+                .handles
+                .device
+                .destroy_pipeline(shader_metadata.pipeline, None);
             for module in shader_metadata.shader_modules {
                 self.device.handles.device.destroy_shader_module(module, None);
             }
@@ -310,13 +297,12 @@ impl ResourceManager for VulkanResourceManager {
         drop(resources);
 
         let index = key.data().as_ffi() as u32;
-        let mut descriptors = self.device.descriptors.write()
+        let mut descriptors = self
+            .device
+            .descriptors
+            .write()
             .map_err(|_| "Failed to lock descriptors for writing")?;
-        descriptors.write_sampler(
-            &self.device.handles.descriptor_buffer_ext,
-            index,
-            sampler,
-        );
+        descriptors.write_sampler(&self.device.handles.descriptor_buffer_ext, index, sampler);
 
         Ok(types::Handle::new(key))
     }
@@ -326,12 +312,16 @@ impl ResourceManager for VulkanResourceManager {
         sampler: types::Handle<types::Sampler>,
     ) -> Result<(), Box<dyn Error>> {
         let mut resources = self.device.resources.write().unwrap();
-        let sampler_metadata = resources.samplers
+        let sampler_metadata = resources
+            .samplers
             .remove(sampler.data())
             .ok_or("Unable to find sampler for destruction")?;
 
         unsafe {
-            self.device.handles.device.destroy_sampler(sampler_metadata.sampler, None);
+            self.device
+                .handles
+                .device
+                .destroy_sampler(sampler_metadata.sampler, None);
         }
 
         Ok(())
@@ -353,9 +343,7 @@ impl ResourceManager for VulkanResourceManager {
             .usage(buffer_desc.usage.into())
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
 
-        let buffer = unsafe {
-            self.device.handles.device.create_buffer(&buffer_create_info, None)?
-        };
+        let buffer = unsafe { self.device.handles.device.create_buffer(&buffer_create_info, None)? };
 
         let mut allocator = self.device.allocator.write().unwrap();
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
@@ -363,12 +351,8 @@ impl ResourceManager for VulkanResourceManager {
             location: buffer_desc.location,
             layout: allocate::MemoryLayout::Linear,
             scheme: match buffer_desc.scheme {
-                types::BufferScheme::Managed => {
-                    allocate::AllocationScheme::ManagedBuffer(buffer)
-                },
-                types::BufferScheme::Dedicated => {
-                    allocate::AllocationScheme::DedicatedBuffer(buffer)
-                },
+                types::BufferScheme::Managed => allocate::AllocationScheme::ManagedBuffer(buffer),
+                types::BufferScheme::Dedicated => allocate::AllocationScheme::DedicatedBuffer(buffer),
             },
         })?;
 
@@ -382,20 +366,19 @@ impl ResourceManager for VulkanResourceManager {
 
         // Get buffer device address for BDA/bindless access
         let device_address = unsafe {
-            self.device.handles.device.get_buffer_device_address(
-                &vk::BufferDeviceAddressInfo::default().buffer(buffer)
-            )
+            self.device
+                .handles
+                .device
+                .get_buffer_device_address(&vk::BufferDeviceAddressInfo::default().buffer(buffer))
         };
 
         let mut resources = self.device.resources.write().unwrap();
-        let key = resources.buffers.insert(
-            BufferMetadata {
-                buffer,
-                allocation,
-                device_address,
-                _debug_name: buffer_desc.debug_name.clone(),
-            },
-        );
+        let key = resources.buffers.insert(BufferMetadata {
+            buffer,
+            allocation,
+            device_address,
+            _debug_name: buffer_desc.debug_name.clone(),
+        });
 
         Ok(types::Handle::new(key))
     }
@@ -405,7 +388,8 @@ impl ResourceManager for VulkanResourceManager {
         buffer: types::Handle<types::Buffer>,
     ) -> Result<(), Box<dyn Error>> {
         let mut resources = self.device.resources.write().unwrap();
-        let buffer_metadata = resources.buffers
+        let buffer_metadata = resources
+            .buffers
             .remove(buffer.data())
             .ok_or("Unable to find buffer for destruction")?;
 
@@ -420,13 +404,13 @@ impl ResourceManager for VulkanResourceManager {
         Ok(())
     }
 
-
     fn buffer_gpu_ptr(
         &mut self,
         buffer: types::Handle<types::Buffer>,
     ) -> Result<u64, Box<dyn Error>> {
         let resource = self.device.resources.read().unwrap();
-        let buffer_metadata = resource.buffers
+        let buffer_metadata = resource
+            .buffers
             .get(buffer.data())
             .ok_or("Unable to find buffer for GPU pointer retrieval")?;
 
@@ -497,7 +481,12 @@ impl ResourceManager for VulkanResourceManager {
                 layer_count: 1,
             });
 
-        let image_view = unsafe { self.device.handles.device.create_image_view(&image_view_create_info, None)? };
+        let image_view = unsafe {
+            self.device
+                .handles
+                .device
+                .create_image_view(&image_view_create_info, None)?
+        };
         debug!("create_texture '{}': created image view", debug_name);
 
         // Allocate in registry, returning generational handle
@@ -511,7 +500,11 @@ impl ResourceManager for VulkanResourceManager {
             _debug_name: texture_desc.debug_name.clone(),
             swapchain_image: false,
         });
-        debug!("create_texture '{}': inserted into slotmap (index {})", debug_name, key.data().as_ffi() as u32);
+        debug!(
+            "create_texture '{}': inserted into slotmap (index {})",
+            debug_name,
+            key.data().as_ffi() as u32
+        );
         drop(resources);
 
         // Auto-register non-depth textures in the bindless descriptor buffer
@@ -519,7 +512,10 @@ impl ResourceManager for VulkanResourceManager {
         if !texture_desc.format.has_depth() {
             // Get the index from the slotmap key (lower 32 bits of as_ffi())
             let index = key.data().as_ffi() as u32;
-            let mut descriptors = self.device.descriptors.write()
+            let mut descriptors = self
+                .device
+                .descriptors
+                .write()
                 .map_err(|_| "Failed to lock descriptors for writing")?;
             descriptors.write_image(
                 &self.device.handles.descriptor_buffer_ext,
@@ -527,7 +523,10 @@ impl ResourceManager for VulkanResourceManager {
                 image_view,
                 vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
             );
-            debug!("create_texture '{}': wrote bindless descriptor at index {}", debug_name, index);
+            debug!(
+                "create_texture '{}': wrote bindless descriptor at index {}",
+                debug_name, index
+            );
         }
 
         Ok(types::Handle::new(key))
@@ -538,12 +537,16 @@ impl ResourceManager for VulkanResourceManager {
         texture: types::Handle<types::Texture>,
     ) -> Result<(), Box<dyn Error>> {
         let mut resources = self.device.resources.write().unwrap();
-        let texture_metadata = resources.textures
+        let texture_metadata = resources
+            .textures
             .remove(texture.data())
             .ok_or("Unable to find texture for destruction")?;
 
         unsafe {
-            self.device.handles.device.destroy_image_view(texture_metadata.image_view, None);
+            self.device
+                .handles
+                .device
+                .destroy_image_view(texture_metadata.image_view, None);
             self.device.handles.device.destroy_image(texture_metadata.image, None);
         }
 
@@ -581,12 +584,16 @@ impl ResourceManager for VulkanResourceManager {
         semaphore: types::Handle<types::Semaphore>,
     ) -> Result<(), Box<dyn Error>> {
         let mut resources = self.device.resources.write().unwrap();
-        let semaphore_metadata = resources.semaphores
+        let semaphore_metadata = resources
+            .semaphores
             .remove(semaphore.data())
             .ok_or("Unable to find semaphore for destruction")?;
 
         unsafe {
-            self.device.handles.device.destroy_semaphore(semaphore_metadata.semaphore, None);
+            self.device
+                .handles
+                .device
+                .destroy_semaphore(semaphore_metadata.semaphore, None);
         }
 
         Ok(())
@@ -598,13 +605,10 @@ impl ResourceManager for VulkanResourceManager {
     ) -> Result<(), Box<dyn Error>> {
         let resources = self.device.resources.read().unwrap();
         if let Some(buffer_metadata) = resources.buffers.get(copy_desc.buffer.data()) {
-            let result = buffer_metadata.allocation
+            let result = buffer_metadata
+                .allocation
                 .mapped_slab()
-                .map(|mut slab| presser::copy_from_slice_to_offset(
-                    copy_desc.slice,
-                    &mut slab,
-                    copy_desc.offset
-                ));
+                .map(|mut slab| presser::copy_from_slice_to_offset(copy_desc.slice, &mut slab, copy_desc.offset));
 
             match result {
                 Some(Ok(_)) => Ok(()),
@@ -636,7 +640,9 @@ impl VulkanResourceManager {
         &mut self,
         pipeline_desc: &types::ShaderDesc,
     ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
-        let compute_entry = pipeline_desc.stages.iter()
+        let compute_entry = pipeline_desc
+            .stages
+            .iter()
             .find(|stage| stage.stage == types::ShaderStage::Compute)
             .ok_or("Compute pipeline missing compute shader")?;
 
@@ -659,12 +665,10 @@ impl VulkanResourceManager {
             .layout(self.device.handles.pipeline_layout);
 
         let compute_pipelines = unsafe {
-            self.device.handles.device
-                .create_compute_pipelines(
-                    vk::PipelineCache::null(),
-                    &[compute_pipeline_create_info],
-                    None,
-                )
+            self.device
+                .handles
+                .device
+                .create_compute_pipelines(vk::PipelineCache::null(), &[compute_pipeline_create_info], None)
                 .map_err(|e| format!("Unable to create compute pipeline: {:?}", e))?
         };
 
@@ -682,7 +686,7 @@ impl VulkanResourceManager {
     }
 }
 
-        /*
+/*
 impl ResourceManagerShared {
     #[allow(dead_code)]
     fn _create_temp_buffer(
@@ -733,7 +737,7 @@ impl ResourceManagerShared {
     }
         */
 
-    /*
+/*
     fn upload_texture(
         &mut self,
         upload_desc: &types::TextureUploadDesc,

@@ -30,13 +30,11 @@ mod tests {
             0x38, 0x00, 0x01, 0x00,
         ];
 
-        let stages = [
-            ShaderEntry {
-                stage: ShaderStage::Compute,
-                byte_code: &compute_shader_bytecode,
-                entry_point: "main".to_string(),
-            },
-        ];
+        let stages = [ShaderEntry {
+            stage: ShaderStage::Compute,
+            byte_code: &compute_shader_bytecode,
+            entry_point: "main".to_string(),
+        }];
         let shader_desc = ShaderDesc {
             debug_name: Some("test_compute".to_string()),
             pipeline_type: PipelineType::Compute,

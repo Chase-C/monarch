@@ -30,12 +30,7 @@ impl FlyCamera {
         let yaw = -std::f32::consts::FRAC_PI_2; // Looking toward -Z
         let pitch = 0.0_f32;
 
-        let forward = Vec3::new(
-            yaw.cos() * pitch.cos(),
-            pitch.sin(),
-            yaw.sin() * pitch.cos(),
-        )
-        .normalize();
+        let forward = Vec3::new(yaw.cos() * pitch.cos(), pitch.sin(), yaw.sin() * pitch.cos()).normalize();
         let target = position + forward;
         let view = Mat4::look_at_rh(position, target, Vec3::Y);
 
@@ -59,7 +54,11 @@ impl FlyCamera {
     }
 
     /// Update the camera based on input state and delta time.
-    pub fn update(&mut self, input: &mut InputState, dt: f32) {
+    pub fn update(
+        &mut self,
+        input: &mut InputState,
+        dt: f32,
+    ) {
         // Handle mouse look
         if input.is_cursor_captured() {
             let (dx, dy) = input.take_mouse_delta();
@@ -67,10 +66,9 @@ impl FlyCamera {
             self.pitch -= dy as f32 * self.sensitivity;
 
             // Clamp pitch to prevent camera flipping
-            self.pitch = self.pitch.clamp(
-                -std::f32::consts::FRAC_PI_2 + 0.01,
-                std::f32::consts::FRAC_PI_2 - 0.01,
-            );
+            self.pitch = self
+                .pitch
+                .clamp(-std::f32::consts::FRAC_PI_2 + 0.01, std::f32::consts::FRAC_PI_2 - 0.01);
         }
 
         // Calculate forward and right vectors
@@ -108,7 +106,8 @@ impl FlyCamera {
 
         // Update the view matrix from current yaw/pitch/position
         let target = self.camera.position + self.forward();
-        self.camera.set_view(Mat4::look_at_rh(self.camera.position, target, Vec3::Y));
+        self.camera
+            .set_view(Mat4::look_at_rh(self.camera.position, target, Vec3::Y));
     }
 
     /// Get the forward direction vector.
@@ -127,7 +126,11 @@ impl FlyCamera {
     }
 
     /// Update aspect ratio (call on window resize).
-    pub fn set_aspect_ratio(&mut self, width: u32, height: u32) {
+    pub fn set_aspect_ratio(
+        &mut self,
+        width: u32,
+        height: u32,
+    ) {
         if height > 0 {
             self.camera.set_aspect_ratio(width as f32 / height as f32);
         }

@@ -4,8 +4,8 @@ use ash::khr::surface;
 use ash::vk;
 use log::debug;
 
-use crate::gpu::Surface;
 use super::{VulkanApi, instance::InstanceShared};
+use crate::gpu::Surface;
 
 #[derive(Clone)]
 pub struct VulkanSurface {

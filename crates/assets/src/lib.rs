@@ -33,9 +33,7 @@ pub use bridge::{Bridge, DirtyAsset, SyncResult};
 pub use bridges::{DecodeQueue, ImageDecodeBridge};
 #[cfg(feature = "gpu")]
 pub use bridges::{
-    GpuTexture, GpuUploadBridge, GpuUploadContext,
-    upload_texture_from_pixels,
-    GpuBufferTeardown, GpuTextureTeardown,
+    GpuBufferTeardown, GpuTexture, GpuTextureTeardown, GpuUploadBridge, GpuUploadContext, upload_texture_from_pixels,
 };
 pub use builder::AssetBuilder;
 pub use event::{AssetEvent, ReaderId};

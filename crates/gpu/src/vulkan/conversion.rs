@@ -536,8 +536,7 @@ impl From<types::PipelineStage> for vk::PipelineStageFlags2 {
             flags |= vk::PipelineStageFlags2::FRAGMENT_SHADER;
         }
         if stage.contains(types::PipelineStage::FragmentTests) {
-            flags |= vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
-                | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS;
+            flags |= vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS;
         }
         if stage.contains(types::PipelineStage::ColorOut) {
             flags |= vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT;
@@ -633,21 +632,17 @@ pub fn build_access_flags(
             flags |= vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ;
         }
         if stage.contains(types::PipelineStage::AccelerationStruct) {
-            flags |= vk::AccessFlags2::ACCELERATION_STRUCTURE_WRITE_KHR | vk::AccessFlags2::ACCELERATION_STRUCTURE_READ_KHR;
+            flags |=
+                vk::AccessFlags2::ACCELERATION_STRUCTURE_WRITE_KHR | vk::AccessFlags2::ACCELERATION_STRUCTURE_READ_KHR;
         }
     }
 
     flags
 }
 
-pub fn build_image_access_and_layout(
-    layout: types::ImageLayout,
-) -> (vk::AccessFlags2, vk::ImageLayout) {
+pub fn build_image_access_and_layout(layout: types::ImageLayout) -> (vk::AccessFlags2, vk::ImageLayout) {
     match layout {
-        types::ImageLayout::Undefined => (
-            vk::AccessFlags2::NONE,
-            vk::ImageLayout::UNDEFINED,
-        ),
+        types::ImageLayout::Undefined => (vk::AccessFlags2::NONE, vk::ImageLayout::UNDEFINED),
         types::ImageLayout::General => (
             vk::AccessFlags2::SHADER_READ | vk::AccessFlags2::SHADER_WRITE,
             vk::ImageLayout::GENERAL,
@@ -657,29 +652,18 @@ pub fn build_image_access_and_layout(
             vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
         ),
         types::ImageLayout::DepthStencilAttachment => (
-            vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ 
-                | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
+            vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
             vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
         ),
         types::ImageLayout::DepthStencilReadOnly => (
             vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ,
             vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL,
         ),
-        types::ImageLayout::ShaderReadOnly => (
-            vk::AccessFlags2::SHADER_READ,
-            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-        ),
-        types::ImageLayout::TransferSrc => (
-            vk::AccessFlags2::TRANSFER_READ,
-            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-        ),
-        types::ImageLayout::TransferDst => (
-            vk::AccessFlags2::TRANSFER_WRITE,
-            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-        ),
-        types::ImageLayout::Present => (
-            vk::AccessFlags2::NONE,
-            vk::ImageLayout::PRESENT_SRC_KHR,
-        ),
+        types::ImageLayout::ShaderReadOnly => {
+            (vk::AccessFlags2::SHADER_READ, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+        },
+        types::ImageLayout::TransferSrc => (vk::AccessFlags2::TRANSFER_READ, vk::ImageLayout::TRANSFER_SRC_OPTIMAL),
+        types::ImageLayout::TransferDst => (vk::AccessFlags2::TRANSFER_WRITE, vk::ImageLayout::TRANSFER_DST_OPTIMAL),
+        types::ImageLayout::Present => (vk::AccessFlags2::NONE, vk::ImageLayout::PRESENT_SRC_KHR),
     }
 }

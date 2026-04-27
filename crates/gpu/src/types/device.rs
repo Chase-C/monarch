@@ -1,5 +1,5 @@
-use raw_window_handle::RawDisplayHandle;
 use bitflags::bitflags;
+use raw_window_handle::RawDisplayHandle;
 use std::cmp::Ordering;
 
 use crate::types::{
@@ -66,13 +66,19 @@ bitflags! {
 }
 
 impl PartialOrd for DispatchCapabilities {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+    fn partial_cmp(
+        &self,
+        other: &Self,
+    ) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
 impl Ord for DispatchCapabilities {
-    fn cmp(&self, other: &Self) -> Ordering {
+    fn cmp(
+        &self,
+        other: &Self,
+    ) -> Ordering {
         self.bits().cmp(&other.bits())
     }
 }

@@ -58,10 +58,7 @@ impl DecodeQueue {
             std::thread::spawn(move || {
                 while let Ok(job) = rx.recv() {
                     let result = decode_image(&job.bytes, &job.path);
-                    let _ = tx.send(DecodeResult {
-                        id: job.id,
-                        result,
-                    });
+                    let _ = tx.send(DecodeResult { id: job.id, result });
                 }
             });
         }
@@ -115,7 +112,10 @@ impl DecodeQueue {
     }
 }
 
-fn decode_image(bytes: &[u8], path: &str) -> Result<RawImage, DecodeError> {
+fn decode_image(
+    bytes: &[u8],
+    path: &str,
+) -> Result<RawImage, DecodeError> {
     let img = image::load_from_memory(bytes).map_err(|e| DecodeError {
         path: path.to_string(),
         message: e.to_string(),
@@ -151,10 +151,10 @@ impl Bridge for ImageDecodeBridge {
                 DecodeStatus::Pending => continue,
                 DecodeStatus::Ready(Ok(decoded)) => {
                     results.push((asset.id, SyncResult::Value(decoded)));
-                }
+                },
                 DecodeStatus::Ready(Err(e)) => {
                     results.push((asset.id, SyncResult::Failed(e.into())));
-                }
+                },
             }
         }
         results

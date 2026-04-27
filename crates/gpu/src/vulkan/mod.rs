@@ -1,9 +1,6 @@
 use std::error::Error;
 
-use crate::{
-    Api,
-    types::InstanceCreateDesc,
-};
+use crate::{Api, types::InstanceCreateDesc};
 
 pub mod allocate;
 pub mod command_buffer;

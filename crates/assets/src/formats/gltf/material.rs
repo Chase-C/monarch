@@ -35,27 +35,15 @@ impl GltfMaterial {
 
         Self {
             base_color_factor: pbr.base_color_factor(),
-            base_color_texture: pbr
-                .base_color_texture()
-                .map(|info| info.texture().index()),
+            base_color_texture: pbr.base_color_texture().map(|info| info.texture().index()),
             metallic_factor: pbr.metallic_factor(),
             roughness_factor: pbr.roughness_factor(),
-            metallic_roughness_texture: pbr
-                .metallic_roughness_texture()
-                .map(|info| info.texture().index()),
-            normal_texture: mat
-                .normal_texture()
-                .map(|info| info.texture().index()),
+            metallic_roughness_texture: pbr.metallic_roughness_texture().map(|info| info.texture().index()),
+            normal_texture: mat.normal_texture().map(|info| info.texture().index()),
             normal_scale: mat.normal_texture().map_or(1.0, |info| info.scale()),
-            occlusion_texture: mat
-                .occlusion_texture()
-                .map(|info| info.texture().index()),
-            occlusion_strength: mat
-                .occlusion_texture()
-                .map_or(1.0, |info| info.strength()),
-            emissive_texture: mat
-                .emissive_texture()
-                .map(|info| info.texture().index()),
+            occlusion_texture: mat.occlusion_texture().map(|info| info.texture().index()),
+            occlusion_strength: mat.occlusion_texture().map_or(1.0, |info| info.strength()),
+            emissive_texture: mat.emissive_texture().map(|info| info.texture().index()),
             emissive_factor: mat.emissive_factor(),
             alpha_mode: match mat.alpha_mode() {
                 gltf::material::AlphaMode::Opaque => AlphaMode::Opaque,

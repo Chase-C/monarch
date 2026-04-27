@@ -39,14 +39,13 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .with_resizable(false);
 
             let window = event_loop.create_window(window_attrs).unwrap();
-            let instance = A::initialize(
-                monarch_gpu::InstanceCreateDesc {
-                    application_name: title,
-                    application_version: 1,
-                    raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
-                    ..Default::default()
-                })
-                .expect("Failed to initialize Vulkan instance");
+            let instance = A::initialize(monarch_gpu::InstanceCreateDesc {
+                application_name: title,
+                application_version: 1,
+                raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
+                ..Default::default()
+            })
+            .expect("Failed to initialize Vulkan instance");
 
             let surface = instance.create_surface(&window).expect("Failed to create surface");
             let device_details = instance
@@ -61,14 +60,12 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             } = instance
                 .create_device(monarch_gpu::DeviceCreateDesc {
                     device_id: device_id.unwrap(),
-                    dispatcher_descs: &[
-                        monarch_gpu::DispatcherDesc {
-                            capabilities: monarch_gpu::DispatchCapabilities::Graphics
-                                | monarch_gpu::DispatchCapabilities::Present
-                                | monarch_gpu::DispatchCapabilities::Compute,
-                            priority: monarch_gpu::Priority::Medium,
-                        }
-                    ],
+                    dispatcher_descs: &[monarch_gpu::DispatcherDesc {
+                        capabilities: monarch_gpu::DispatchCapabilities::Graphics
+                            | monarch_gpu::DispatchCapabilities::Present
+                            | monarch_gpu::DispatchCapabilities::Compute,
+                        priority: monarch_gpu::Priority::Medium,
+                    }],
                     extensions: monarch_gpu::DeviceExtensions::default(),
                     ..Default::default()
                 })
@@ -78,12 +75,12 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             let swapchain = instance
                 .create_swapchain({
-                    let mut desc = monarch_gpu::SwapchainCreateDesc::new(
-                        resource_manager.clone(),
-                        surface.clone()
-                    );
+                    let mut desc = monarch_gpu::SwapchainCreateDesc::new(resource_manager.clone(), surface.clone());
                     desc.image_count = 4;
-                    desc.extent = monarch_gpu::Extent2D { width: 720, height: 480 };
+                    desc.extent = monarch_gpu::Extent2D {
+                        width: 720,
+                        height: 480,
+                    };
                     desc
                 })
                 .expect("Failed to create swapchain");
@@ -112,13 +109,11 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .create_shader(&monarch_gpu::ShaderDesc {
                     debug_name: Some("triangle_gen".to_string()),
                     pipeline_type: monarch_gpu::PipelineType::Compute,
-                    stages: &[
-                        monarch_gpu::ShaderEntry {
-                            stage: monarch_gpu::ShaderStage::Compute,
-                            byte_code: include_bytes!("shaders/bin/triangle_compute.comp.spv"),
-                            entry_point: "main".to_string(),
-                        },
-                    ],
+                    stages: &[monarch_gpu::ShaderEntry {
+                        stage: monarch_gpu::ShaderStage::Compute,
+                        byte_code: include_bytes!("shaders/bin/triangle_compute.comp.spv"),
+                        entry_point: "main".to_string(),
+                    }],
                     graphics_state: None,
                 })
                 .expect("Failed to create compute shader");
@@ -232,8 +227,13 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     })
                     .expect("Failed to draw");
 
-                command_buffer.end_rendering(pass_renderer).expect("Failed to end rendering");
-                state.dispatcher.submit_command_buffer(command_buffer).expect("Failed to submit command buffer");
+                command_buffer
+                    .end_rendering(pass_renderer)
+                    .expect("Failed to end rendering");
+                state
+                    .dispatcher
+                    .submit_command_buffer(command_buffer)
+                    .expect("Failed to submit command buffer");
 
                 // Request next frame
                 state._window.request_redraw();

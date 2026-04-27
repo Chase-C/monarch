@@ -3,8 +3,8 @@
 //! These descriptors define lights in a physically-based manner following
 //! Google Filament's lighting model.
 
-use monarch_gpu::{self as gpu, traits::ResourceManager, Handle, Buffer};
 use super::gpu::GpuLightArray;
+use monarch_gpu::{self as gpu, Buffer, Handle, traits::ResourceManager};
 
 /// Errors from light buffer operations.
 #[derive(Debug, thiserror::Error)]
@@ -234,7 +234,10 @@ impl<'a> LightingDesc<'a> {
     }
 
     /// Set the ambient light.
-    pub fn ambient(mut self, ambient: AmbientLightDesc) -> Self {
+    pub fn ambient(
+        mut self,
+        ambient: AmbientLightDesc,
+    ) -> Self {
         self.ambient = ambient;
         self
     }

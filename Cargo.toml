@@ -11,12 +11,14 @@ gpu = ["dep:monarch-gpu", "monarch-assets?/gpu"]
 rendering = ["dep:monarch-rendering", "gpu"]
 assets = ["dep:monarch-assets"]
 gltf = ["monarch-assets?/gltf"]
+input = ["dep:monarch-input"]
 
 [dependencies]
 monarch-tasks = { workspace = true, optional = true }
 monarch-gpu = { workspace = true, optional = true }
 monarch-rendering = { workspace = true, optional = true }
 monarch-assets = { workspace = true, optional = true }
+monarch-input = { workspace = true, optional = true }
 
 [workspace]
 members = [
@@ -30,6 +32,7 @@ members = [
   "sandbox/sponza",
   "crates/app",
   "crates/input",
+  "crates/input/macros",
   "crates/audio",
 ]
 
@@ -46,4 +49,5 @@ monarch-assets = { path = "./crates/assets" }
 monarch-genindex = { path = "./crates/genindex" }
 monarch-app = { path = "./crates/app" }
 monarch-input = { path = "./crates/input" }
+monarch-input-macros = { path = "./crates/input/macros" }
 monarch-audio = { path = "./crates/audio" }

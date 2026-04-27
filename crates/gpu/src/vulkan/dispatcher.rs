@@ -2,20 +2,18 @@ use ash::vk;
 use log::{debug, warn};
 use std::{
     error::Error,
-    sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use crate::{
-    Api,
-    Dispatcher,
-    types,
+    Api, Dispatcher, types,
     vulkan::command_buffer::{SemaphoreData, VulkanCommandBuffer},
 };
 
-use super::{
-    VulkanApi,
-    instance::DeviceShared,
-};
+use super::{VulkanApi, instance::DeviceShared};
 
 #[derive(Clone)]
 pub struct VulkanDispatcher {
@@ -41,9 +39,7 @@ pub(crate) struct DispatcherShared {
 impl Dispatcher for VulkanDispatcher {
     type A = VulkanApi;
 
-    fn begin_command_buffer(
-        &self,
-    ) -> Result<<Self::A as Api>::CommandBuffer, Box<dyn Error>> {
+    fn begin_command_buffer(&self) -> Result<<Self::A as Api>::CommandBuffer, Box<dyn Error>> {
         let frame_number = self.shared.frame_number.load(Ordering::Relaxed);
         let device = &self.shared.device.handles.device;
         let command_idx = (frame_number % NUM_COMMAND_BUFFERS as u64) as usize;
@@ -55,17 +51,20 @@ impl Dispatcher for VulkanDispatcher {
 
         let wait_to_frame = frame_number.saturating_sub(NUM_COMMAND_BUFFERS as _);
         let completed_frame = unsafe { device.get_semaphore_counter_value(self.shared.timeline).unwrap() };
-    
+
         // Only block host if the GPU is falling behind
         if completed_frame < wait_to_frame {
             let semaphores = [self.shared.timeline];
             let values = [wait_to_frame];
-            let wait_info = vk::SemaphoreWaitInfo::default()
-                .semaphores(&semaphores)
-                .values(&values);
+            let wait_info = vk::SemaphoreWaitInfo::default().semaphores(&semaphores).values(&values);
 
-            warn!("VulkanDispatcher: GPU is falling behind, waiting (completed_frame: {}, wait_to_frame: {})", completed_frame, wait_to_frame);
-            unsafe { device.wait_semaphores(&wait_info, u64::MAX).unwrap(); }
+            warn!(
+                "VulkanDispatcher: GPU is falling behind, waiting (completed_frame: {}, wait_to_frame: {})",
+                completed_frame, wait_to_frame
+            );
+            unsafe {
+                device.wait_semaphores(&wait_info, u64::MAX).unwrap();
+            }
         }
 
         unsafe {
@@ -110,34 +109,46 @@ impl Dispatcher for VulkanDispatcher {
         }
 
         unsafe {
-            self.shared.device.handles.descriptor_buffer_ext.cmd_bind_descriptor_buffers(
-                command_buffer.shared.command_buffer,
-                &binding_infos,
-            );
+            self.shared
+                .device
+                .handles
+                .descriptor_buffer_ext
+                .cmd_bind_descriptor_buffers(command_buffer.shared.command_buffer, &binding_infos);
         }
 
         unsafe {
-            self.shared.device.handles.descriptor_buffer_ext.cmd_set_descriptor_buffer_offsets(
-                command_buffer.shared.command_buffer,
-                vk::PipelineBindPoint::GRAPHICS,
-                self.shared.device.handles.pipeline_layout,
-                0,
-                &buffer_indices,
-                &offsets,
-            );
+            self.shared
+                .device
+                .handles
+                .descriptor_buffer_ext
+                .cmd_set_descriptor_buffer_offsets(
+                    command_buffer.shared.command_buffer,
+                    vk::PipelineBindPoint::GRAPHICS,
+                    self.shared.device.handles.pipeline_layout,
+                    0,
+                    &buffer_indices,
+                    &offsets,
+                );
 
-            self.shared.device.handles.descriptor_buffer_ext.cmd_set_descriptor_buffer_offsets(
-                command_buffer.shared.command_buffer,
-                vk::PipelineBindPoint::COMPUTE,
-                self.shared.device.handles.pipeline_layout,
-                0,
-                &buffer_indices,
-                &offsets,
-            );
+            self.shared
+                .device
+                .handles
+                .descriptor_buffer_ext
+                .cmd_set_descriptor_buffer_offsets(
+                    command_buffer.shared.command_buffer,
+                    vk::PipelineBindPoint::COMPUTE,
+                    self.shared.device.handles.pipeline_layout,
+                    0,
+                    &buffer_indices,
+                    &offsets,
+                );
         }
 
         {
-            let mut mutable_state = command_buffer.shared.mutable_state.write()
+            let mut mutable_state = command_buffer
+                .shared
+                .mutable_state
+                .write()
                 .map_err(|_| "Failed to lock command buffer mutable state")?;
 
             mutable_state.frame_number = frame_number;
@@ -159,7 +170,9 @@ impl Dispatcher for VulkanDispatcher {
         &self,
         command_buffer: <Self::A as Api>::CommandBuffer,
     ) -> Result<(), Box<dyn Error>> {
-        let mutable_state = command_buffer.shared.mutable_state
+        let mutable_state = command_buffer
+            .shared
+            .mutable_state
             .read()
             .map_err(|_| "Failed to lock command buffer mutable state")?;
 
@@ -180,18 +193,19 @@ impl Dispatcher for VulkanDispatcher {
                 });
 
             let barrier = [image_memory_barrier];
-            let dependency_info = vk::DependencyInfo::default()
-                .image_memory_barriers(&barrier);
+            let dependency_info = vk::DependencyInfo::default().image_memory_barriers(&barrier);
 
             unsafe {
-                self.shared.device.handles.device.cmd_pipeline_barrier2(
-                    command_buffer.shared.command_buffer,
-                    &dependency_info,
-                );
+                self.shared
+                    .device
+                    .handles
+                    .device
+                    .cmd_pipeline_barrier2(command_buffer.shared.command_buffer, &dependency_info);
             }
         }
 
-        let wait_infos = mutable_state.wait_semaphores
+        let wait_infos = mutable_state
+            .wait_semaphores
             .iter()
             .map(|semaphore_data| {
                 vk::SemaphoreSubmitInfo::default()
@@ -201,7 +215,8 @@ impl Dispatcher for VulkanDispatcher {
             })
             .collect::<Vec<_>>();
 
-        let signal_infos = mutable_state.signal_semaphores
+        let signal_infos = mutable_state
+            .signal_semaphores
             .iter()
             .map(|semaphore_data| {
                 vk::SemaphoreSubmitInfo::default()
@@ -211,10 +226,8 @@ impl Dispatcher for VulkanDispatcher {
             })
             .collect::<Vec<_>>();
 
-        let command_infos = [
-            vk::CommandBufferSubmitInfo::default()
-                .command_buffer(command_buffer.shared.command_buffer)
-        ];
+        let command_infos =
+            [vk::CommandBufferSubmitInfo::default().command_buffer(command_buffer.shared.command_buffer)];
 
         let submit_info = vk::SubmitInfo2::default()
             .wait_semaphore_infos(&wait_infos)
@@ -222,8 +235,16 @@ impl Dispatcher for VulkanDispatcher {
             .signal_semaphore_infos(&signal_infos);
 
         unsafe {
-            self.shared.device.handles.device.end_command_buffer(command_buffer.shared.command_buffer)?;
-            self.shared.device.handles.device.queue_submit2(self.shared.queue, &[submit_info], vk::Fence::null())?;
+            self.shared
+                .device
+                .handles
+                .device
+                .end_command_buffer(command_buffer.shared.command_buffer)?;
+            self.shared
+                .device
+                .handles
+                .device
+                .queue_submit2(self.shared.queue, &[submit_info], vk::Fence::null())?;
         }
 
         if let Some(swap) = mutable_state.swapchain_opt.as_ref() {
@@ -236,14 +257,17 @@ impl Dispatcher for VulkanDispatcher {
                 .image_indices(&image_indices);
 
             unsafe {
-                swap.swapchain.swapchain_loader
+                swap.swapchain
+                    .swapchain_loader
                     .queue_present(self.shared.queue, &present_info)?;
             }
 
             swap.swapchain.push_image(swap.swapchain_image)?;
         }
 
-        self.shared.frame_number.fetch_max(mutable_state.frame_number + 1, Ordering::Relaxed);
+        self.shared
+            .frame_number
+            .fetch_max(mutable_state.frame_number + 1, Ordering::Relaxed);
         drop(mutable_state);
 
         let buffer_idx = command_buffer.shared.buffer_index;

@@ -192,13 +192,19 @@ fn format_variant_rejections(rejections: &[VariantRejection]) -> String {
 }
 
 impl fmt::Display for DeviceRejection {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
         write!(f, "{} ({:?}): {:?}", self.device_name, self.device_id, self.reason)
     }
 }
 
 impl fmt::Display for VariantRejection {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
         write!(f, "{}: {:?}", self.variant, self.reason)
     }
 }

@@ -1,7 +1,7 @@
 //! Camera abstraction for rendering.
 
 use glam::{Mat4, Vec3};
-use monarch_gpu::{self as gpu, traits::ResourceManager, Handle, Buffer};
+use monarch_gpu::{self as gpu, Buffer, Handle, traits::ResourceManager};
 
 /// Errors from camera buffer operations.
 #[derive(Debug, thiserror::Error)]
@@ -143,10 +143,18 @@ impl Camera {
     /// * `aspect_ratio` - Width / height
     /// * `near` - Near clipping plane distance (must be > 0)
     /// * `far` - Far clipping plane distance (must be > near)
-    pub fn perspective(fov_y: f32, aspect_ratio: f32, near: f32, far: f32) -> Self {
+    pub fn perspective(
+        fov_y: f32,
+        aspect_ratio: f32,
+        near: f32,
+        far: f32,
+    ) -> Self {
         Self {
             projection: CameraProjection::Perspective {
-                fov_y, aspect_ratio, near, far,
+                fov_y,
+                aspect_ratio,
+                near,
+                far,
             },
             view: Mat4::IDENTITY,
             position: Vec3::ZERO,
@@ -174,7 +182,12 @@ impl Camera {
     ) -> Self {
         Self {
             projection: CameraProjection::Orthographic {
-                left, right, bottom, top, near, far,
+                left,
+                right,
+                bottom,
+                top,
+                near,
+                far,
             },
             view: Mat4::IDENTITY,
             position: Vec3::ZERO,
@@ -208,10 +221,18 @@ impl Camera {
     pub fn projection_matrix(&self) -> Mat4 {
         let mut proj = match self.projection {
             CameraProjection::Perspective {
-                fov_y, aspect_ratio, near, far,
+                fov_y,
+                aspect_ratio,
+                near,
+                far,
             } => Mat4::perspective_rh(fov_y, aspect_ratio, near, far),
             CameraProjection::Orthographic {
-                left, right, bottom, top, near, far,
+                left,
+                right,
+                bottom,
+                top,
+                near,
+                far,
             } => Mat4::orthographic_rh(left, right, bottom, top, near, far),
             CameraProjection::Custom(m) => m,
         };
@@ -227,35 +248,51 @@ impl Camera {
     }
 
     /// Set the view matrix (chainable).
-    pub fn with_view(mut self, view: Mat4) -> Self {
+    pub fn with_view(
+        mut self,
+        view: Mat4,
+    ) -> Self {
         self.view = view;
         self
     }
 
     /// Set the camera position (chainable).
-    pub fn with_position(mut self, position: Vec3) -> Self {
+    pub fn with_position(
+        mut self,
+        position: Vec3,
+    ) -> Self {
         self.position = position;
         self
     }
 
     /// Set the view matrix.
-    pub fn set_view(&mut self, view: Mat4) {
+    pub fn set_view(
+        &mut self,
+        view: Mat4,
+    ) {
         self.view = view;
     }
 
     /// Set the camera position in world space.
-    pub fn set_position(&mut self, position: Vec3) {
+    pub fn set_position(
+        &mut self,
+        position: Vec3,
+    ) {
         self.position = position;
     }
 
     /// Update the aspect ratio (for perspective projection).
     ///
     /// No-op if the projection is not perspective.
-    pub fn set_aspect_ratio(&mut self, aspect_ratio: f32) {
+    pub fn set_aspect_ratio(
+        &mut self,
+        aspect_ratio: f32,
+    ) {
         if let CameraProjection::Perspective {
             aspect_ratio: ref mut ar,
             ..
-        } = self.projection {
+        } = self.projection
+        {
             *ar = aspect_ratio;
         }
     }
@@ -263,10 +300,11 @@ impl Camera {
     /// Update the vertical FOV (for perspective projection).
     ///
     /// No-op if the projection is not perspective.
-    pub fn set_fov_y(&mut self, fov_y: f32) {
-        if let CameraProjection::Perspective {
-            fov_y: ref mut fov, ..
-        } = self.projection {
+    pub fn set_fov_y(
+        &mut self,
+        fov_y: f32,
+    ) {
+        if let CameraProjection::Perspective { fov_y: ref mut fov, .. } = self.projection {
             *fov = fov_y;
         }
     }

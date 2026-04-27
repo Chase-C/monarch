@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use slotmap::{new_key_type, SlotMap};
+use slotmap::{SlotMap, new_key_type};
 
 use crate::id::AssetId;
 
@@ -50,7 +50,11 @@ impl EventRingBuffer {
         }
     }
 
-    pub fn emit(&mut self, id: AssetId, event: AssetEvent) {
+    pub fn emit(
+        &mut self,
+        id: AssetId,
+        event: AssetEvent,
+    ) {
         self.events.push_back((id, event));
     }
 
@@ -60,14 +64,20 @@ impl EventRingBuffer {
         self.readers.insert(AtomicUsize::new(self.events.len()))
     }
 
-    pub fn unregister_reader(&mut self, reader: ReaderId) {
+    pub fn unregister_reader(
+        &mut self,
+        reader: ReaderId,
+    ) {
         self.readers.remove(reader);
         self.gc();
     }
 
     /// Return all events since this reader's last read, advancing
     /// the cursor atomically. Only requires `&self`.
-    pub fn read(&self, reader: ReaderId) -> Vec<(AssetId, AssetEvent)> {
+    pub fn read(
+        &self,
+        reader: ReaderId,
+    ) -> Vec<(AssetId, AssetEvent)> {
         let cursor = &self.readers[reader];
         let start = cursor.swap(self.events.len(), Ordering::AcqRel);
         let (head, tail) = self.events.as_slices();

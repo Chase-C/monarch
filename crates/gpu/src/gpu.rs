@@ -426,9 +426,7 @@ pub trait Dispatcher {
     /// # Returns
     ///
     /// A frame object for recording commands
-    fn begin_command_buffer(
-        &self,
-    ) -> Result<<Self::A as Api>::CommandBuffer, Box<dyn Error>>;
+    fn begin_command_buffer(&self) -> Result<<Self::A as Api>::CommandBuffer, Box<dyn Error>>;
 
     fn submit_command_buffer(
         &self,
@@ -450,7 +448,9 @@ pub trait Dispatcher {
 /// command submission.
 pub trait CommandBuffer {
     type A: Api;
-    type PassRenderer<'a>: PassRenderer<A = Self::A> where Self: 'a;
+    type PassRenderer<'a>: PassRenderer<A = Self::A>
+    where
+        Self: 'a;
 
     fn begin_rendering(
         &self,

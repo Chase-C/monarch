@@ -6,13 +6,11 @@ use std::error::Error;
 use std::sync::Arc;
 
 use crate::{
-    allocate::{allocation::MappedAllocation, AllocationCreateDesc, AllocationScheme, MemoryLocation, MemoryLayout, Allocator},
-    types,
-    vulkan::{
-        allocate::VulkanAllocator,
-        metadata::BufferMetadata,
-        instance::DeviceShared,
+    allocate::{
+        AllocationCreateDesc, AllocationScheme, Allocator, MemoryLayout, MemoryLocation, allocation::MappedAllocation,
     },
+    types,
+    vulkan::{allocate::VulkanAllocator, instance::DeviceShared, metadata::BufferMetadata},
 };
 
 use ash::vk;
@@ -54,16 +52,16 @@ impl TempAllocator {
             device,
             allocator,
         };
-        
+
         // Create initial memory block and determine alignment
         let initial_block = temp_allocator.create_memory_block()?;
 
         temp_allocator.alignment = initial_block.alignment;
         temp_allocator.blocks.push(initial_block);
-        
+
         Ok(temp_allocator)
     }
-    
+
     /// Creates an empty TempAllocator without initial blocks for use as dummy/replacement
     pub(crate) fn dummy(
         device: Arc<DeviceShared>,
@@ -127,7 +125,7 @@ impl TempAllocator {
             self.unused.extend(self.blocks.drain(1..));
         }
     }
-    
+
     fn create_memory_block(&self) -> Result<MemoryBlock, Box<dyn Error>> {
         // Create a new memory block when needed
         // Include SHADER_DEVICE_ADDRESS for consistency with bindless architecture
@@ -136,9 +134,7 @@ impl TempAllocator {
             .usage(vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS)
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
 
-        let buffer = unsafe {
-            self.device.handles.device.create_buffer(&buffer_create_info, None)?
-        };
+        let buffer = unsafe { self.device.handles.device.create_buffer(&buffer_create_info, None)? };
 
         let mut allocator = self.allocator.write().unwrap();
         let allocation = allocator.allocate(AllocationCreateDesc {
@@ -158,19 +154,16 @@ impl TempAllocator {
 
         // Get buffer device address for BDA/bindless access
         let device_address = unsafe {
-            self.device.handles.device.get_buffer_device_address(
-                &vk::BufferDeviceAddressInfo::default().buffer(buffer)
-            )
+            self.device
+                .handles
+                .device
+                .get_buffer_device_address(&vk::BufferDeviceAddressInfo::default().buffer(buffer))
         };
 
         // Get mapped pointer before moving allocation into metadata
-        let mapped_slab = allocation
-            .mapped_slab()
-            .ok_or("Temp buffer is not mappable")?;
+        let mapped_slab = allocation.mapped_slab().ok_or("Temp buffer is not mappable")?;
 
-        let mem_reqs = unsafe { 
-            self.device.handles.device.get_buffer_memory_requirements(buffer)
-        };
+        let mem_reqs = unsafe { self.device.handles.device.get_buffer_memory_requirements(buffer) };
 
         let mut resources = self.device.resources.write().unwrap();
         let key = resources.buffers.insert(BufferMetadata {
@@ -179,7 +172,6 @@ impl TempAllocator {
             device_address,
             _debug_name: Some("Temp Buffer Block".to_string()),
         });
-
 
         Ok(MemoryBlock {
             buffer: types::Handle::new(key),

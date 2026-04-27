@@ -56,13 +56,19 @@ impl Default for LoopConfig {
 
 impl LoopConfig {
     /// Set target FPS (convenience method)
-    pub fn target_fps(mut self, fps: f64) -> Self {
+    pub fn target_fps(
+        mut self,
+        fps: f64,
+    ) -> Self {
         self.target_frame_time = Duration::from_secs_f64(1.0 / fps);
         self
     }
-    
+
     /// Set max FPS (convenience method)  
-    pub fn max_fps(mut self, fps: f64) -> Self {
+    pub fn max_fps(
+        mut self,
+        fps: f64,
+    ) -> Self {
         self.max_frame_time = Duration::from_secs_f64(1.0 / fps);
         self
     }

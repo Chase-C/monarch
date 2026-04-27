@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::{
-    Mutex, MappedRwLockReadGuard, MappedRwLockWriteGuard, RwLock,
-    RwLockReadGuard, RwLockUpgradableReadGuard, RwLockWriteGuard,
+    MappedRwLockReadGuard, MappedRwLockWriteGuard, Mutex, RwLock, RwLockReadGuard, RwLockUpgradableReadGuard,
+    RwLockWriteGuard,
 };
 use slotmap::{SecondaryMap, SlotMap};
 
@@ -46,16 +46,14 @@ impl AssetManager {
     /// Register a form type. Must be called before any asset uses this
     /// type. Requires `&mut self` — call during initialization.
     pub fn register_form<T: Send + Sync + 'static>(&mut self) {
-        self.forms
-            .entry(TypeId::of::<T>())
-            .or_insert_with(|| {
-                RwLock::new(Box::new(FormStore::<T> {
-                    arena: SecondaryMap::new(),
-                    dirty_queues: HashMap::new(),
-                    events: crate::event::EventRingBuffer::new(),
-                    garbage: Vec::new(),
-                }))
-            });
+        self.forms.entry(TypeId::of::<T>()).or_insert_with(|| {
+            RwLock::new(Box::new(FormStore::<T> {
+                arena: SecondaryMap::new(),
+                dirty_queues: HashMap::new(),
+                events: crate::event::EventRingBuffer::new(),
+                garbage: Vec::new(),
+            }))
+        });
     }
 
     /// Register a bridge type. Creates form stores for `B::Source` and
@@ -68,13 +66,11 @@ impl AssetManager {
     {
         self.register_form::<B::Source>();
         self.register_form::<B::Target>();
-        self.bridge_states
-            .entry(TypeId::of::<B>())
-            .or_insert_with(|| {
-                RwLock::new(BridgeStateStore {
-                    states: SecondaryMap::new(),
-                })
-            });
+        self.bridge_states.entry(TypeId::of::<B>()).or_insert_with(|| {
+            RwLock::new(BridgeStateStore {
+                states: SecondaryMap::new(),
+            })
+        });
         let mut source = self.write_form::<B::Source>();
         source
             .dirty_queues
@@ -102,8 +98,10 @@ impl AssetManager {
     /// form exists. Use this for chained bridges where the source form
     /// is produced by an earlier bridge (e.g. `RawImage` produced by
     /// `ImageDecodeBridge` before `GpuUploadBridge` runs).
-    pub fn enroll_bridge<B: Bridge>(&self, id: AssetId)
-    where
+    pub fn enroll_bridge<B: Bridge>(
+        &self,
+        id: AssetId,
+    ) where
         B::Source: Send + Sync,
         B::Target: Send + Sync,
     {
@@ -132,14 +130,16 @@ impl AssetManager {
         if !guard.arena.contains_key(id) {
             return None;
         }
-        Some(MappedRwLockReadGuard::map(guard, |store| {
-            store.arena[id].get()
-        }))
+        Some(MappedRwLockReadGuard::map(guard, |store| store.arena[id].get()))
     }
 
     /// Mutate a form value. Bumps generation, emits `Updated`, pushes
     /// to all dirty queues.
-    pub fn modify<T: Send + Sync + 'static>(&self, id: AssetId, f: impl FnOnce(&mut T)) {
+    pub fn modify<T: Send + Sync + 'static>(
+        &self,
+        id: AssetId,
+        f: impl FnOnce(&mut T),
+    ) {
         let mut store = self.write_form::<T>();
         if let Some(tracked) = store.arena.get_mut(id) {
             tracked.modify(f);
@@ -152,7 +152,10 @@ impl AssetManager {
 
     /// Bump a form's generation, emit `Updated`, and push to all dirty
     /// queues. Forces downstream bridges to re-process.
-    pub fn touch<T: Send + Sync + 'static>(&self, id: AssetId) {
+    pub fn touch<T: Send + Sync + 'static>(
+        &self,
+        id: AssetId,
+    ) {
         let mut store = self.write_form::<T>();
         store.mark_updated(id);
     }
@@ -181,15 +184,16 @@ impl AssetManager {
         if !guard.states.contains_key(id) {
             return None;
         }
-        Some(MappedRwLockReadGuard::map(guard, |store| {
-            &store.states[id].status
-        }))
+        Some(MappedRwLockReadGuard::map(guard, |store| &store.states[id].status))
     }
 
     /// Returns `true` if every bridge registered for this asset has
     /// status `Ready`. An asset with no bridges is considered ready
     /// if it exists in the master `SlotMap`.
-    pub fn asset_ready(&self, id: AssetId) -> bool {
+    pub fn asset_ready(
+        &self,
+        id: AssetId,
+    ) -> bool {
         let mut has_any_bridge = false;
         let all_ready = self.bridge_states.values().all(|lock| {
             let states = lock.read();
@@ -197,7 +201,7 @@ impl AssetManager {
                 Some(state) => {
                     has_any_bridge = true;
                     matches!(state.status, AssetStatus::Ready)
-                }
+                },
                 None => true,
             }
         });
@@ -209,14 +213,19 @@ impl AssetManager {
     }
 
     /// Look up the debug name for an asset.
-    pub fn debug_name(&self, id: AssetId) -> Option<String> {
+    pub fn debug_name(
+        &self,
+        id: AssetId,
+    ) -> Option<String> {
         self.debug_names.read().get(id).cloned()
     }
 
     /// Run a bridge: drain dirty queue, filter by generation, call
     /// `B::sync`, apply results. Uses a four-phase locking strategy.
-    pub fn run_bridge<B: Bridge>(&self, context: &mut B::Context<'_>)
-    where
+    pub fn run_bridge<B: Bridge>(
+        &self,
+        context: &mut B::Context<'_>,
+    ) where
         B::Source: Send + Sync,
         B::Target: Send + Sync,
     {
@@ -241,8 +250,7 @@ impl AssetManager {
         // generation, call B::sync.
         let (results, source_gens, states_guard, target_guard) = {
             let states_guard = self.upgradable_bridge_states::<B>();
-            let (source_guard, target_guard) =
-                self.upgradable_form_pair::<B::Source, B::Target>();
+            let (source_guard, target_guard) = self.upgradable_form_pair::<B::Source, B::Target>();
 
             let target_store = target_guard
                 .as_any()
@@ -304,7 +312,7 @@ impl AssetManager {
                     } else {
                         target.create(id, value);
                     }
-                }
+                },
                 SyncResult::Updated => target.mark_updated(id),
                 SyncResult::Failed(e) => {
                     if let Some(state) = states.states.get_mut(id) {
@@ -313,7 +321,7 @@ impl AssetManager {
                     }
                     processed_ids.insert(id);
                     continue;
-                }
+                },
             }
 
             processed_ids.insert(id);
@@ -341,8 +349,10 @@ impl AssetManager {
     }
 
     /// Drain garbage from a form store and pass it to the teardown.
-    pub fn run_teardown<T: Teardown>(&self, context: &mut T::Context)
-    where
+    pub fn run_teardown<T: Teardown>(
+        &self,
+        context: &mut T::Context,
+    ) where
         T::Form: Send + Sync,
     {
         let garbage: Vec<(AssetId, T::Form)> = {
@@ -425,7 +435,10 @@ impl AssetManager {
 
     /// Synchronous shutdown. Forces all remaining assets through the
     /// destroy pipeline and drains all garbage queues.
-    pub fn shutdown(&mut self, mut teardown_fn: impl FnMut(&AssetManager)) {
+    pub fn shutdown(
+        &mut self,
+        mut teardown_fn: impl FnMut(&AssetManager),
+    ) {
         let all_ids: Vec<AssetId> = self.ids.read().keys().collect();
         for lock in self.forms.values() {
             let mut store = lock.write();
@@ -463,18 +476,11 @@ impl AssetManager {
 
     // --- Internal lock helpers ---
 
-    pub(crate) fn read_form<T: Send + Sync + 'static>(
-        &self,
-    ) -> MappedRwLockReadGuard<'_, FormStore<T>> {
+    pub(crate) fn read_form<T: Send + Sync + 'static>(&self) -> MappedRwLockReadGuard<'_, FormStore<T>> {
         let lock = self
             .forms
             .get(&TypeId::of::<T>())
-            .unwrap_or_else(|| {
-                panic!(
-                    "Form type {} not registered",
-                    std::any::type_name::<T>()
-                )
-            });
+            .unwrap_or_else(|| panic!("Form type {} not registered", std::any::type_name::<T>()));
         RwLockReadGuard::map(lock.read(), |store| {
             store
                 .as_any()
@@ -483,18 +489,11 @@ impl AssetManager {
         })
     }
 
-    pub(crate) fn write_form<T: Send + Sync + 'static>(
-        &self,
-    ) -> MappedRwLockWriteGuard<'_, FormStore<T>> {
+    pub(crate) fn write_form<T: Send + Sync + 'static>(&self) -> MappedRwLockWriteGuard<'_, FormStore<T>> {
         let lock = self
             .forms
             .get(&TypeId::of::<T>())
-            .unwrap_or_else(|| {
-                panic!(
-                    "Form type {} not registered",
-                    std::any::type_name::<T>()
-                )
-            });
+            .unwrap_or_else(|| panic!("Form type {} not registered", std::any::type_name::<T>()));
         RwLockWriteGuard::map(lock.write(), |store| {
             store
                 .as_any_mut()
@@ -505,7 +504,7 @@ impl AssetManager {
 
     #[allow(dead_code)]
     pub(crate) fn read_form_pair<A: Send + Sync + 'static, B: Send + Sync + 'static>(
-        &self,
+        &self
     ) -> (
         MappedRwLockReadGuard<'_, FormStore<A>>,
         MappedRwLockReadGuard<'_, FormStore<B>>,
@@ -525,24 +524,19 @@ impl AssetManager {
     }
 
     pub(crate) fn upgradable_form<T: Send + Sync + 'static>(
-        &self,
+        &self
     ) -> RwLockUpgradableReadGuard<'_, Box<dyn FormStoreErased>> {
         let lock = self
             .forms
             .get(&TypeId::of::<T>())
-            .unwrap_or_else(|| {
-                panic!(
-                    "Form type {} not registered",
-                    std::any::type_name::<T>()
-                )
-            });
+            .unwrap_or_else(|| panic!("Form type {} not registered", std::any::type_name::<T>()));
         lock.upgradable_read()
     }
 
     /// Acquire upgradable read lock on form B (target) and regular read
     /// lock on form A (source), in ascending TypeId order.
     pub(crate) fn upgradable_form_pair<A: Send + Sync + 'static, B: Send + Sync + 'static>(
-        &self,
+        &self
     ) -> (
         MappedRwLockReadGuard<'_, FormStore<A>>,
         RwLockUpgradableReadGuard<'_, Box<dyn FormStoreErased>>,
@@ -563,48 +557,27 @@ impl AssetManager {
         }
     }
 
-    pub(crate) fn read_bridge_states<B: Bridge>(
-        &self,
-    ) -> MappedRwLockReadGuard<'_, BridgeStateStore> {
+    pub(crate) fn read_bridge_states<B: Bridge>(&self) -> MappedRwLockReadGuard<'_, BridgeStateStore> {
         let lock = self
             .bridge_states
             .get(&TypeId::of::<B>())
-            .unwrap_or_else(|| {
-                panic!(
-                    "Bridge {} not registered",
-                    std::any::type_name::<B>()
-                )
-            });
+            .unwrap_or_else(|| panic!("Bridge {} not registered", std::any::type_name::<B>()));
         RwLockReadGuard::map(lock.read(), |s| s)
     }
 
-    pub(crate) fn write_bridge_states<B: Bridge>(
-        &self,
-    ) -> MappedRwLockWriteGuard<'_, BridgeStateStore> {
+    pub(crate) fn write_bridge_states<B: Bridge>(&self) -> MappedRwLockWriteGuard<'_, BridgeStateStore> {
         let lock = self
             .bridge_states
             .get(&TypeId::of::<B>())
-            .unwrap_or_else(|| {
-                panic!(
-                    "Bridge {} not registered",
-                    std::any::type_name::<B>()
-                )
-            });
+            .unwrap_or_else(|| panic!("Bridge {} not registered", std::any::type_name::<B>()));
         RwLockWriteGuard::map(lock.write(), |s| s)
     }
 
-    pub(crate) fn upgradable_bridge_states<B: Bridge>(
-        &self,
-    ) -> RwLockUpgradableReadGuard<'_, BridgeStateStore> {
+    pub(crate) fn upgradable_bridge_states<B: Bridge>(&self) -> RwLockUpgradableReadGuard<'_, BridgeStateStore> {
         let lock = self
             .bridge_states
             .get(&TypeId::of::<B>())
-            .unwrap_or_else(|| {
-                panic!(
-                    "Bridge {} not registered",
-                    std::any::type_name::<B>()
-                )
-            });
+            .unwrap_or_else(|| panic!("Bridge {} not registered", std::any::type_name::<B>()));
         lock.upgradable_read()
     }
 

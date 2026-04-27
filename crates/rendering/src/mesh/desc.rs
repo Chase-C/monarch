@@ -51,7 +51,10 @@ impl<'a, V: VertexFormat> MeshDesc<'a, V> {
     /// Allocates GPU buffers for vertex and optional index data, uploading the
     /// mesh data directly. The descriptor borrows vertex/index data which is
     /// copied to GPU memory.
-    pub fn build(self, rm: &mut impl ResourceManager) -> Result<Mesh<V>, MeshError> {
+    pub fn build(
+        self,
+        rm: &mut impl ResourceManager,
+    ) -> Result<Mesh<V>, MeshError> {
         if self.vertices.is_empty() {
             return Err(MeshError::EmptyVertices);
         }
@@ -86,12 +89,16 @@ impl<'a, V: VertexFormat> MeshDesc<'a, V> {
                 .map_err(|e| MeshError::IndexBufferCreation(e.to_string()))?;
 
             match indices {
-                MeshIndices::U16(data) => rm.copy_slice_to_buffer(
-                    monarch_gpu::SliceToBufferCopyDesc { slice: data, buffer: ib, offset: 0 },
-                ),
-                MeshIndices::U32(data) => rm.copy_slice_to_buffer(
-                    monarch_gpu::SliceToBufferCopyDesc { slice: data, buffer: ib, offset: 0 },
-                ),
+                MeshIndices::U16(data) => rm.copy_slice_to_buffer(monarch_gpu::SliceToBufferCopyDesc {
+                    slice: data,
+                    buffer: ib,
+                    offset: 0,
+                }),
+                MeshIndices::U32(data) => rm.copy_slice_to_buffer(monarch_gpu::SliceToBufferCopyDesc {
+                    slice: data,
+                    buffer: ib,
+                    offset: 0,
+                }),
             }
             .map_err(|e| MeshError::IndexBufferCreation(e.to_string()))?;
 

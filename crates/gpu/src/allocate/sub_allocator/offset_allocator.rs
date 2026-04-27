@@ -102,7 +102,9 @@ impl Default for Node {
 #[derive(Error, Debug, Clone, PartialEq, Eq)]
 pub enum OffsetAllocError {
     /// No space available for the requested allocation size
-    #[error("Out of memory: requested {requested_size} bytes, {available_space} bytes available, largest free block {largest_free_block} bytes")]
+    #[error(
+        "Out of memory: requested {requested_size} bytes, {available_space} bytes available, largest free block {largest_free_block} bytes"
+    )]
     OutOfMemory {
         requested_size: u32,
         available_space: u32,
@@ -363,7 +365,10 @@ impl OffsetAllocator {
 
         let bin_index = ((top_bin_index << config::TOP_BINS_INDEX_SHIFT) | leaf_bin_index) as usize;
         let node_index = self.bin_indices[bin_index];
-        debug_assert_ne!(node_index, UNUSED, "find_suitable_bin should only return indices for non-empty bins");
+        debug_assert_ne!(
+            node_index, UNUSED,
+            "find_suitable_bin should only return indices for non-empty bins"
+        );
 
         let node_total_size = self.nodes[node_index as usize].data_size;
         let node_offset = self.nodes[node_index as usize].data_offset;
@@ -394,10 +399,8 @@ impl OffsetAllocator {
         // Handle remainder: split and insert back into appropriate bin
         let remainder_size = node_total_size - size;
         if remainder_size > 0 {
-            let new_node_index = self.insert_node_into_bin(
-                remainder_size,
-                self.nodes[node_index as usize].data_offset + size,
-            );
+            let new_node_index =
+                self.insert_node_into_bin(remainder_size, self.nodes[node_index as usize].data_offset + size);
 
             debug!(
                 "allocate: split remainder size={remainder_size} at offset={} into node={new_node_index}",
@@ -437,7 +440,10 @@ impl OffsetAllocator {
         &mut self,
         allocation: OffsetAllocation,
     ) {
-        debug_assert_ne!(allocation.metadata, UNUSED, "Invalid allocation handle: metadata index is UNUSED");
+        debug_assert_ne!(
+            allocation.metadata, UNUSED,
+            "Invalid allocation handle: metadata index is UNUSED"
+        );
 
         let node_index = allocation.metadata;
         let node = &self.nodes[node_index as usize];
@@ -462,8 +468,7 @@ impl OffsetAllocator {
             self.remove_node_from_bin(neighbor_prev);
 
             debug_assert_eq!(self.nodes[neighbor_prev as usize].neighbor_next, node_index);
-            self.nodes[node_index as usize].neighbor_prev =
-                self.nodes[neighbor_prev as usize].neighbor_prev;
+            self.nodes[node_index as usize].neighbor_prev = self.nodes[neighbor_prev as usize].neighbor_prev;
         }
 
         // Try merge with next (contiguous) free node
@@ -477,8 +482,7 @@ impl OffsetAllocator {
             self.remove_node_from_bin(neighbor_next);
 
             debug_assert_eq!(self.nodes[neighbor_next as usize].neighbor_prev, node_index);
-            self.nodes[node_index as usize].neighbor_next =
-                self.nodes[neighbor_next as usize].neighbor_next;
+            self.nodes[node_index as usize].neighbor_next = self.nodes[neighbor_next as usize].neighbor_next;
         }
 
         let neighbor_next = self.nodes[node_index as usize].neighbor_next;
@@ -508,7 +512,10 @@ impl OffsetAllocator {
     }
 
     /// Get the size of an allocation.
-    pub fn allocation_size(&self, allocation: OffsetAllocation) -> u32 {
+    pub fn allocation_size(
+        &self,
+        allocation: OffsetAllocation,
+    ) -> u32 {
         self.nodes[allocation.metadata as usize].data_size
     }
 
@@ -673,7 +680,10 @@ impl OffsetAllocator {
 }
 
 impl fmt::Debug for OffsetAllocator {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
         let report = self.storage_report();
         let used_nodes = self.max_allocs - 1 - self.free_offset;
 

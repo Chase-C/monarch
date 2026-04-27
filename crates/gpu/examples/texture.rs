@@ -43,52 +43,155 @@ fn make_cube(size: f32) -> Vec<Vertex> {
     // Generate vertices with proper UV coordinates for each face
     vec![
         // Front face (z = +half)
-        Vertex { pos: [-half, -half, half, 1.0], uv: [0.0, 1.0] },
-        Vertex { pos: [half, -half, half, 1.0], uv: [1.0, 1.0] },
-        Vertex { pos: [half, half, half, 1.0], uv: [1.0, 0.0] },
-        Vertex { pos: [half, half, half, 1.0], uv: [1.0, 0.0] },
-        Vertex { pos: [-half, half, half, 1.0], uv: [0.0, 0.0] },
-        Vertex { pos: [-half, -half, half, 1.0], uv: [0.0, 1.0] },
-
+        Vertex {
+            pos: [-half, -half, half, 1.0],
+            uv: [0.0, 1.0],
+        },
+        Vertex {
+            pos: [half, -half, half, 1.0],
+            uv: [1.0, 1.0],
+        },
+        Vertex {
+            pos: [half, half, half, 1.0],
+            uv: [1.0, 0.0],
+        },
+        Vertex {
+            pos: [half, half, half, 1.0],
+            uv: [1.0, 0.0],
+        },
+        Vertex {
+            pos: [-half, half, half, 1.0],
+            uv: [0.0, 0.0],
+        },
+        Vertex {
+            pos: [-half, -half, half, 1.0],
+            uv: [0.0, 1.0],
+        },
         // Right face (x = +half)
-        Vertex { pos: [half, -half, half, 1.0], uv: [0.0, 1.0] },
-        Vertex { pos: [half, -half, -half, 1.0], uv: [1.0, 1.0] },
-        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0] },
-        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0] },
-        Vertex { pos: [half, half, half, 1.0], uv: [0.0, 0.0] },
-        Vertex { pos: [half, -half, half, 1.0], uv: [0.0, 1.0] },
-
+        Vertex {
+            pos: [half, -half, half, 1.0],
+            uv: [0.0, 1.0],
+        },
+        Vertex {
+            pos: [half, -half, -half, 1.0],
+            uv: [1.0, 1.0],
+        },
+        Vertex {
+            pos: [half, half, -half, 1.0],
+            uv: [1.0, 0.0],
+        },
+        Vertex {
+            pos: [half, half, -half, 1.0],
+            uv: [1.0, 0.0],
+        },
+        Vertex {
+            pos: [half, half, half, 1.0],
+            uv: [0.0, 0.0],
+        },
+        Vertex {
+            pos: [half, -half, half, 1.0],
+            uv: [0.0, 1.0],
+        },
         // Back face (z = -half)
-        Vertex { pos: [half, -half, -half, 1.0], uv: [0.0, 1.0] },
-        Vertex { pos: [-half, -half, -half, 1.0], uv: [1.0, 1.0] },
-        Vertex { pos: [-half, half, -half, 1.0], uv: [1.0, 0.0] },
-        Vertex { pos: [-half, half, -half, 1.0], uv: [1.0, 0.0] },
-        Vertex { pos: [half, half, -half, 1.0], uv: [0.0, 0.0] },
-        Vertex { pos: [half, -half, -half, 1.0], uv: [0.0, 1.0] },
-
+        Vertex {
+            pos: [half, -half, -half, 1.0],
+            uv: [0.0, 1.0],
+        },
+        Vertex {
+            pos: [-half, -half, -half, 1.0],
+            uv: [1.0, 1.0],
+        },
+        Vertex {
+            pos: [-half, half, -half, 1.0],
+            uv: [1.0, 0.0],
+        },
+        Vertex {
+            pos: [-half, half, -half, 1.0],
+            uv: [1.0, 0.0],
+        },
+        Vertex {
+            pos: [half, half, -half, 1.0],
+            uv: [0.0, 0.0],
+        },
+        Vertex {
+            pos: [half, -half, -half, 1.0],
+            uv: [0.0, 1.0],
+        },
         // Left face (x = -half)
-        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0] },
-        Vertex { pos: [-half, -half, half, 1.0], uv: [1.0, 1.0] },
-        Vertex { pos: [-half, half, half, 1.0], uv: [1.0, 0.0] },
-        Vertex { pos: [-half, half, half, 1.0], uv: [1.0, 0.0] },
-        Vertex { pos: [-half, half, -half, 1.0], uv: [0.0, 0.0] },
-        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0] },
-
+        Vertex {
+            pos: [-half, -half, -half, 1.0],
+            uv: [0.0, 1.0],
+        },
+        Vertex {
+            pos: [-half, -half, half, 1.0],
+            uv: [1.0, 1.0],
+        },
+        Vertex {
+            pos: [-half, half, half, 1.0],
+            uv: [1.0, 0.0],
+        },
+        Vertex {
+            pos: [-half, half, half, 1.0],
+            uv: [1.0, 0.0],
+        },
+        Vertex {
+            pos: [-half, half, -half, 1.0],
+            uv: [0.0, 0.0],
+        },
+        Vertex {
+            pos: [-half, -half, -half, 1.0],
+            uv: [0.0, 1.0],
+        },
         // Top face (y = +half)
-        Vertex { pos: [-half, half, half, 1.0], uv: [0.0, 1.0] },
-        Vertex { pos: [half, half, half, 1.0], uv: [1.0, 1.0] },
-        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0] },
-        Vertex { pos: [half, half, -half, 1.0], uv: [1.0, 0.0] },
-        Vertex { pos: [-half, half, -half, 1.0], uv: [0.0, 0.0] },
-        Vertex { pos: [-half, half, half, 1.0], uv: [0.0, 1.0] },
-
+        Vertex {
+            pos: [-half, half, half, 1.0],
+            uv: [0.0, 1.0],
+        },
+        Vertex {
+            pos: [half, half, half, 1.0],
+            uv: [1.0, 1.0],
+        },
+        Vertex {
+            pos: [half, half, -half, 1.0],
+            uv: [1.0, 0.0],
+        },
+        Vertex {
+            pos: [half, half, -half, 1.0],
+            uv: [1.0, 0.0],
+        },
+        Vertex {
+            pos: [-half, half, -half, 1.0],
+            uv: [0.0, 0.0],
+        },
+        Vertex {
+            pos: [-half, half, half, 1.0],
+            uv: [0.0, 1.0],
+        },
         // Bottom face (y = -half)
-        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0] },
-        Vertex { pos: [half, -half, -half, 1.0], uv: [1.0, 1.0] },
-        Vertex { pos: [half, -half, half, 1.0], uv: [1.0, 0.0] },
-        Vertex { pos: [half, -half, half, 1.0], uv: [1.0, 0.0] },
-        Vertex { pos: [-half, -half, half, 1.0], uv: [0.0, 0.0] },
-        Vertex { pos: [-half, -half, -half, 1.0], uv: [0.0, 1.0] },
+        Vertex {
+            pos: [-half, -half, -half, 1.0],
+            uv: [0.0, 1.0],
+        },
+        Vertex {
+            pos: [half, -half, -half, 1.0],
+            uv: [1.0, 1.0],
+        },
+        Vertex {
+            pos: [half, -half, half, 1.0],
+            uv: [1.0, 0.0],
+        },
+        Vertex {
+            pos: [half, -half, half, 1.0],
+            uv: [1.0, 0.0],
+        },
+        Vertex {
+            pos: [-half, -half, half, 1.0],
+            uv: [0.0, 0.0],
+        },
+        Vertex {
+            pos: [-half, -half, -half, 1.0],
+            uv: [0.0, 1.0],
+        },
     ]
 }
 
@@ -124,14 +227,13 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .with_resizable(false);
 
             let window = event_loop.create_window(window_attrs).unwrap();
-            let instance = A::initialize(
-                monarch_gpu::InstanceCreateDesc {
-                    application_name: title,
-                    application_version: 1,
-                    raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
-                    ..Default::default()
-                })
-                .expect("Failed to initialize Vulkan instance");
+            let instance = A::initialize(monarch_gpu::InstanceCreateDesc {
+                application_name: title,
+                application_version: 1,
+                raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
+                ..Default::default()
+            })
+            .expect("Failed to initialize Vulkan instance");
 
             let surface = instance.create_surface(&window).expect("Failed to create surface");
             let device_details = instance
@@ -146,14 +248,12 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             } = instance
                 .create_device(monarch_gpu::DeviceCreateDesc {
                     device_id: device_id.unwrap(),
-                    dispatcher_descs: &[
-                        monarch_gpu::DispatcherDesc {
-                            capabilities: monarch_gpu::DispatchCapabilities::Graphics
-                                | monarch_gpu::DispatchCapabilities::Present
-                                | monarch_gpu::DispatchCapabilities::Transfer,
-                            priority: monarch_gpu::Priority::Medium,
-                        }
-                    ],
+                    dispatcher_descs: &[monarch_gpu::DispatcherDesc {
+                        capabilities: monarch_gpu::DispatchCapabilities::Graphics
+                            | monarch_gpu::DispatchCapabilities::Present
+                            | monarch_gpu::DispatchCapabilities::Transfer,
+                        priority: monarch_gpu::Priority::Medium,
+                    }],
                     extensions: monarch_gpu::DeviceExtensions::default(),
                     ..Default::default()
                 })
@@ -163,12 +263,12 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             let swapchain = instance
                 .create_swapchain({
-                    let mut desc = monarch_gpu::SwapchainCreateDesc::new(
-                        resource_manager.clone(),
-                        surface.clone()
-                    );
+                    let mut desc = monarch_gpu::SwapchainCreateDesc::new(resource_manager.clone(), surface.clone());
                     desc.image_count = 4;
-                    desc.extent = monarch_gpu::Extent2D { width: 720, height: 480 };
+                    desc.extent = monarch_gpu::Extent2D {
+                        width: 720,
+                        height: 480,
+                    };
                     desc
                 })
                 .expect("Failed to create swapchain");
@@ -267,28 +367,30 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .begin_command_buffer()
                 .expect("Failed to begin command buffer");
 
-            command_buffer.insert_barriers(&[
-                monarch_gpu::types::BarrierDesc {
-                    barrier_type: monarch_gpu::types::BarrierType::Image {
-                        texture,
-                        old_layout: monarch_gpu::types::ImageLayout::Undefined,
-                        new_layout: monarch_gpu::types::ImageLayout::TransferDst,
-                        queue_transfer: None,
+            command_buffer
+                .insert_barriers(&[
+                    monarch_gpu::types::BarrierDesc {
+                        barrier_type: monarch_gpu::types::BarrierType::Image {
+                            texture,
+                            old_layout: monarch_gpu::types::ImageLayout::Undefined,
+                            new_layout: monarch_gpu::types::ImageLayout::TransferDst,
+                            queue_transfer: None,
+                        },
+                        src_stage: monarch_gpu::types::PipelineStage::empty(),
+                        dst_stage: monarch_gpu::types::PipelineStage::Transfer,
                     },
-                    src_stage: monarch_gpu::types::PipelineStage::empty(),
-                    dst_stage: monarch_gpu::types::PipelineStage::Transfer,
-                },
-                monarch_gpu::types::BarrierDesc {
-                    barrier_type: monarch_gpu::types::BarrierType::Image {
-                        texture: depth_texture,
-                        old_layout: monarch_gpu::types::ImageLayout::Undefined,
-                        new_layout: monarch_gpu::types::ImageLayout::DepthStencilAttachment,
-                        queue_transfer: None,
+                    monarch_gpu::types::BarrierDesc {
+                        barrier_type: monarch_gpu::types::BarrierType::Image {
+                            texture: depth_texture,
+                            old_layout: monarch_gpu::types::ImageLayout::Undefined,
+                            new_layout: monarch_gpu::types::ImageLayout::DepthStencilAttachment,
+                            queue_transfer: None,
+                        },
+                        src_stage: monarch_gpu::types::PipelineStage::empty(),
+                        dst_stage: monarch_gpu::types::PipelineStage::FragmentTests,
                     },
-                    src_stage: monarch_gpu::types::PipelineStage::empty(),
-                    dst_stage: monarch_gpu::types::PipelineStage::FragmentTests,
-                },
-            ]).expect("Failed to insert image layout barrier");
+                ])
+                .expect("Failed to insert image layout barrier");
 
             command_buffer
                 .copy_texture(&monarch_gpu::TextureCopyDesc {
@@ -308,16 +410,18 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 })
                 .expect("Failed to copy texture");
 
-            command_buffer.insert_barriers(&[monarch_gpu::types::BarrierDesc {
-                barrier_type: monarch_gpu::types::BarrierType::Image {
-                    texture,
-                    old_layout: monarch_gpu::types::ImageLayout::TransferDst,
-                    new_layout: monarch_gpu::types::ImageLayout::General,
-                    queue_transfer: None,
-                },
-                src_stage: monarch_gpu::types::PipelineStage::Transfer,
-                dst_stage: monarch_gpu::types::PipelineStage::FragmentShader,
-            }]).expect("Failed to insert image layout barrier");
+            command_buffer
+                .insert_barriers(&[monarch_gpu::types::BarrierDesc {
+                    barrier_type: monarch_gpu::types::BarrierType::Image {
+                        texture,
+                        old_layout: monarch_gpu::types::ImageLayout::TransferDst,
+                        new_layout: monarch_gpu::types::ImageLayout::General,
+                        queue_transfer: None,
+                    },
+                    src_stage: monarch_gpu::types::PipelineStage::Transfer,
+                    dst_stage: monarch_gpu::types::PipelineStage::FragmentShader,
+                }])
+                .expect("Failed to insert image layout barrier");
 
             dispatcher
                 .submit_command_buffer(command_buffer)
@@ -417,7 +521,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     mvp_matrix: mvp.to_cols_array_2d(),
                 };
 
-                state.resource_manager
+                state
+                    .resource_manager
                     .copy_slice_to_buffer(monarch_gpu::SliceToBufferCopyDesc {
                         slice: std::slice::from_ref(&mvp_data),
                         buffer: state.mvp_buffer,
@@ -425,7 +530,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     })
                     .expect("Failed to update MVP buffer");
 
-                let mut command_buffer = state.dispatcher
+                let mut command_buffer = state
+                    .dispatcher
                     .begin_command_buffer()
                     .expect("Failed to begin command buffer");
 
@@ -471,8 +577,13 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     })
                     .expect("Failed to draw");
 
-                command_buffer.end_rendering(pass_renderer).expect("Failed to end rendering");
-                state.dispatcher.submit_command_buffer(command_buffer).expect("Failed to submit command buffer");
+                command_buffer
+                    .end_rendering(pass_renderer)
+                    .expect("Failed to end rendering");
+                state
+                    .dispatcher
+                    .submit_command_buffer(command_buffer)
+                    .expect("Failed to submit command buffer");
 
                 // Request next frame
                 state._window.request_redraw();

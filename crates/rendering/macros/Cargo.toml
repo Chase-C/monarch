@@ -1,7 +1,7 @@
 [package]
 name = "monarch-rendering-macros"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 description = "Procedural macros for mesh and vertex format generation"
 
 [lib]

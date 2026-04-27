@@ -1,5 +1,5 @@
-use syn::{Data, DeriveInput, Error, Fields, LitInt, Result, Token};
 use syn::parse::ParseStream;
+use syn::{Data, DeriveInput, Error, Fields, LitInt, Result, Token};
 
 use crate::types::*;
 
@@ -16,8 +16,8 @@ impl GpuStateInput {
                         return Err(Error::new_spanned(
                             input,
                             "GpuState: only named-field structs are supported",
-                        ))
-                    }
+                        ));
+                    },
                 };
                 let dispatchers = parse_dispatcher_fields(&fields.named)?;
                 if dispatchers.is_empty() {
@@ -27,7 +27,7 @@ impl GpuStateInput {
                     ));
                 }
                 GpuStateKind::Struct(StructVariant { dispatchers })
-            }
+            },
             Data::Enum(data) => {
                 let mut variants = Vec::new();
                 for variant in &data.variants {
@@ -39,15 +39,15 @@ impl GpuStateInput {
                                 variant,
                                 "GpuState: enum variants must have named fields, \
                                  not unit variants",
-                            ))
-                        }
+                            ));
+                        },
                         Fields::Unnamed(_) => {
                             return Err(Error::new_spanned(
                                 variant,
                                 "GpuState: enum variants must have named fields, \
                                  not tuple variants",
-                            ))
-                        }
+                            ));
+                        },
                     };
 
                     // Parse #[gpu(priority = N, requires(...))]
@@ -91,9 +91,7 @@ impl GpuStateInput {
                                 format!(
                                     "GpuState: duplicate priority {} — \
                                      variant `{}` and `{}` have the same priority",
-                                    variants[j].priority,
-                                    variants[i].name,
-                                    variants[j].name,
+                                    variants[j].priority, variants[i].name, variants[j].name,
                                 ),
                             ));
                         }
@@ -104,20 +102,11 @@ impl GpuStateInput {
                 variants.sort_by_key(|v| v.priority);
 
                 GpuStateKind::Enum(variants)
-            }
-            Data::Union(_) => {
-                return Err(Error::new_spanned(
-                    input,
-                    "GpuState: unions are not supported",
-                ))
-            }
+            },
+            Data::Union(_) => return Err(Error::new_spanned(input, "GpuState: unions are not supported")),
         };
 
-        Ok(GpuStateInput {
-            name,
-            generics,
-            kind,
-        })
+        Ok(GpuStateInput { name, generics, kind })
     }
 }
 
@@ -139,8 +128,8 @@ fn parse_gpu_attr(
                     "GpuState: variant `{}` is missing #[gpu(priority = N)] attribute",
                     variant_name
                 ),
-            ))
-        }
+            ));
+        },
     };
 
     gpu_attr.parse_nested_meta(|meta| {
@@ -190,13 +179,12 @@ fn parse_gpu_attr(
 
 /// Parse `#[dispatcher(...)]` fields from named fields.
 fn parse_dispatcher_fields(
-    fields: &syn::punctuated::Punctuated<syn::Field, syn::Token![,]>,
+    fields: &syn::punctuated::Punctuated<syn::Field, syn::Token![,]>
 ) -> Result<Vec<DispatcherField>> {
     let mut dispatchers = Vec::new();
 
     for field in fields {
-        let Some(dispatcher_attr) = field.attrs.iter().find(|a| a.path().is_ident("dispatcher"))
-        else {
+        let Some(dispatcher_attr) = field.attrs.iter().find(|a| a.path().is_ident("dispatcher")) else {
             continue;
         };
 
@@ -211,8 +199,7 @@ fn parse_dispatcher_fields(
 
         // Parse: #[dispatcher(Graphics | Compute | Present, priority = High)]
         // Custom parser because `|` is not supported by parse_nested_meta.
-        let (capabilities, priority) =
-            dispatcher_attr.parse_args_with(parse_dispatcher_args)?;
+        let (capabilities, priority) = dispatcher_attr.parse_args_with(parse_dispatcher_args)?;
 
         if capabilities.is_empty() {
             return Err(Error::new_spanned(
@@ -304,7 +291,10 @@ fn parse_dispatcher_args(input: ParseStream) -> Result<(Vec<String>, Option<Stri
     Ok((capabilities, priority))
 }
 
-fn validate_dispatcher_type(ty: &syn::Type, field: &syn::Field) -> Result<()> {
+fn validate_dispatcher_type(
+    ty: &syn::Type,
+    field: &syn::Field,
+) -> Result<()> {
     // Check that the type path ends with "Dispatcher".
     // This covers `A::Dispatcher` and fully-qualified paths.
     let type_str = quote::quote!(#ty).to_string();

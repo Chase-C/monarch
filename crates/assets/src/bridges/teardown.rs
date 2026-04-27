@@ -13,7 +13,10 @@ impl<A: Api + 'static> Teardown for GpuTextureTeardown<A> {
     type Form = GpuTexture;
     type Context = A::ResourceManager;
 
-    fn teardown(garbage: Vec<(AssetId, GpuTexture)>, rm: &mut A::ResourceManager) {
+    fn teardown(
+        garbage: Vec<(AssetId, GpuTexture)>,
+        rm: &mut A::ResourceManager,
+    ) {
         for (_id, gpu_tex) in garbage {
             if let Err(e) = rm.destroy_texture(gpu_tex.handle) {
                 log::error!("Failed to destroy GPU texture: {}", e);
@@ -30,7 +33,10 @@ impl<A: Api + 'static> Teardown for GpuBufferTeardown<A> {
     type Form = Handle<Buffer>;
     type Context = A::ResourceManager;
 
-    fn teardown(garbage: Vec<(AssetId, Handle<Buffer>)>, rm: &mut A::ResourceManager) {
+    fn teardown(
+        garbage: Vec<(AssetId, Handle<Buffer>)>,
+        rm: &mut A::ResourceManager,
+    ) {
         for (_id, handle) in garbage {
             if let Err(e) = rm.destroy_buffer(handle) {
                 log::error!("Failed to destroy GPU buffer: {}", e);

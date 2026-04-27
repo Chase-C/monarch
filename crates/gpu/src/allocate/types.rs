@@ -9,7 +9,6 @@ pub enum MemoryLocation {
     GpuToCpu,
 }
 
-
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum AllocationScheme<Buffer, Texture> {
     DedicatedBuffer(Buffer),

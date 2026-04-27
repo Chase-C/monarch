@@ -1320,6 +1320,7 @@ version = "0.1.0"
 dependencies = [
  "monarch-assets",
  "monarch-gpu",
+ "monarch-input",
  "monarch-rendering",
  "monarch-tasks",
 ]
@@ -1394,6 +1395,24 @@ dependencies = [
 [[package]]
 name = "monarch-input"
 version = "0.1.0"
+dependencies = [
+ "bitflags 2.8.0",
+ "monarch-input-macros",
+ "smallvec",
+ "trybuild",
+ "winit",
+]
+
+[[package]]
+name = "monarch-input-macros"
+version = "0.1.0"
+dependencies = [
+ "monarch-input",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.97",
+ "trybuild",
+]
 
 [[package]]
 name = "monarch-rendering"

@@ -1,7 +1,10 @@
 use crate::{
     Api,
     gpu::Swapchain,
-    types::{primitives::Extent2D, rendering::{ImageFormat, ImageUsage}},
+    types::{
+        primitives::Extent2D,
+        rendering::{ImageFormat, ImageUsage},
+    },
 };
 
 /// Controls how frames are presented to the screen, affecting vsync behavior and performance.
@@ -85,7 +88,10 @@ impl<A: Api> SwapchainCreateDesc<A> {
             usage: ImageUsage::ColorAttachment,
             present_mode: PresentMode::Fifo,
             image_count: 2,
-            extent: Extent2D { width: 640, height: 480 },
+            extent: Extent2D {
+                width: 640,
+                height: 480,
+            },
             old_swapchain: None,
         }
     }

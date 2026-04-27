@@ -37,12 +37,19 @@ impl FileData {
     }
 
     /// Take the pending bytes for an asset, if available.
-    pub fn take(&mut self, id: AssetId) -> Option<Arc<Vec<u8>>> {
+    pub fn take(
+        &mut self,
+        id: AssetId,
+    ) -> Option<Arc<Vec<u8>>> {
         self.pending.remove(&id)
     }
 
     /// Stage bytes for an asset. Called by `FileWatcher`.
-    pub(crate) fn insert(&mut self, id: AssetId, bytes: Arc<Vec<u8>>) {
+    pub(crate) fn insert(
+        &mut self,
+        id: AssetId,
+        bytes: Arc<Vec<u8>>,
+    ) {
         self.pending.insert(id, bytes);
     }
 }

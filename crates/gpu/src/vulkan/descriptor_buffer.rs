@@ -10,12 +10,18 @@
 //! - Set 2: Storage images (binding 0, PARTIALLY_BOUND)
 //! - Set 3 (optional): Acceleration structures (binding 0, PARTIALLY_BOUND)
 
-use std::{error::Error, sync::{Arc, RwLock}};
 use ash::vk;
 use presser::Slab;
+use std::{
+    error::Error,
+    sync::{Arc, RwLock},
+};
 
 use crate::{
-    allocate::{self, allocation::{Allocation, MappedAllocation}},
+    allocate::{
+        self,
+        allocation::{Allocation, MappedAllocation},
+    },
     vulkan::allocate::{VulkanAllocator, VulkanMemory},
 };
 
@@ -77,39 +83,79 @@ impl BindlessDescriptors {
         properties: DescriptorBufferProperties,
     ) -> Result<Self, Box<dyn Error>> {
         let (samplers, sampler_offset) = unsafe {
-            let layout_size = handles.descriptor_buffer_ext.get_descriptor_set_layout_size(properties.samplers);
-            let binding_offset = handles.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(properties.samplers, 0);
+            let layout_size = handles
+                .descriptor_buffer_ext
+                .get_descriptor_set_layout_size(properties.samplers);
+            let binding_offset = handles
+                .descriptor_buffer_ext
+                .get_descriptor_set_layout_binding_offset(properties.samplers, 0);
             let aligned_size = layout_size.next_multiple_of(properties.offset_alignment);
             let usage = vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT;
-            let buffer = DescriptorSetBuffer::allocate_from_handles(handles, allocator.clone(), aligned_size, usage, properties.samplers)?;
+            let buffer = DescriptorSetBuffer::allocate_from_handles(
+                handles,
+                allocator.clone(),
+                aligned_size,
+                usage,
+                properties.samplers,
+            )?;
             (buffer, binding_offset)
         };
 
         let (sampled_images, sampled_image_offset) = unsafe {
-            let layout_size = handles.descriptor_buffer_ext.get_descriptor_set_layout_size(properties.sampled_images);
-            let binding_offset = handles.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(properties.sampled_images, 0);
+            let layout_size = handles
+                .descriptor_buffer_ext
+                .get_descriptor_set_layout_size(properties.sampled_images);
+            let binding_offset = handles
+                .descriptor_buffer_ext
+                .get_descriptor_set_layout_binding_offset(properties.sampled_images, 0);
             let aligned_size = layout_size.next_multiple_of(properties.offset_alignment);
             let usage = vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT;
-            let buffer = DescriptorSetBuffer::allocate_from_handles(handles, allocator.clone(), aligned_size, usage, properties.sampled_images)?;
+            let buffer = DescriptorSetBuffer::allocate_from_handles(
+                handles,
+                allocator.clone(),
+                aligned_size,
+                usage,
+                properties.sampled_images,
+            )?;
             (buffer, binding_offset)
         };
 
         let (storage_images, storage_offset) = unsafe {
-            let layout_size = handles.descriptor_buffer_ext.get_descriptor_set_layout_size(properties.storage_images);
-            let binding_offset = handles.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(properties.storage_images, 0);
+            let layout_size = handles
+                .descriptor_buffer_ext
+                .get_descriptor_set_layout_size(properties.storage_images);
+            let binding_offset = handles
+                .descriptor_buffer_ext
+                .get_descriptor_set_layout_binding_offset(properties.storage_images, 0);
             let aligned_size = layout_size.next_multiple_of(properties.offset_alignment);
             let usage = vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT;
-            let buffer = DescriptorSetBuffer::allocate_from_handles(handles, allocator.clone(), aligned_size, usage, properties.storage_images)?;
+            let buffer = DescriptorSetBuffer::allocate_from_handles(
+                handles,
+                allocator.clone(),
+                aligned_size,
+                usage,
+                properties.storage_images,
+            )?;
             (buffer, binding_offset)
         };
 
         let (acceleration_structures, accel_offset) = if let Some(accel_layout) = properties.acceleration_structures {
             unsafe {
-                let layout_size = handles.descriptor_buffer_ext.get_descriptor_set_layout_size(accel_layout);
-                let binding_offset = handles.descriptor_buffer_ext.get_descriptor_set_layout_binding_offset(accel_layout, 0);
+                let layout_size = handles
+                    .descriptor_buffer_ext
+                    .get_descriptor_set_layout_size(accel_layout);
+                let binding_offset = handles
+                    .descriptor_buffer_ext
+                    .get_descriptor_set_layout_binding_offset(accel_layout, 0);
                 let aligned_size = layout_size.next_multiple_of(properties.offset_alignment);
                 let usage = vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT;
-                let buffer = DescriptorSetBuffer::allocate_from_handles(handles, allocator.clone(), aligned_size, usage, accel_layout)?;
+                let buffer = DescriptorSetBuffer::allocate_from_handles(
+                    handles,
+                    allocator.clone(),
+                    aligned_size,
+                    usage,
+                    accel_layout,
+                )?;
                 (Some(buffer), binding_offset)
             }
         } else {
@@ -141,20 +187,23 @@ impl BindlessDescriptors {
         assert!(
             index < self.properties.max_samplers,
             "Sampler index {} out of bounds (max {})",
-            index, self.properties.max_samplers
+            index,
+            self.properties.max_samplers
         );
 
         let descriptor_info = vk::DescriptorGetInfoEXT::default()
             .ty(vk::DescriptorType::SAMPLER)
             .data(vk::DescriptorDataEXT { p_sampler: &sampler });
 
-        let offset = self.sampler_offset as usize
-            + (index as usize * self.properties.sampler_size);
+        let offset = self.sampler_offset as usize + (index as usize * self.properties.sampler_size);
 
         debug_assert!(
             offset + self.properties.sampler_size <= self.samplers.size as usize,
             "Sampler write at index {} overflows buffer (offset {} + size {} > buffer size {})",
-            index, offset, self.properties.sampler_size, self.samplers.size
+            index,
+            offset,
+            self.properties.sampler_size,
+            self.samplers.size
         );
 
         unsafe {
@@ -176,7 +225,8 @@ impl BindlessDescriptors {
         assert!(
             index < self.properties.num_images,
             "Image index {} out of bounds (max {})",
-            index, self.properties.num_images
+            index,
+            self.properties.num_images
         );
 
         let image_info = vk::DescriptorImageInfo::default()
@@ -185,27 +235,35 @@ impl BindlessDescriptors {
 
         let sampled_descriptor_info = vk::DescriptorGetInfoEXT::default()
             .ty(vk::DescriptorType::SAMPLED_IMAGE)
-            .data(vk::DescriptorDataEXT { p_sampled_image: &image_info });
+            .data(vk::DescriptorDataEXT {
+                p_sampled_image: &image_info,
+            });
 
         let storage_descriptor_info = vk::DescriptorGetInfoEXT::default()
             .ty(vk::DescriptorType::STORAGE_IMAGE)
-            .data(vk::DescriptorDataEXT { p_storage_image: &image_info });
+            .data(vk::DescriptorDataEXT {
+                p_storage_image: &image_info,
+            });
 
-        let sampled_offset = self.sampled_image_offset as usize
-            + (index as usize * self.properties.sampled_image_size);
+        let sampled_offset = self.sampled_image_offset as usize + (index as usize * self.properties.sampled_image_size);
 
-        let storage_offset = self.storage_image_offset as usize
-            + (index as usize * self.properties.storage_image_size);
+        let storage_offset = self.storage_image_offset as usize + (index as usize * self.properties.storage_image_size);
 
         debug_assert!(
             sampled_offset + self.properties.sampled_image_size <= self.sampled_images.size as usize,
             "Sampled image write at index {} overflows buffer (offset {} + size {} > buffer size {})",
-            index, sampled_offset, self.properties.sampled_image_size, self.sampled_images.size
+            index,
+            sampled_offset,
+            self.properties.sampled_image_size,
+            self.sampled_images.size
         );
         debug_assert!(
             storage_offset + self.properties.storage_image_size <= self.storage_images.size as usize,
             "Storage image write at index {} overflows buffer (offset {} + size {} > buffer size {})",
-            index, storage_offset, self.properties.storage_image_size, self.storage_images.size
+            index,
+            storage_offset,
+            self.properties.storage_image_size,
+            self.storage_images.size
         );
 
         unsafe {
@@ -237,20 +295,25 @@ impl BindlessDescriptors {
         assert!(
             index < self.properties.num_acceleration_structures,
             "Acceleration structure index {} out of bounds (max {})",
-            index, self.properties.num_acceleration_structures
+            index,
+            self.properties.num_acceleration_structures
         );
 
         let descriptor_info = vk::DescriptorGetInfoEXT::default()
             .ty(vk::DescriptorType::ACCELERATION_STRUCTURE_KHR)
-            .data(vk::DescriptorDataEXT { acceleration_structure: accel_struct_address });
+            .data(vk::DescriptorDataEXT {
+                acceleration_structure: accel_struct_address,
+            });
 
-        let offset = self.accel_struct_offset as usize
-            + (index as usize * self.properties.acceleration_structure_size);
+        let offset = self.accel_struct_offset as usize + (index as usize * self.properties.acceleration_structure_size);
 
         debug_assert!(
             offset + self.properties.acceleration_structure_size <= accel_buffer.size as usize,
             "Acceleration structure write at index {} overflows buffer (offset {} + size {} > buffer size {})",
-            index, offset, self.properties.acceleration_structure_size, accel_buffer.size
+            index,
+            offset,
+            self.properties.acceleration_structure_size,
+            accel_buffer.size
         );
 
         unsafe {
@@ -271,23 +334,11 @@ impl Drop for BindlessDescriptors {
         }
 
         // Destroy descriptor set buffers (each destroys its buffer + layout)
-        let _ = self.samplers.destroy(
-            &self.device,
-            self.allocator.clone(),
-        );
-        let _ = self.sampled_images.destroy(
-            &self.device,
-            self.allocator.clone(),
-        );
-        let _ = self.storage_images.destroy(
-            &self.device,
-            self.allocator.clone(),
-        );
+        let _ = self.samplers.destroy(&self.device, self.allocator.clone());
+        let _ = self.sampled_images.destroy(&self.device, self.allocator.clone());
+        let _ = self.storage_images.destroy(&self.device, self.allocator.clone());
         if let Some(ref accel) = self.acceleration_structures {
-            let _ = accel.destroy(
-                &self.device,
-                self.allocator.clone(),
-            );
+            let _ = accel.destroy(&self.device, self.allocator.clone());
         }
     }
 }
@@ -308,7 +359,10 @@ impl DescriptorBufferProperties {
         const MAX_ACCELERATION_STRUCTURES: u32 = 64;
 
         let max_samplers = (props.max_sampler_descriptor_buffer_bindings as u32).min(MAX_SAMPLERS);
-        let num_images = props.max_resource_descriptor_buffer_range.min(MAX_IMAGES as u64).min(u32::MAX as u64) as u32;
+        let num_images = props
+            .max_resource_descriptor_buffer_range
+            .min(MAX_IMAGES as u64)
+            .min(u32::MAX as u64) as u32;
 
         // Set 0: Samplers
         let samplers_layout = {
@@ -319,8 +373,7 @@ impl DescriptorBufferProperties {
                 .stage_flags(vk::ShaderStageFlags::ALL)];
 
             let binding_flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND];
-            let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default()
-                .binding_flags(&binding_flags);
+            let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&binding_flags);
 
             let layout_info = vk::DescriptorSetLayoutCreateInfo::default()
                 .bindings(&bindings)
@@ -339,8 +392,7 @@ impl DescriptorBufferProperties {
                 .stage_flags(vk::ShaderStageFlags::ALL)];
 
             let binding_flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND];
-            let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default()
-                .binding_flags(&binding_flags);
+            let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&binding_flags);
 
             let layout_info = vk::DescriptorSetLayoutCreateInfo::default()
                 .bindings(&bindings)
@@ -359,8 +411,7 @@ impl DescriptorBufferProperties {
                 .stage_flags(vk::ShaderStageFlags::ALL)];
 
             let binding_flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND];
-            let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default()
-                .binding_flags(&binding_flags);
+            let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&binding_flags);
 
             let layout_info = vk::DescriptorSetLayoutCreateInfo::default()
                 .bindings(&bindings)
@@ -379,8 +430,7 @@ impl DescriptorBufferProperties {
                 .stage_flags(vk::ShaderStageFlags::ALL)];
 
             let binding_flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND];
-            let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default()
-                .binding_flags(&binding_flags);
+            let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&binding_flags);
 
             let layout_info = vk::DescriptorSetLayoutCreateInfo::default()
                 .bindings(&bindings)
@@ -395,7 +445,11 @@ impl DescriptorBufferProperties {
         Ok(Self {
             max_samplers,
             num_images,
-            num_acceleration_structures: if enable_acceleration_structures { MAX_ACCELERATION_STRUCTURES } else { 0 },
+            num_acceleration_structures: if enable_acceleration_structures {
+                MAX_ACCELERATION_STRUCTURES
+            } else {
+                0
+            },
             sampler_size: props.sampler_descriptor_size,
             sampled_image_size: props.sampled_image_descriptor_size,
             storage_image_size: props.storage_image_descriptor_size,
@@ -434,17 +488,15 @@ impl DescriptorSetBuffer {
         })?;
 
         unsafe {
-            handles.device.bind_buffer_memory(
-                buffer,
-                allocation.memory().device_memory,
-                allocation.offset() as _,
-            )?
+            handles
+                .device
+                .bind_buffer_memory(buffer, allocation.memory().device_memory, allocation.offset() as _)?
         };
 
         let device_address = unsafe {
-            handles.device.get_buffer_device_address(
-                &vk::BufferDeviceAddressInfo::default().buffer(buffer)
-            )
+            handles
+                .device
+                .get_buffer_device_address(&vk::BufferDeviceAddressInfo::default().buffer(buffer))
         };
 
         let mapped_slab = allocation.mapped_slab().ok_or("Failed to map buffer memory")?;

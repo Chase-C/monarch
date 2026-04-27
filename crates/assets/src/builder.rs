@@ -9,21 +9,27 @@ pub struct AssetBuilder<'a> {
 }
 
 impl<'a> AssetBuilder<'a> {
-    pub(crate) fn new(assets: &'a AssetManager, handle: AssetHandle) -> Self {
+    pub(crate) fn new(
+        assets: &'a AssetManager,
+        handle: AssetHandle,
+    ) -> Self {
         Self { assets, handle }
     }
 
     /// Attach a debug name to this asset.
-    pub fn named(self, name: impl Into<String>) -> Self {
-        self.assets
-            .debug_names()
-            .write()
-            .insert(self.handle.id(), name.into());
+    pub fn named(
+        self,
+        name: impl Into<String>,
+    ) -> Self {
+        self.assets.debug_names().write().insert(self.handle.id(), name.into());
         self
     }
 
     /// Attach a form value to this asset.
-    pub fn with<T: Send + Sync + 'static>(self, data: T) -> Self {
+    pub fn with<T: Send + Sync + 'static>(
+        self,
+        data: T,
+    ) -> Self {
         debug_assert!(
             self.assets.has_form::<T>(),
             "Form type {} not registered — call register_form first",
@@ -48,7 +54,10 @@ impl<'a> AssetBuilder<'a> {
         );
 
         debug_assert!(
-            self.assets.read_form::<B::Source>().arena.contains_key(self.handle.id()),
+            self.assets
+                .read_form::<B::Source>()
+                .arena
+                .contains_key(self.handle.id()),
             "Asset does not have source form {} — call .with() before .bridge() for bridge {}",
             std::any::type_name::<B::Source>(),
             std::any::type_name::<B>(),

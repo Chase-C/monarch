@@ -1,7 +1,7 @@
 use ash::vk;
 
-use crate::allocate::allocation::Allocation;
 use super::allocate::VulkanMemory;
+use crate::allocate::allocation::Allocation;
 
 pub(crate) struct BufferMetadata {
     pub(crate) buffer: vk::Buffer,

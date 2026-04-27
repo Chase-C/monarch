@@ -2,10 +2,7 @@ use bitflags::bitflags;
 
 use crate::types::{
     primitives::Rgba,
-    rendering::{
-        ImageFormat, PrimitiveTopology, FrontFace, PolygonMode,
-        CompareOp, StencilOp, BlendFactor, BlendOp,
-    },
+    rendering::{BlendFactor, BlendOp, CompareOp, FrontFace, ImageFormat, PolygonMode, PrimitiveTopology, StencilOp},
 };
 
 /// Type of pipeline that defines the overall structure and capabilities.
@@ -78,9 +75,7 @@ impl<'a> ShaderDesc<'a> {
     ///
     /// Returns an error if the stage combination is invalid for the pipeline type.
     pub fn validate(&self) -> Result<(), String> {
-        let stages: std::collections::HashSet<ShaderStage> = self.stages.iter()
-            .map(|stage| stage.stage)
-            .collect();
+        let stages: std::collections::HashSet<ShaderStage> = self.stages.iter().map(|stage| stage.stage).collect();
 
         match self.pipeline_type {
             PipelineType::Graphics => {
@@ -99,7 +94,7 @@ impl<'a> ShaderDesc<'a> {
                 if self.graphics_state.is_none() {
                     return Err("Graphics pipeline must have graphics state".to_string());
                 }
-            }
+            },
             PipelineType::Compute => {
                 if stages.len() != 1 || !stages.contains(&ShaderStage::Compute) {
                     return Err("Compute pipeline must have exactly one compute shader".to_string());
@@ -107,7 +102,7 @@ impl<'a> ShaderDesc<'a> {
                 if self.graphics_state.is_some() {
                     return Err("Compute pipeline cannot have graphics state".to_string());
                 }
-            }
+            },
             PipelineType::Mesh => {
                 if !stages.contains(&ShaderStage::Mesh) {
                     return Err("Mesh pipeline must have a mesh shader".to_string());
@@ -124,7 +119,7 @@ impl<'a> ShaderDesc<'a> {
                 if self.graphics_state.is_none() {
                     return Err("Mesh pipeline must have graphics state".to_string());
                 }
-            }
+            },
         }
 
         Ok(())
@@ -324,10 +319,7 @@ impl Default for DepthBias {
 
 impl Default for DepthBounds {
     fn default() -> Self {
-        Self {
-            min: 0.0,
-            max: 1.0,
-        }
+        Self { min: 0.0, max: 1.0 }
     }
 }
 

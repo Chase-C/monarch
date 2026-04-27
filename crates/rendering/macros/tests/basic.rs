@@ -1,6 +1,6 @@
-use monarch_rendering_macros::VertexFormat;
-use monarch_rendering::mesh::VertexFormat as VertexFormatTrait;
 use monarch_gpu::types::rendering::ImageFormat;
+use monarch_rendering::mesh::VertexFormat as VertexFormatTrait;
+use monarch_rendering_macros::VertexFormat;
 
 #[derive(VertexFormat, Copy, Clone)]
 struct SimpleVertex {

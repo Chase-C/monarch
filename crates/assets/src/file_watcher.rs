@@ -70,10 +70,10 @@ impl FileWatcher {
                                 hash: *hash.as_bytes(),
                                 bytes: Arc::new(bytes),
                             });
-                        }
+                        },
                         Err(e) => {
                             log::warn!("FileWatcher: failed to read {}: {}", path.display(), e);
-                        }
+                        },
                     }
                 }
             });
@@ -93,7 +93,11 @@ impl FileWatcher {
     }
 
     /// Call once per frame. Non-blocking on the main thread.
-    pub fn poll(&mut self, assets: &AssetManager, file_data: &mut FileData) {
+    pub fn poll(
+        &mut self,
+        assets: &AssetManager,
+        file_data: &mut FileData,
+    ) {
         // --- Phase 1: Update index from StorageRef lifecycle events ---
         for (id, event) in assets.read_events::<StorageRef>(self.storage_reader) {
             match event {
@@ -107,14 +111,14 @@ impl FileWatcher {
                     self.index.entry(canon.clone()).or_default().push(id);
                     self.watch_parent(&canon);
                     self.dispatch_read(&canon);
-                }
+                },
                 AssetEvent::Destroyed => {
                     self.index.retain(|_path, ids| {
                         ids.retain(|&aid| aid != id);
                         !ids.is_empty()
                     });
-                }
-                _ => {}
+                },
+                _ => {},
             }
         }
 
@@ -166,18 +170,22 @@ impl FileWatcher {
     }
 
     /// Send a path to the background thread pool for reading and hashing.
-    fn dispatch_read(&mut self, canon: &PathBuf) {
+    fn dispatch_read(
+        &mut self,
+        canon: &PathBuf,
+    ) {
         if self.in_flight.insert(canon.clone()) {
             let _ = self.job_tx.send(canon.clone());
         }
     }
 
-    fn watch_parent(&mut self, canon: &Path) {
+    fn watch_parent(
+        &mut self,
+        canon: &Path,
+    ) {
         if let Some(dir) = canon.parent() {
             if self.watched_dirs.insert(dir.to_path_buf()) {
-                let _ = self
-                    .watcher
-                    .watch(dir, notify::RecursiveMode::NonRecursive);
+                let _ = self.watcher.watch(dir, notify::RecursiveMode::NonRecursive);
             }
         }
     }

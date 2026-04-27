@@ -67,24 +67,24 @@ where
                     Ok(true) => {
                         results.push((asset.id, SyncResult::Updated));
                         continue;
-                    }
+                    },
                     Ok(false) => {
                         // Dimensions changed — fall through to create new.
-                    }
+                    },
                     Err(e) => {
                         results.push((asset.id, SyncResult::Failed(e)));
                         continue;
-                    }
+                    },
                 }
             }
 
             match upload_new::<A>(ctx.resource_manager, ctx.dispatcher, &rgba, width, height) {
                 Ok(gpu_tex) => {
                     results.push((asset.id, SyncResult::Value(gpu_tex)));
-                }
+                },
                 Err(e) => {
                     results.push((asset.id, SyncResult::Failed(e)));
-                }
+                },
             }
         }
 
@@ -240,16 +240,12 @@ pub fn stage_and_upload<A: Api>(
     }])
     .map_err(boxed_send_sync)?;
 
-    dispatcher
-        .submit_command_buffer(cmd)
-        .map_err(boxed_send_sync)?;
+    dispatcher.submit_command_buffer(cmd).map_err(boxed_send_sync)?;
 
     // Wait for upload completion by cycling the 2-frame ring buffer.
     for _ in 0..2 {
         let empty = dispatcher.begin_command_buffer().map_err(boxed_send_sync)?;
-        dispatcher
-            .submit_command_buffer(empty)
-            .map_err(boxed_send_sync)?;
+        dispatcher.submit_command_buffer(empty).map_err(boxed_send_sync)?;
     }
 
     rm.destroy_buffer(staging).map_err(boxed_send_sync)?;

@@ -45,7 +45,10 @@ impl Bridge for DoubleBridge {
 #[derive(Debug)]
 struct TestError(String);
 impl fmt::Display for TestError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
         write!(f, "TestError: {}", self.0)
     }
 }
@@ -66,10 +69,7 @@ impl Bridge for FailBridge {
             .iter()
             .map(|asset| {
                 if *should_fail {
-                    (
-                        asset.id,
-                        SyncResult::Failed(Box::new(TestError("intentional".into()))),
-                    )
+                    (asset.id, SyncResult::Failed(Box::new(TestError("intentional".into()))))
                 } else {
                     (
                         asset.id,
@@ -150,7 +150,10 @@ struct TargetTeardown;
 impl Teardown for TargetTeardown {
     type Form = TargetData;
     type Context = Vec<(AssetId, TargetData)>;
-    fn teardown(garbage: Vec<(AssetId, Self::Form)>, ctx: &mut Self::Context) {
+    fn teardown(
+        garbage: Vec<(AssetId, Self::Form)>,
+        ctx: &mut Self::Context,
+    ) {
         ctx.extend(garbage);
     }
 }
@@ -159,7 +162,10 @@ struct FinalTeardown;
 impl Teardown for FinalTeardown {
     type Form = FinalData;
     type Context = Vec<(AssetId, FinalData)>;
-    fn teardown(garbage: Vec<(AssetId, Self::Form)>, ctx: &mut Self::Context) {
+    fn teardown(
+        garbage: Vec<(AssetId, Self::Form)>,
+        ctx: &mut Self::Context,
+    ) {
         ctx.extend(garbage);
     }
 }
@@ -168,7 +174,11 @@ struct SourceTeardown;
 impl Teardown for SourceTeardown {
     type Form = SourceData;
     type Context = ();
-    fn teardown(_garbage: Vec<(AssetId, Self::Form)>, _ctx: &mut ()) {}
+    fn teardown(
+        _garbage: Vec<(AssetId, Self::Form)>,
+        _ctx: &mut (),
+    ) {
+    }
 }
 
 // --- Tests ---
@@ -403,11 +413,7 @@ fn debug_names() {
     let mut assets = AssetManager::new();
     assets.register_form::<SourceData>();
 
-    let handle = assets
-        .create()
-        .named("my_asset")
-        .with(SourceData { value: 1 })
-        .build();
+    let handle = assets.create().named("my_asset").with(SourceData { value: 1 }).build();
     let id = handle.id();
 
     assert_eq!(assets.debug_name(id), Some("my_asset".to_string()));

@@ -1,7 +1,4 @@
-use syn::{
-    DeriveInput, Data, Fields, Field, Attribute, Lit, LitInt,
-    Error, Result, Ident, Type,
-};
+use syn::{Attribute, Data, DeriveInput, Error, Field, Fields, Ident, Lit, LitInt, Result, Type};
 
 #[derive(Clone)]
 pub struct VertexAttribute {
@@ -22,20 +19,20 @@ pub struct VertexFormatData {
 impl VertexFormatData {
     pub fn parse(input: &DeriveInput) -> Result<Self> {
         let struct_name = input.ident.clone();
-        
+
         let fields = match &input.data {
             Data::Struct(data_struct) => match &data_struct.fields {
                 Fields::Named(fields) => &fields.named,
                 Fields::Unnamed(_) => {
                     return Err(Error::new_spanned(input, "Tuple structs are not supported"));
-                }
+                },
                 Fields::Unit => {
                     return Err(Error::new_spanned(input, "Unit structs are not supported"));
-                }
+                },
             },
             _ => {
                 return Err(Error::new_spanned(input, "Only structs are supported"));
-            }
+            },
         };
 
         let mut attributes = Vec::new();
@@ -51,7 +48,7 @@ impl VertexFormatData {
         if attributes.is_empty() {
             return Err(Error::new_spanned(
                 input,
-                "At least one field must have a #[vertex] attribute"
+                "At least one field must have a #[vertex] attribute",
             ));
         }
 
@@ -61,7 +58,7 @@ impl VertexFormatData {
             if i > 0 && attr.location == attributes[i - 1].location {
                 return Err(Error::new_spanned(
                     &attr.field_name,
-                    format!("Duplicate vertex location {}", attr.location)
+                    format!("Duplicate vertex location {}", attr.location),
                 ));
             }
         }
@@ -73,11 +70,16 @@ impl VertexFormatData {
         })
     }
 
-    fn parse_vertex_attribute(field: &Field, current_offset: usize) -> Result<Option<VertexAttribute>> {
-        let field_name = field.ident.as_ref()
+    fn parse_vertex_attribute(
+        field: &Field,
+        current_offset: usize,
+    ) -> Result<Option<VertexAttribute>> {
+        let field_name = field
+            .ident
+            .as_ref()
             .ok_or_else(|| Error::new_spanned(field, "Field must have a name"))?
             .clone();
-        
+
         let field_type = field.ty.clone();
 
         // Look for #[vertex] attribute
@@ -125,7 +127,7 @@ impl VertexFormatData {
                             _ => return Err(meta.error("Expected 'vertex' or 'instance' for rate")),
                         }
                         Ok(())
-                    }
+                    },
                     _ => Err(meta.error("Expected string value for 'rate'")),
                 }
             } else {
@@ -133,9 +135,8 @@ impl VertexFormatData {
             }
         })?;
 
-        let location = location.ok_or_else(|| {
-            Error::new_spanned(vertex_attr, "Missing required 'location' parameter")
-        })?;
+        let location =
+            location.ok_or_else(|| Error::new_spanned(vertex_attr, "Missing required 'location' parameter"))?;
 
         Ok(Some(VertexAttribute {
             field_name,

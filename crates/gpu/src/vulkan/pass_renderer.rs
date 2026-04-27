@@ -2,8 +2,8 @@ use std::error::Error;
 
 use ash::vk;
 
-use crate::{gpu::PassRenderer, types};
 use super::{VulkanApi, instance::DeviceShared};
+use crate::{gpu::PassRenderer, types};
 
 pub struct VulkanPassRenderer<'cmd> {
     pub(crate) context: &'cmd DeviceShared,
@@ -20,7 +20,8 @@ impl PassRenderer for VulkanPassRenderer<'_> {
     ) -> Result<(), Box<dyn Error>> {
         let device = &self.context.handles.device;
         let resources = self.context.resources.read().unwrap();
-        let shader_metadata = resources.shaders
+        let shader_metadata = resources
+            .shaders
             .get(draw_desc.shader.data())
             .ok_or("Invalid shader handle")?;
 
@@ -41,11 +42,11 @@ impl PassRenderer for VulkanPassRenderer<'_> {
                 );
             }
 
-            let index_buffer_handle = draw_desc.index_buffer
-                .unwrap_or(self.default_index_buffer);
+            let index_buffer_handle = draw_desc.index_buffer.unwrap_or(self.default_index_buffer);
 
             // Look up index buffer from registry
-            let index_buffer_metadata = resources.buffers
+            let index_buffer_metadata = resources
+                .buffers
                 .get(index_buffer_handle.data())
                 .ok_or("Invalid index buffer handle")?;
 
@@ -75,7 +76,8 @@ impl PassRenderer for VulkanPassRenderer<'_> {
     ) -> Result<(), Box<dyn Error>> {
         let device = &self.context.handles.device;
         let resources = self.context.resources.read().unwrap();
-        let shader_metadata = resources.shaders
+        let shader_metadata = resources
+            .shaders
             .get(draw_desc.shader.data())
             .ok_or("Invalid shader handle")?;
 
@@ -97,7 +99,8 @@ impl PassRenderer for VulkanPassRenderer<'_> {
             }
 
             if let Some(index_buffer_handle) = draw_desc.index_buffer {
-                let index_buffer_metadata = resources.buffers
+                let index_buffer_metadata = resources
+                    .buffers
                     .get(index_buffer_handle.data())
                     .ok_or("Invalid index buffer handle")?;
 
@@ -109,11 +112,13 @@ impl PassRenderer for VulkanPassRenderer<'_> {
                 );
             }
 
-            let draw_buffer_metadata = resources.buffers
+            let draw_buffer_metadata = resources
+                .buffers
                 .get(draw_desc.draw_buffer.data())
                 .ok_or("Invalid draw buffer handle")?;
 
-            let count_buffer_metadata = resources.buffers
+            let count_buffer_metadata = resources
+                .buffers
                 .get(draw_desc.count_buffer.data())
                 .ok_or("Invalid count buffer handle")?;
 
@@ -138,7 +143,8 @@ impl PassRenderer for VulkanPassRenderer<'_> {
     ) -> Result<(), Box<dyn Error>> {
         let device = &self.context.handles.device;
         let resources = self.context.resources.read().unwrap();
-        let shader_metadata = resources.shaders
+        let shader_metadata = resources
+            .shaders
             .get(draw_desc.shader.data())
             .ok_or("Invalid shader handle")?;
 
@@ -168,9 +174,7 @@ impl PassRenderer for VulkanPassRenderer<'_> {
                     draw_desc.workgroups[2],
                 );
             } else {
-                return Err(
-                    "Mesh shader drawing requires VK_EXT_mesh_shader extension which is not loaded".into(),
-                );
+                return Err("Mesh shader drawing requires VK_EXT_mesh_shader extension which is not loaded".into());
             }
         }
 
@@ -183,7 +187,8 @@ impl PassRenderer for VulkanPassRenderer<'_> {
     ) -> Result<(), Box<dyn Error>> {
         let device = &self.context.handles.device;
         let resources = self.context.resources.read().unwrap();
-        let shader_metadata = resources.shaders
+        let shader_metadata = resources
+            .shaders
             .get(draw_desc.shader.data())
             .ok_or("Invalid shader handle")?;
 
@@ -205,15 +210,20 @@ impl PassRenderer for VulkanPassRenderer<'_> {
             }
 
             // Use mesh shader extension to draw mesh tasks
-            let mesh_ext = self.context.handles.mesh_shader_ext
+            let mesh_ext = self
+                .context
+                .handles
+                .mesh_shader_ext
                 .as_ref()
                 .ok_or("Mesh shader drawing requires VK_EXT_mesh_shader extension which is not loaded")?;
 
-            let draw_buffer_metadata = resources.buffers
+            let draw_buffer_metadata = resources
+                .buffers
                 .get(draw_desc.draw_buffer.data())
                 .ok_or("Invalid draw buffer handle")?;
 
-            let count_buffer_metadata = resources.buffers
+            let count_buffer_metadata = resources
+                .buffers
                 .get(draw_desc.count_buffer.data())
                 .ok_or("Invalid count buffer handle")?;
 

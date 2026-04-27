@@ -8,8 +8,7 @@ use std::{
 use crate::{Api, CommandBuffer, temp_allocator, types, vulkan::instance::DeviceShared};
 
 use super::{
-    VulkanApi,
-    conversion,
+    VulkanApi, conversion,
     pass_renderer::VulkanPassRenderer,
     swapchain::{SwapchainImage, SwapchainShared},
 };
@@ -51,20 +50,32 @@ pub(crate) struct SwapchainData {
 
 impl CommandBuffer for VulkanCommandBuffer {
     type A = VulkanApi;
-    type PassRenderer<'a> = VulkanPassRenderer<'a> where Self: 'a;
+    type PassRenderer<'a>
+        = VulkanPassRenderer<'a>
+    where
+        Self: 'a;
 
     fn begin_rendering(
         &self,
         desc: types::PassRendererDesc,
     ) -> Result<Self::PassRenderer<'_>, Box<dyn Error>> {
         let device = &self.shared.device.handles.device;
-        let mutable_state = self.shared.mutable_state.read()
+        let mutable_state = self
+            .shared
+            .mutable_state
+            .read()
             .map_err(|_| "Failed to lock command buffer mutable state")?;
 
-        let resources = self.shared.device.resources.read()
+        let resources = self
+            .shared
+            .device
+            .resources
+            .read()
             .map_err(|_| "Failed to lock device resources")?;
 
-        let bounds = desc.draw_area.bounds
+        let bounds = desc
+            .draw_area
+            .bounds
             .map(|bounds| bounds.into())
             .or(mutable_state.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
@@ -72,7 +83,9 @@ impl CommandBuffer for VulkanCommandBuffer {
             }))
             .ok_or("No given bounds")?;
 
-        let viewport = desc.draw_area.viewport
+        let viewport = desc
+            .draw_area
+            .viewport
             .map(|viewport| viewport.into())
             .or(mutable_state.swapchain_opt.as_ref().map(|swap| vk::Viewport {
                 x: 0.0,
@@ -84,7 +97,9 @@ impl CommandBuffer for VulkanCommandBuffer {
             }))
             .ok_or("No given viewport")?;
 
-        let scissor = desc.draw_area.scissor
+        let scissor = desc
+            .draw_area
+            .scissor
             .map(|scissor| scissor.into())
             .or(mutable_state.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
@@ -92,11 +107,13 @@ impl CommandBuffer for VulkanCommandBuffer {
             }))
             .ok_or("No given scissor")?;
 
-        let color_attachments = desc.color_attachments
+        let color_attachments = desc
+            .color_attachments
             .iter()
             .map(|attachment| {
                 // Look up image_view from registry
-                let image_metadata = resources.textures
+                let image_metadata = resources
+                    .textures
                     .get(attachment.data())
                     .ok_or("Failed to find color attachment texture")?;
 
@@ -122,7 +139,8 @@ impl CommandBuffer for VulkanCommandBuffer {
 
         let attachment_info = if let Some(depth_stencil_attachment) = desc.depth_stencil_attachment {
             // Look up image_view from registry
-            let image_metadata = resources.textures
+            let image_metadata = resources
+                .textures
                 .get(depth_stencil_attachment.data())
                 .ok_or("Failed to find depth attachment texture")?;
 
@@ -143,7 +161,8 @@ impl CommandBuffer for VulkanCommandBuffer {
         if let Some(attachment_info) = attachment_info.as_ref() {
             if let Some(handle) = desc.depth_stencil_attachment {
                 // Look up format from registry to determine if stencil is needed
-                let image_metadata = resources.textures
+                let image_metadata = resources
+                    .textures
                     .get(handle.data())
                     .ok_or("Failed to find depth attachment texture")?;
 
@@ -174,7 +193,10 @@ impl CommandBuffer for VulkanCommandBuffer {
         _renderer: Self::PassRenderer<'_>,
     ) -> Result<(), Box<dyn Error>> {
         unsafe {
-            self.shared.device.handles.device
+            self.shared
+                .device
+                .handles
+                .device
                 .cmd_end_rendering(self.shared.command_buffer);
         }
 
@@ -202,20 +224,23 @@ impl CommandBuffer for VulkanCommandBuffer {
             });
 
         let barriers = [image_memory_barrier];
-        let dependency_info = vk::DependencyInfo::default()
-            .image_memory_barriers(&barriers);
+        let dependency_info = vk::DependencyInfo::default().image_memory_barriers(&barriers);
 
         unsafe {
-            self.shared.device.handles.device.cmd_pipeline_barrier2(
-                self.shared.command_buffer,
-                &dependency_info,
-            );
+            self.shared
+                .device
+                .handles
+                .device
+                .cmd_pipeline_barrier2(self.shared.command_buffer, &dependency_info);
         }
 
         let image = swapchain_image.image_handle.clone();
-        let mut mutable_state = self.shared.mutable_state.write()
+        let mut mutable_state = self
+            .shared
+            .mutable_state
+            .write()
             .map_err(|_| "Failed to lock command buffer mutable state")?;
-        
+
         mutable_state.swapchain_opt = Some(SwapchainData {
             swapchain: swapchain.shared.clone(),
             swapchain_image,
@@ -390,14 +415,19 @@ impl CommandBuffer for VulkanCommandBuffer {
                     memory_barriers.push(barrier);
                 },
                 types::BarrierType::Buffer {
-                    buffer, src_access, dst_access, queue_transfer,
+                    buffer,
+                    src_access,
+                    dst_access,
+                    queue_transfer,
                 } => {
-                    let resources = self.shared.device.resources.read()
+                    let resources = self
+                        .shared
+                        .device
+                        .resources
+                        .read()
                         .map_err(|_| "Failed to lock device resources")?;
 
-                    let buffer_metadata = resources.buffers
-                        .get(buffer.data())
-                        .ok_or("Failed to find buffer")?;
+                    let buffer_metadata = resources.buffers.get(buffer.data()).ok_or("Failed to find buffer")?;
 
                     let mut barrier = vk::BufferMemoryBarrier2::default()
                         .buffer(buffer_metadata.buffer)
@@ -409,11 +439,15 @@ impl CommandBuffer for VulkanCommandBuffer {
                         .size(vk::WHOLE_SIZE);
 
                     if let Some(queue_transfer) = queue_transfer {
-                        let semaphore_metadata = resources.semaphores
+                        let semaphore_metadata = resources
+                            .semaphores
                             .get(queue_transfer.semaphore.data())
                             .ok_or("Failed to find semaphore")?;
 
-                        let mut mutable_state = self.shared.mutable_state.write()
+                        let mut mutable_state = self
+                            .shared
+                            .mutable_state
+                            .write()
                             .map_err(|_| "Failed to lock command buffer mutable state")?;
 
                         let semaphore_data = SemaphoreData {
@@ -438,14 +472,19 @@ impl CommandBuffer for VulkanCommandBuffer {
                     buffer_barriers.push(barrier);
                 },
                 types::BarrierType::Image {
-                    texture, old_layout, new_layout, queue_transfer,
+                    texture,
+                    old_layout,
+                    new_layout,
+                    queue_transfer,
                 } => {
-                    let resources = self.shared.device.resources.read()
+                    let resources = self
+                        .shared
+                        .device
+                        .resources
+                        .read()
                         .map_err(|_| "Failed to lock device resources")?;
 
-                    let image_metadata = resources.textures
-                        .get(texture.data())
-                        .ok_or("Failed to find texture")?;
+                    let image_metadata = resources.textures.get(texture.data()).ok_or("Failed to find texture")?;
 
                     let (src_access_mask, old_layout) = conversion::build_image_access_and_layout(*old_layout);
                     let (dst_access_mask, new_layout) = conversion::build_image_access_and_layout(*new_layout);
@@ -458,22 +497,24 @@ impl CommandBuffer for VulkanCommandBuffer {
                         .dst_access_mask(dst_access_mask)
                         .old_layout(old_layout)
                         .new_layout(new_layout)
-                        .subresource_range(
-                            vk::ImageSubresourceRange {
-                                aspect_mask: image_metadata.aspect_mask,
-                                base_mip_level: 0,
-                                level_count: vk::REMAINING_MIP_LEVELS,
-                                base_array_layer: 0,
-                                layer_count: vk::REMAINING_ARRAY_LAYERS,
-                            }
-                        );
+                        .subresource_range(vk::ImageSubresourceRange {
+                            aspect_mask: image_metadata.aspect_mask,
+                            base_mip_level: 0,
+                            level_count: vk::REMAINING_MIP_LEVELS,
+                            base_array_layer: 0,
+                            layer_count: vk::REMAINING_ARRAY_LAYERS,
+                        });
 
                     if let Some(queue_transfer) = queue_transfer {
-                        let semaphore_metadata = resources.semaphores
+                        let semaphore_metadata = resources
+                            .semaphores
                             .get(queue_transfer.semaphore.data())
                             .ok_or("Failed to find semaphore")?;
 
-                        let mut mutable_state = self.shared.mutable_state.write()
+                        let mut mutable_state = self
+                            .shared
+                            .mutable_state
+                            .write()
                             .map_err(|_| "Failed to lock command buffer mutable state")?;
 
                         let semaphore_data = SemaphoreData {
@@ -506,7 +547,10 @@ impl CommandBuffer for VulkanCommandBuffer {
             .image_memory_barriers(&image_barriers);
 
         unsafe {
-            self.shared.device.handles.device
+            self.shared
+                .device
+                .handles
+                .device
                 .cmd_pipeline_barrier2(self.shared.command_buffer, &dependency_info);
         }
 
@@ -528,14 +572,20 @@ impl CommandBuffer for VulkanCommandBuffer {
             })
             .collect::<Vec<_>>();
 
-        let resources = &self.shared.device.resources.read()
+        let resources = &self
+            .shared
+            .device
+            .resources
+            .read()
             .map_err(|_| "Failed to lock device resources")?;
 
-        let src_metadata = resources.buffers
+        let src_metadata = resources
+            .buffers
             .get(copy_desc.src_buffer.data())
             .ok_or("Failed to find src buffer for copy")?;
 
-        let dst_metadata = resources.buffers
+        let dst_metadata = resources
+            .buffers
             .get(copy_desc.dst_buffer.data())
             .ok_or("Failed to find dst buffer for copy")?;
 
@@ -545,7 +595,10 @@ impl CommandBuffer for VulkanCommandBuffer {
             .regions(&regions);
 
         unsafe {
-            self.shared.device.handles.device
+            self.shared
+                .device
+                .handles
+                .device
                 .cmd_copy_buffer2(self.shared.command_buffer, &copy_info);
         }
 
@@ -556,14 +609,20 @@ impl CommandBuffer for VulkanCommandBuffer {
         &mut self,
         upload_desc: &types::TextureCopyDesc,
     ) -> Result<(), Box<dyn Error>> {
-        let resources = &self.shared.device.resources.read()
+        let resources = &self
+            .shared
+            .device
+            .resources
+            .read()
             .map_err(|_| "Failed to lock device resources")?;
 
-        let image_metadata = resources.textures
+        let image_metadata = resources
+            .textures
             .get(upload_desc.texture.data())
             .ok_or("Failed to find src texture for copy")?;
 
-        let buffer_metadata = resources.buffers
+        let buffer_metadata = resources
+            .buffers
             .get(upload_desc.buffer.data())
             .ok_or("Failed to find dst buffer for copy")?;
 
@@ -572,22 +631,26 @@ impl CommandBuffer for VulkanCommandBuffer {
             aspect_mask |= region.image_subresource.aspect_mask.into();
         }
 
-        let min_mip_level = upload_desc.regions
+        let min_mip_level = upload_desc
+            .regions
             .iter()
             .map(|region| region.image_subresource.mip_level)
             .min()
             .unwrap();
-        let max_mip_level = upload_desc.regions
+        let max_mip_level = upload_desc
+            .regions
             .iter()
             .map(|region| region.image_subresource.mip_level)
             .max()
             .unwrap();
-        let min_layer = upload_desc.regions
+        let min_layer = upload_desc
+            .regions
             .iter()
             .map(|region| region.image_subresource.layer_range.first)
             .min()
             .unwrap();
-        let max_layer = upload_desc.regions
+        let max_layer = upload_desc
+            .regions
             .iter()
             .map(|region| region.image_subresource.layer_range)
             .map(|range| range.first + range.length)
@@ -613,11 +676,13 @@ impl CommandBuffer for VulkanCommandBuffer {
             .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL);
 
         let barrier_arr = [barrier];
-        let dependency_info = vk::DependencyInfo::default()
-            .image_memory_barriers(&barrier_arr);
+        let dependency_info = vk::DependencyInfo::default().image_memory_barriers(&barrier_arr);
 
         unsafe {
-            self.shared.device.handles.device
+            self.shared
+                .device
+                .handles
+                .device
                 .cmd_pipeline_barrier2(self.shared.command_buffer, &dependency_info);
         }
 
@@ -651,10 +716,11 @@ impl CommandBuffer for VulkanCommandBuffer {
             .regions(&copy_regions);
 
         unsafe {
-            self.shared.device.handles.device.cmd_copy_buffer_to_image2(
-                self.shared.command_buffer,
-                &copy_buffer_to_image_info,
-            );
+            self.shared
+                .device
+                .handles
+                .device
+                .cmd_copy_buffer_to_image2(self.shared.command_buffer, &copy_buffer_to_image_info);
         }
 
         Ok(())
@@ -665,10 +731,15 @@ impl CommandBuffer for VulkanCommandBuffer {
         dispatch_desc: types::ComputeDispatchDesc,
     ) -> Result<(), Box<dyn Error>> {
         let device = &self.shared.device.handles.device;
-        let resources = &self.shared.device.resources.read()
+        let resources = &self
+            .shared
+            .device
+            .resources
+            .read()
             .map_err(|_| "Failed to lock device resources")?;
 
-        let shader_metadata = resources.shaders
+        let shader_metadata = resources
+            .shaders
             .get(dispatch_desc.shader.data())
             .ok_or("Failed to find shader for compute dispatch")?;
 
@@ -705,14 +776,20 @@ impl CommandBuffer for VulkanCommandBuffer {
         dispatch_desc: types::ComputeIndirectDispatchDesc,
     ) -> Result<(), Box<dyn Error>> {
         let device = &self.shared.device.handles.device;
-        let resources = &self.shared.device.resources.read()
+        let resources = &self
+            .shared
+            .device
+            .resources
+            .read()
             .map_err(|_| "Failed to lock device resources")?;
 
-        let shader_metadata = resources.shaders
+        let shader_metadata = resources
+            .shaders
             .get(dispatch_desc.shader.data())
             .ok_or("Failed to find shader for indirect compute dispatch")?;
 
-        let buffer_metadata = resources.buffers
+        let buffer_metadata = resources
+            .buffers
             .get(dispatch_desc.indirect_buffer.data())
             .ok_or("Failed to find buffer for indirect dispatch")?;
 

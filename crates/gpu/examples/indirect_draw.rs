@@ -52,15 +52,31 @@ fn make_cube_vertices(size: f32) -> Vec<Vertex> {
     let half = size / 2.0;
     vec![
         // Front face vertices
-        Vertex { pos: [-half, -half,  half, 1.0] }, // 0: front-bottom-left
-        Vertex { pos: [ half, -half,  half, 1.0] }, // 1: front-bottom-right
-        Vertex { pos: [ half,  half,  half, 1.0] }, // 2: front-top-right
-        Vertex { pos: [-half,  half,  half, 1.0] }, // 3: front-top-left
+        Vertex {
+            pos: [-half, -half, half, 1.0],
+        }, // 0: front-bottom-left
+        Vertex {
+            pos: [half, -half, half, 1.0],
+        }, // 1: front-bottom-right
+        Vertex {
+            pos: [half, half, half, 1.0],
+        }, // 2: front-top-right
+        Vertex {
+            pos: [-half, half, half, 1.0],
+        }, // 3: front-top-left
         // Back face vertices
-        Vertex { pos: [-half, -half, -half, 1.0] }, // 4: back-bottom-left
-        Vertex { pos: [ half, -half, -half, 1.0] }, // 5: back-bottom-right
-        Vertex { pos: [ half,  half, -half, 1.0] }, // 6: back-top-right
-        Vertex { pos: [-half,  half, -half, 1.0] }, // 7: back-top-left
+        Vertex {
+            pos: [-half, -half, -half, 1.0],
+        }, // 4: back-bottom-left
+        Vertex {
+            pos: [half, -half, -half, 1.0],
+        }, // 5: back-bottom-right
+        Vertex {
+            pos: [half, half, -half, 1.0],
+        }, // 6: back-top-right
+        Vertex {
+            pos: [-half, half, -half, 1.0],
+        }, // 7: back-top-left
     ]
 }
 
@@ -118,12 +134,7 @@ fn generate_instances(count: u32) -> Vec<InstanceData> {
         let model_matrix = Mat4::from_rotation_translation(rotation, position);
 
         // Random color with full alpha
-        let color = [
-            0.2 + random() * 0.8,
-            0.2 + random() * 0.8,
-            0.2 + random() * 0.8,
-            1.0,
-        ];
+        let color = [0.2 + random() * 0.8, 0.2 + random() * 0.8, 0.2 + random() * 0.8, 1.0];
 
         instances.push(InstanceData {
             model_matrix: model_matrix.to_cols_array_2d(),
@@ -139,11 +150,11 @@ fn generate_draw_commands(count: u32) -> Vec<IndirectDrawIndexedCommand> {
     (0..count)
         .map(|i| {
             IndirectDrawIndexedCommand {
-                index_count: 36,    // 12 triangles * 3 indices
-                instance_count: 1,  // One instance per command
+                index_count: 36,   // 12 triangles * 3 indices
+                instance_count: 1, // One instance per command
                 first_index: 0,
                 vertex_offset: 0,
-                first_instance: i,  // Instance index for bindless lookup
+                first_instance: i, // Instance index for bindless lookup
             }
         })
         .collect()
@@ -183,14 +194,13 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .with_resizable(false);
 
             let window = event_loop.create_window(window_attrs).unwrap();
-            let instance = A::initialize(
-                monarch_gpu::InstanceCreateDesc {
-                    application_name: title,
-                    application_version: 1,
-                    raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
-                    ..Default::default()
-                })
-                .expect("Failed to initialize Vulkan instance");
+            let instance = A::initialize(monarch_gpu::InstanceCreateDesc {
+                application_name: title,
+                application_version: 1,
+                raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
+                ..Default::default()
+            })
+            .expect("Failed to initialize Vulkan instance");
 
             let surface = instance.create_surface(&window).expect("Failed to create surface");
             let device_details = instance
@@ -205,14 +215,12 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             } = instance
                 .create_device(monarch_gpu::DeviceCreateDesc {
                     device_id: device_id.unwrap(),
-                    dispatcher_descs: &[
-                        monarch_gpu::DispatcherDesc {
-                            capabilities: monarch_gpu::DispatchCapabilities::Graphics
-                                | monarch_gpu::DispatchCapabilities::Present
-                                | monarch_gpu::DispatchCapabilities::Transfer,
-                            priority: monarch_gpu::Priority::Medium,
-                        }
-                    ],
+                    dispatcher_descs: &[monarch_gpu::DispatcherDesc {
+                        capabilities: monarch_gpu::DispatchCapabilities::Graphics
+                            | monarch_gpu::DispatchCapabilities::Present
+                            | monarch_gpu::DispatchCapabilities::Transfer,
+                        priority: monarch_gpu::Priority::Medium,
+                    }],
                     extensions: monarch_gpu::DeviceExtensions::default(),
                     ..Default::default()
                 })
@@ -222,12 +230,12 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             let swapchain = instance
                 .create_swapchain({
-                    let mut desc = monarch_gpu::SwapchainCreateDesc::new(
-                        resource_manager.clone(),
-                        surface.clone()
-                    );
+                    let mut desc = monarch_gpu::SwapchainCreateDesc::new(resource_manager.clone(), surface.clone());
                     desc.image_count = 4;
-                    desc.extent = monarch_gpu::Extent2D { width: 1280, height: 720 };
+                    desc.extent = monarch_gpu::Extent2D {
+                        width: 1280,
+                        height: 720,
+                    };
                     desc
                 })
                 .expect("Failed to create swapchain");
@@ -371,8 +379,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .begin_command_buffer()
                 .expect("Failed to begin command buffer");
 
-            command_buffer.insert_barriers(&[
-                monarch_gpu::types::BarrierDesc {
+            command_buffer
+                .insert_barriers(&[monarch_gpu::types::BarrierDesc {
                     barrier_type: monarch_gpu::types::BarrierType::Image {
                         texture: depth_texture,
                         old_layout: monarch_gpu::types::ImageLayout::Undefined,
@@ -381,8 +389,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     },
                     src_stage: monarch_gpu::types::PipelineStage::empty(),
                     dst_stage: monarch_gpu::types::PipelineStage::FragmentTests,
-                },
-            ]).expect("Failed to insert depth buffer barrier");
+                }])
+                .expect("Failed to insert depth buffer barrier");
 
             dispatcher
                 .submit_command_buffer(command_buffer)
@@ -460,17 +468,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 let state = self.state.as_mut().unwrap();
 
                 // Calculate view-projection matrix (static camera looking at origin)
-                let view = Mat4::look_at_rh(
-                    Vec3::new(0.0, 15.0, 30.0),
-                    Vec3::ZERO,
-                    Vec3::Y
-                );
-                let proj = Mat4::perspective_rh(
-                    45.0_f32.to_radians(),
-                    1280.0 / 720.0,
-                    0.1,
-                    100.0
-                );
+                let view = Mat4::look_at_rh(Vec3::new(0.0, 15.0, 30.0), Vec3::ZERO, Vec3::Y);
+                let proj = Mat4::perspective_rh(45.0_f32.to_radians(), 1280.0 / 720.0, 0.1, 100.0);
                 let view_proj = proj * view;
 
                 // Update view-projection buffer
@@ -478,7 +477,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     matrix: view_proj.to_cols_array_2d(),
                 };
 
-                state.resource_manager
+                state
+                    .resource_manager
                     .copy_slice_to_buffer(monarch_gpu::SliceToBufferCopyDesc {
                         slice: std::slice::from_ref(&view_proj_data),
                         buffer: state.view_proj_buffer,
@@ -486,7 +486,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     })
                     .expect("Failed to update view-proj buffer");
 
-                let mut command_buffer = state.dispatcher
+                let mut command_buffer = state
+                    .dispatcher
                     .begin_command_buffer()
                     .expect("Failed to begin command buffer");
 
@@ -539,8 +540,13 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     })
                     .expect("Failed to draw indirect");
 
-                command_buffer.end_rendering(pass_renderer).expect("Failed to end rendering");
-                state.dispatcher.submit_command_buffer(command_buffer).expect("Failed to submit command buffer");
+                command_buffer
+                    .end_rendering(pass_renderer)
+                    .expect("Failed to end rendering");
+                state
+                    .dispatcher
+                    .submit_command_buffer(command_buffer)
+                    .expect("Failed to submit command buffer");
 
                 // Request next frame
                 state._window.request_redraw();

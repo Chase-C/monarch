@@ -10,7 +10,10 @@ pub fn generate_gpu_state_impl(input: &GpuStateInput) -> TokenStream {
     }
 }
 
-fn generate_struct_impl(input: &GpuStateInput, s: &StructVariant) -> TokenStream {
+fn generate_struct_impl(
+    input: &GpuStateInput,
+    s: &StructVariant,
+) -> TokenStream {
     let name = &input.name;
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
 
@@ -27,7 +30,9 @@ fn generate_struct_impl(input: &GpuStateInput, s: &StructVariant) -> TokenStream
     let struct_name_str = name.to_string();
 
     quote! {
-        impl #impl_generics monarch_gpu::GpuState<#api_param> for #name #ty_generics #where_clause {
+        impl #impl_generics monarch_gpu::GpuState for #name #ty_generics #where_clause {
+            type Api = #api_param;
+
             fn gpu_descs() -> Vec<monarch_gpu::DispatcherConfig> {
                 vec![monarch_gpu::DispatcherConfig {
                     dispatchers: vec![#(#dispatcher_descs),*],
@@ -72,7 +77,10 @@ fn generate_struct_impl(input: &GpuStateInput, s: &StructVariant) -> TokenStream
     }
 }
 
-fn generate_enum_impl(input: &GpuStateInput, variants: &[EnumVariant]) -> TokenStream {
+fn generate_enum_impl(
+    input: &GpuStateInput,
+    variants: &[EnumVariant],
+) -> TokenStream {
     let name = &input.name;
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     let api_param = find_api_type_param(&input.generics);
@@ -125,7 +133,9 @@ fn generate_enum_impl(input: &GpuStateInput, variants: &[EnumVariant]) -> TokenS
     let variant_count = variants.len();
 
     quote! {
-        impl #impl_generics monarch_gpu::GpuState<#api_param> for #name #ty_generics #where_clause {
+        impl #impl_generics monarch_gpu::GpuState for #name #ty_generics #where_clause {
+            type Api = #api_param;
+
             fn gpu_descs() -> Vec<monarch_gpu::DispatcherConfig> {
                 vec![#(#desc_entries),*]
             }

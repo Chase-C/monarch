@@ -3,9 +3,11 @@ use std::marker::PhantomData;
 use std::ops::Range as StdRange;
 
 use crate::types::{
-    primitives::{Range, Extent3D},
     MemoryLocation,
-    rendering::{ImageFormat, ImageUsage, BufferUsage, Filter, WrapMode, CompareOp, ImageAspect, MipmapMode, BorderColor},
+    primitives::{Extent3D, Range},
+    rendering::{
+        BorderColor, BufferUsage, CompareOp, Filter, ImageAspect, ImageFormat, ImageUsage, MipmapMode, WrapMode,
+    },
 };
 
 /// Strongly-typed handle for GPU resources providing zero-cost access.
@@ -23,7 +25,10 @@ pub struct Handle<T: Resource> {
 impl<T: Resource> Handle<T> {
     #[inline(always)]
     pub const fn new(data: T::HandleData) -> Self {
-        Self { data, _phantom: PhantomData }
+        Self {
+            data,
+            _phantom: PhantomData,
+        }
     }
 
     #[inline(always)]
@@ -42,7 +47,10 @@ impl<T: Resource> Clone for Handle<T> {
 }
 
 impl<T: Resource> std::fmt::Debug for Handle<T> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+    ) -> std::fmt::Result {
         f.debug_struct("Handle")
             .field("type", &std::any::type_name::<T>())
             .finish()
@@ -53,7 +61,10 @@ impl<T: Resource> std::hash::Hash for Handle<T>
 where
     T::HandleData: std::hash::Hash,
 {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+    fn hash<H: std::hash::Hasher>(
+        &self,
+        state: &mut H,
+    ) {
         self.data.hash(state);
     }
 }
@@ -62,15 +73,15 @@ impl<T: Resource> PartialEq for Handle<T>
 where
     T::HandleData: PartialEq,
 {
-    fn eq(&self, other: &Self) -> bool {
+    fn eq(
+        &self,
+        other: &Self,
+    ) -> bool {
         self.data == other.data
     }
 }
 
-impl<T: Resource> Eq for Handle<T>
-where
-    T::HandleData: Eq,
-{}
+impl<T: Resource> Eq for Handle<T> where T::HandleData: Eq {}
 
 impl<T: Resource> Default for Handle<T>
 where
@@ -177,10 +188,15 @@ impl SamplerDesc {
         border_color: BorderColor::OpaqueBlack,
     };
 
-    pub const fn linear_repeat() -> Self { Self::BASE }
+    pub const fn linear_repeat() -> Self {
+        Self::BASE
+    }
 
     pub const fn linear_clamp() -> Self {
-        Self { wrap_mode: WrapMode::ClampToEdge, ..Self::BASE }
+        Self {
+            wrap_mode: WrapMode::ClampToEdge,
+            ..Self::BASE
+        }
     }
 
     pub const fn nearest_repeat() -> Self {
@@ -203,7 +219,10 @@ impl SamplerDesc {
     }
 
     pub const fn linear_mirror() -> Self {
-        Self { wrap_mode: WrapMode::MirroredRepeat, ..Self::BASE }
+        Self {
+            wrap_mode: WrapMode::MirroredRepeat,
+            ..Self::BASE
+        }
     }
 
     pub const fn linear_clamp_aniso(max_anisotropy: f32) -> Self {
@@ -399,10 +418,7 @@ impl Default for ImageSubresourceLayers {
         Self {
             aspect_mask: ImageAspect::Color,
             mip_level: 0,
-            layer_range: Range {
-                first: 0,
-                length: 1,
-            },
+            layer_range: Range { first: 0, length: 1 },
         }
     }
 }

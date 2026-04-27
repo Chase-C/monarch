@@ -44,12 +44,16 @@ impl VulkanAllocator {
         instance: &Arc<InstanceShared>,
     ) -> Self {
         let mem_props = unsafe {
-            instance.instance
+            instance
+                .instance
                 .get_physical_device_memory_properties(handles.physical_device)
         };
 
         let memory_types = mem_props.memory_types[..mem_props.memory_type_count as _].into();
-        Self { device: handles.device.clone(), memory_types }
+        Self {
+            device: handles.device.clone(),
+            memory_types,
+        }
     }
 
     fn find_memorytype_index(
@@ -154,11 +158,10 @@ impl DeviceAllocator for VulkanAllocator {
                 _ => (false, alloc_info),
             };
 
-            let device_memory =
-                unsafe { self.device.allocate_memory(&alloc_info, None) }.map_err(|e| match e {
-                    vk::Result::ERROR_OUT_OF_DEVICE_MEMORY => AllocationError::OutOfMemory,
-                    e => AllocationError::Internal(format!("Unexpected error in vkAllocateMemory: {:?}", e)),
-                })?;
+            let device_memory = unsafe { self.device.allocate_memory(&alloc_info, None) }.map_err(|e| match e {
+                vk::Result::ERROR_OUT_OF_DEVICE_MEMORY => AllocationError::OutOfMemory,
+                e => AllocationError::Internal(format!("Unexpected error in vkAllocateMemory: {:?}", e)),
+            })?;
 
             (dedicated_allocation, device_memory)
         };

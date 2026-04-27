@@ -1,9 +1,6 @@
 //! glTF scene loading and asset creation.
 
-use monarch_assets::{
-    AssetHandle, AssetId, GltfMaterial, GltfVertex, PrimitiveData,
-    load_gltf_scene,
-};
+use monarch_assets::{AssetHandle, AssetId, GltfMaterial, GltfVertex, PrimitiveData, load_gltf_scene};
 use monarch_gpu as gpu;
 use monarch_rendering::mesh::{MeshInstance, VertexFormat};
 
@@ -64,8 +61,7 @@ pub fn load_scene<A: gpu::Api + 'static>(
     // Wrap each GltfMesh in a MeshInstance and create app-specific GPU buffers.
     let mut meshes = Vec::with_capacity(gltf_scene.meshes.len());
     for gltf_mesh in gltf_scene.meshes {
-        let instance = MeshInstance::new(gltf_mesh.mesh)
-            .with_transform(gltf_mesh.transform);
+        let instance = MeshInstance::new(gltf_mesh.mesh).with_transform(gltf_mesh.transform);
 
         let (model_buffer, model_gpu_ptr) = instance.create_model_buffer(rm)?;
         let vertex_gpu_ptr = instance.vertex_gpu_ptr(rm)?;

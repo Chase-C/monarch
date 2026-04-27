@@ -1,306 +1,369 @@
 # monarch-input Design
 
-## Table of Contents
+`monarch-input` is Monarch's action-mapping layer. It translates raw
+physical input into typed gameplay signals such as `Jump`, `Throttle`,
+`Movement`, and `Look`.
 
-- [Purpose](#purpose)
-- [Design Goals](#design-goals)
-- [Layering](#layering)
-- [Core Concepts](#core-concepts)
-  - [Signals](#signals)
-  - [Actions](#actions)
-  - [Bindings](#bindings)
-  - [Platform Abstraction](#platform-abstraction)
-    - [Provided adapters](#provided-adapters)
-  - [Input Contexts](#input-contexts)
-  - [Multi-Device and Local Multiplayer](#multi-device-and-local-multiplayer)
-  - [Action Events](#action-events)
-    - [Phase lifecycle](#phase-lifecycle)
-- [Binding System](#binding-system)
-  - [Sources](#sources)
-  - [The `Binding` Descriptor](#the-binding-descriptor)
-  - [Conditions: `.precondition()`, `.and()`, and `.after()`](#conditions-precondition-and-and-after)
-    - [`.precondition(source)` — prerequisite gate](#preconditionsource--prerequisite-gate)
-    - [`.and(binding)` — simultaneous chord](#andbinding--simultaneous-chord)
-    - [`.after(binding, window)` — sequential](#afterbinding-window--sequential)
-    - [Composability](#composability)
-  - [Modifiers](#modifiers)
-    - [Axis Processing](#axis-processing)
-    - [Timing](#timing)
-    - [General](#general)
-  - [Signal Resolution](#signal-resolution)
-    - [Multi-binding arbitration](#multi-binding-arbitration)
-  - [Composite Key Sources](#composite-key-sources)
-  - [Evaluation Order and Priority](#evaluation-order-and-priority)
-  - [Input Consumption](#input-consumption)
-  - [`ActionBuilder` and Registration](#actionbuilder-and-registration)
-    - [Disabling event emission](#disabling-event-emission)
-  - [Runtime Rebinding](#runtime-rebinding)
-    - [Adding and clearing bindings](#adding-and-clearing-bindings)
-    - [Inspecting and modifying bindings](#inspecting-and-modifying-bindings)
-    - [Listening for input](#listening-for-input)
-    - [Serialization](#serialization)
-- [Core API (sketch)](#core-api-sketch)
-  - [Initialization with default bindings](#initialization-with-default-bindings)
-  - [Activating contexts](#activating-contexts)
-  - [Polling signals](#polling-signals)
-  - [Action events](#action-events-1)
-  - [Input event ingestion](#input-event-ingestion-called-by-event-loop-owner)
-- [Dependencies](#dependencies)
-- [Implementation Phasing](#implementation-phasing)
-- [Test Strategy](#test-strategy)
-  - [Axis processing pipeline](#axis-processing-pipeline)
-  - [Timing modifier lifecycles](#timing-modifier-lifecycles)
-  - [Precondition behavior](#precondition-behavior)
-  - [Chord, consumption, and context interactions](#chord-consumption-and-context-interactions)
-  - [Sequence validation](#sequence-validation)
-  - [Multi-binding arbitration](#multi-binding-arbitration-1)
-  - [Derive macro expansion](#derive-macro-expansion)
-  - [Context switch timing](#context-switch-timing)
-  - [Listening mode state transitions](#listening-mode-state-transitions)
-  - [Threshold and timing interaction](#threshold-and-timing-interaction)
-  - [Composite key normalization](#composite-key-normalization)
-  - [Conflict detection](#conflict-detection)
-  - [Zero-input frames](#zero-input-frames)
-  - [InputSource adapter mapping coverage](#inputsource-adapter-mapping-coverage)
-  - [Serialization round-trip](#serialization-round-trip)
-  - [`hold_progress()` edge cases](#hold_progress-edge-cases)
-  - [Full headless integration](#full-headless-integration)
-- [Design Decisions](#design-decisions)
+Gameplay code should not know whether `Jump` came from Space, a mouse
+button, or a gamepad button. It should poll typed action values or react
+to action transitions.
 
-## Purpose
+## Overview
 
-`monarch-input` is the action mapping layer for Monarch applications.
-It translates raw physical input (key presses, mouse axes, gamepad
-buttons) into typed, game-meaningful **signals** that application code
-queries directly. The goal is to fully decouple game logic from
-physical input devices.
+The crate has two core runtime objects:
 
-The crate also provides concrete `InputSource` implementations for
-platform backends (winit, SDL3) behind feature flags, so the event
-loop owner can translate platform events into monarch-input's
-platform-agnostic `InputEvent` type without writing mapping code.
+- `InputState`: raw physical state for one logical input stream,
+  usually one player.
+- `InputMap<A>`: bindings, resolved action values, and action events
+  for one action enum `A`.
 
-## Design Goals
+Applications may create many maps for the same `InputState`, such as
+`gameplay`, `menu`, and `hud`. The application decides which maps are
+active each frame by choosing which maps receive events and ticks.
+Maps are independent: there is no built-in cross-map priority,
+consumption, layering, or registration.
 
-- **Signals, not buttons**: Game logic asks "is Jump active?" not "is
-  Space held?" Actions are typed signals — `bool`, `f32`,
-  `[f32; 2]` — not physical device concepts.
-- **Compile-time safety**: Actions are user-defined enums with a
-  derive macro. Signal types are associated at compile time.
-- **Runtime rebindable**: Default bindings are defined at
-  initialization, but can be changed at runtime for settings menus,
-  accessibility, and user preferences.
-- **Event-driven and pollable**: Signal changes emit action events
-  automatically. Game code can poll current values or drain events
-  — whichever suits the action.
-- **Input contexts**: Different game states (gameplay, menu,
-  dialogue) have different active binding sets. Context switches
-  are explicit.
-- **Multi-device**: A single action can be bound to keyboard, mouse,
-  and gamepad sources simultaneously. The binding layer resolves
-  them transparently.
-- **Platform-agnostic core, platform adapters behind feature flags**:
-  The core API depends only on `std`. Platform-specific `InputSource`
-  implementations are provided behind feature flags (`winit`, `sdl3`).
-- **Testable without a window**: Synthetic `InputEvent` values can be
-  injected to drive the action mapping system in headless tests.
-
-## Layering
-
-```
-Platform (winit / SDL3 / ...)
-    │
-    │  InputSource impl (provided by monarch-input behind feature flag)
-    ▼
-Event loop owner     Calls input_source.translate() → InputEvent
-    │
-    │  input_map.handle()  (one or more times per frame)
-    ▼
-InputMap<A>          Accumulates input events
-    │
-    │  input_map.end_frame(now)
-    ▼
-InputMap<A>          Resolves bindings → typed signals + action events
-    │
-    ▼
-Game code            Polls signals and/or drains action events
-```
-
-The event loop owner uses an `InputSource` to translate platform
-events into `InputEvent` values, feeds them into the `InputMap`,
-and calls `end_frame()` to resolve bindings and emit action events.
-Game code then queries the `InputMap` for signal values and events.
+The core API is platform-agnostic and depends only on `std`. Optional
+`winit` and `sdl3` adapters translate platform events into
+`monarch-input`'s `InputEvent` values.
 
 ## Core Concepts
 
-### Signals
+### Input flow
 
-A **signal** is a typed value that an action carries. It is the
-universal primitive of the input system. There are three signal
-types:
+For each platform input event, the application:
 
-- **`bool`** — discrete on/off. A key press produces `true`,
-  release produces `false`. Events fire on every transition.
-- **`f32`** — continuous scalar. **Unsigned** sources (gamepad
-  triggers, keys mapped to 0.0/1.0) produce values in [0.0, 1.0].
-  **Signed** sources (individual stick axes, mouse axes) produce
-  values in [-1.0, 1.0]. The source determines the default range;
-  `.clamp()` can override it.
-- **`[f32; 2]`** — two continuous values. A gamepad stick produces
-  signed values (each axis [-1.0, 1.0]). Composite key sources
-  (e.g., `Source::wasd()`) produce signed values per axis [-1.0,
-  1.0] via key-to-axis aggregation (see **Composite Key Sources**).
-  Mouse deltas are unbounded raw displacement (not clamped to any
-  range). The `.sensitivity()` modifier can scale them.
+1. translates it into an `InputEvent`,
+2. sends it to `InputState`,
+3. sends it to each active `InputMap`,
+4. ticks each active map once at the end of the frame,
+5. reads typed accessors and/or iterates action events.
 
-The signal type is a property of the action, not the physical input.
-The binding layer converts physical inputs into the action's signal
-type.
+```text
+Platform event
+    │
+    ▼
+InputSource::translate(...) -> Option<InputEvent>
+    │
+    ▼
+raw.handle(event)
+    │
+    ├─ gameplay.handle(&event, &raw)   if gameplay active
+    ├─ menu.handle(&event, &raw)       if menu active
+    └─ hud.handle(&event, &raw)        if hud active
 
-### Actions
+End of frame:
+    gameplay.tick(now, dt)
+    read gameplay accessors / gameplay.events()
+```
 
-An **action** is a user-defined enum variant with an associated
-signal type. Actions are defined with a derive macro:
+`InputState` is the authoritative physical snapshot. Maps consult it
+for held-state queries, preconditions, and level-source values while
+maintaining their own timing, chord, sequence, delta-accumulator, and
+event state.
+
+### Actions and signals
+
+Actions are user-defined enum variants annotated with an action kind.
+The action kind determines the signal type and binding family.
+
+| Attribute | Signal | Meaning |
+|---|---:|---|
+| `#[discrete]` | `bool` | binary active/inactive action |
+| `#[trigger]` | `f32` in `[0, 1]` | non-negative sustained intensity |
+| `#[axis(level)]` | `f32` in `[-1, 1]` | signed sustained intensity |
+| `#[axis(delta)]` | `f32` unbounded | per-frame displacement |
+| `#[vector(level)]` | `[f32; 2]` in `[-1, 1]` per axis | 2D sustained intensity |
+| `#[vector(delta)]` | `[f32; 2]` unbounded | 2D per-frame displacement |
+
+`level` and `delta` are intentionally different semantics:
+
+- **Level** sources report sustained bounded state: keys, buttons,
+  triggers, and sticks.
+- **Delta** sources report accumulated per-frame displacement: mouse
+  motion and scroll.
+
+Crossing between these families requires an explicit binding-level
+conversion with `.integrate()` or `.differentiate()` so the `dt`
+semantics are visible at the binding site.
+
+### Events
+
+Action events are transitional. They report action-level changes, not a
+per-frame stream of current state.
+
+```rust
+pub enum Phase {
+    Activated,
+    Deactivated,
+    Changed,
+}
+```
+
+- `Activated` / `Deactivated` are used by discrete actions.
+- `Changed` is used by continuous actions when the resolved value moves
+  by at least the effective threshold.
+- Current state is read through typed accessors.
+- Event emission can be disabled per action per map with
+  `.events(false)`.
+
+## Quickstart
 
 ```rust
 #[derive(InputActions)]
 enum Action {
-    #[signal(bool)]
-    Jump,
+    #[discrete]      Jump,
+    #[discrete]      Fire,
+    #[trigger]       Throttle,
+    #[vector(level)] Movement,
+    #[vector(delta)] Look,
+}
 
-    #[signal(bool)]
-    Fire,
+let mut raw = InputState::new();
 
-    #[signal(f32)]
-    Throttle,
+let mut gameplay = InputMap::<Action>::new(|m| {
+    m.jump()
+        .bind(Key(KeyCode::Space))
+        .bind(Gamepad(GamepadButton::South));
 
-    #[signal([f32; 2], rename = "movement")]
-    Move,
+    m.fire()
+        .bind(Mouse(MouseButton::Left))
+        .bind(GamepadTrigger::Right.to_discrete(0.5, 0.4));
 
-    #[signal([f32; 2])]
-    Look,
+    m.throttle()
+        .bind(GamepadTrigger::Left)
+        .bind(Key(KeyCode::W)); // Button -> Trigger widening
+
+    m.movement()
+        .bind(AxisSource2D::wasd().into().normalize())
+        .bind(GamepadStick::Left.into().dead_zone(0.1));
+
+    m.look()
+        .events(false)
+        .bind(DeltaSource2D::MouseDelta.into().sensitivity(2.0))
+        .bind(GamepadStick::Right.into().dead_zone(0.1).integrate());
+});
+
+// Per platform event:
+if let Some(event) = input_source.translate(&platform_event) {
+    raw.handle(event);
+    gameplay.handle(&event, &raw);
+}
+
+// End of frame:
+gameplay.tick(now, dt);
+
+if gameplay.jump_pressed() {
+    player.start_jump();
+}
+
+let movement = gameplay.movement();
+let look_delta = gameplay.look();
+```
+
+## Driving Input
+
+### Frame API
+
+```rust
+impl InputState {
+    pub fn new() -> Self;
+    pub fn handle(&mut self, event: InputEvent);
+    pub fn reset(&mut self);
+}
+
+impl<A: InputActions> InputMap<A> {
+    pub fn handle(&mut self, event: &InputEvent, state: &InputState);
+    pub fn tick(&mut self, now: Duration, dt: Duration);
+    pub fn sync(&mut self, state: &InputState);
+    pub fn clear_pending(&mut self);
+    pub fn events(&self) -> impl Iterator<Item = &A::Event>;
 }
 ```
 
-The optional `rename` attribute overrides the generated accessor
-and event variant names. This avoids Rust keyword collisions —
-without it, `Move` would generate `input.r#move()`. With
-`rename = "movement"`, the accessor becomes `input.movement()`
-and the event variant becomes `ActionEvent::Movement { .. }`.
+`now` and `dt` are supplied by the application. Both use the same epoch
+as `InputEvent::timestamp`. `Instant` does not appear in the public API.
+
+### Event ordering
+
+Events are processed in call order. Timestamps are metadata, not a
+reordering mechanism. Identical timestamps are valid and preserve call
+order.
+
+Maps must see events in the same order as `InputState`. The normal
+pattern is therefore:
+
+```rust
+raw.handle(event);
+for map in active_maps {
+    map.handle(&event, &raw);
+}
+```
+
+### Tick semantics
+
+`tick(now, dt)` is the frame boundary for a map. It:
+
+- advances timers,
+- expires chord and sequence windows,
+- resolves continuous bindings,
+- coalesces `Changed` events to at most one per action,
+- moves edge events produced during `handle()` into the public event
+  buffer,
+- resets per-frame delta accumulators,
+- refreshes accessor caches.
+
+Applications should read a map only after ticking it for the current
+frame.
+
+### Event buffers
+
+Maps maintain two event buffers:
+
+- a **pending** buffer populated during `handle()` and `sync()` by
+  edge-driven transitions,
+- a **public** buffer returned by `events()`.
+
+At the start of `tick()`, the public buffer is cleared. The map then
+moves pending events into the public buffer, emits timer-driven events,
+emits coalesced `Changed` events, and clears pending events.
+
+`events()` is non-destructive. Multiple systems may iterate it between
+ticks.
+
+Coalesced `Changed` events use the `now` passed to `tick()` as their
+timestamp. Direct edge events use the triggering `InputEvent` timestamp.
+Timer-driven events use the `now` of the tick that fires them.
+
+### Reset and synchronization
+
+`InputState::reset()` clears held physical state and listening state. It
+is used for focus loss or any situation where physical state should be
+discarded.
+
+Because maps keep edge-driven state, raw reset must be made visible to
+active maps:
+
+```rust
+raw.reset();
+for map in active_maps {
+    map.sync(&raw);
+}
+for map in active_maps {
+    map.tick(now, dt);
+}
+```
+
+`sync(&raw)` reevaluates bindings against the current raw snapshot and
+queues any resulting action transitions. After a raw reset, this lets
+previously active actions emit `Deactivated` during the next tick.
+
+`InputMap::clear_pending()` has narrower semantics. It clears pending
+holds, taps, double-taps, sequences, chord windows, and deferred chord
+queues. It does not clear raw physical state, resolved action values,
+previous-frame values, or the public event buffer. Use it when a map is
+reactivated after skipping events and should forget partial gestures
+without forcing held actions to neutral.
+
+### Active and inactive maps
+
+A map is active for a frame if the application forwards events to it
+and ticks it at frame end.
+
+If a map stops receiving events, its edge-driven state may become stale:
+pending taps, partial sequences, and half-formed chords may no longer
+match user intent. Call `clear_pending()` before reactivating such a
+map unless preserving that pending state is deliberate.
+
+Plain held-state checks and preconditions observe the current
+`InputState` snapshot on the next event because they query `InputState`
+directly. `.integrate()` bindings use only ticks in which the map was
+active; missed frames do not back-fill motion.
+
+## Actions and Generated API
+
+### Defining actions
+
+```rust
+#[derive(InputActions)]
+enum Action {
+    #[discrete]      Jump,
+    #[discrete]      Fire,
+    #[trigger]       Throttle,
+    #[axis(level)]   Steering,
+    #[axis(delta)]   Zoom,
+    #[vector(level)] Movement,
+    #[vector(delta)] Look,
+}
+```
+
+The `(level)` / `(delta)` suffix is mandatory on `axis` and `vector`.
+`#[discrete]` and `#[trigger]` have no delta counterpart and therefore
+carry no suffix.
+
+Variant names must produce valid snake_case Rust method names. If a
+variant would become a keyword after snake-casing, choose a different
+variant name, such as `Movement` instead of `Move`.
+
+### Generated surface
 
 The derive macro generates:
 
-1. The `InputActions` trait implementation, which encodes the signal
-   type for each variant.
-2. A companion **event enum** (`ActionEvent`) where each variant
-   carries typed `value` and `prev` fields matching the action's
-   signal type.
-3. An internal **storage struct** with a concrete typed field per
-   action, used by `InputMap` to store current signal values. This
-   is never exposed in the public API — it exists so that signal
-   storage is fully typed with zero indirection.
-4. An **extension trait** (e.g., `ActionAccessors`) with typed
-   accessor methods, plus a blanket `impl ActionAccessors for
-   InputMap<Action>` block. This is how methods like `input.jump()`
-   attach to the generic `InputMap<A>` — the macro generates the
-   trait and its implementation in the user's crate, which is valid
-   because the trait is local. Callers must import the trait (or
-   use a glob import of the crate prelude) to access the typed
-   methods.
+- an `InputActions` implementation,
+- typed storage for action values,
+- a companion event enum named by appending `Event`,
+- an accessor trait implemented for `InputMap<Action>`,
+- per-action `MapBuilder` methods such as `m.jump()` and `m.look()`.
+
+Illustrative generated API:
 
 ```rust
-// Generated by #[derive(InputActions)] on `Action`:
 pub trait ActionAccessors {
     fn jump(&self) -> bool;
-    fn fire(&self) -> bool;
+    fn jump_pressed(&self) -> bool;
+    fn jump_released(&self) -> bool;
+
     fn throttle(&self) -> f32;
     fn movement(&self) -> [f32; 2];
-    fn look(&self) -> [f32; 2];
-
-    // Per-axis accessors for 2D signals
     fn movement_x(&self) -> f32;
     fn movement_y(&self) -> f32;
-    fn look_x(&self) -> f32;
-    fn look_y(&self) -> f32;
+    fn movement_magnitude(&self) -> f32;
 
-    // Hold progress for any action (returns 0.0
-    // if no hold binding is active)
-    fn hold_progress(&self, action: Action) -> f32;
+    fn look(&self) -> [f32; 2];
 }
 
-impl ActionAccessors for InputMap<Action> {
-    fn jump(&self) -> bool {
-        self.storage::<Action>().jump
-    }
-    // ...
+impl<'a> MapBuilder<'a, Action> {
+    pub fn jump(&mut self)     -> ButtonActionBuilder<'_, Action>;
+    pub fn throttle(&mut self) -> TriggerActionBuilder<'_, Action>;
+    pub fn movement(&mut self) -> Axis2DActionBuilder<'_, Action>;
+    pub fn look(&mut self)     -> Delta2DActionBuilder<'_, Action>;
 }
 ```
 
-Accessor names are the **snake_case** form of the variant name, or
-the `rename` value if provided (e.g., `Move` with
-`rename = "movement"` → `input.movement()`).
+The accessor trait is generated in the user's crate, so callers must
+import it, or a prelude that re-exports it, to call `input.jump()`.
 
-The `InputActions` trait includes an associated type
-`type Storage: Default` that the macro sets to the generated
-storage struct. `InputMap<A: InputActions>` stores `A::Storage`
-directly as a field — no indirection, no `Any`-based downcasting.
-This is how the typed accessor methods reach signal values: the
-extension trait's `impl ActionAccessors for InputMap<Action>`
-casts `self.storage` (which is `A::Storage`) to the concrete
-generated struct and reads its fields. Because the storage type
-is an associated type, the compiler monomorphizes `InputMap` per
-action enum with full type information — zero-cost.
+`InputMap<A>` stores `A::Storage` directly. Normal typed access does not
+use a runtime `SignalValue` enum or `Any` dispatch.
 
-All generated types inherit the **visibility modifier** of the
-source action enum. If the user writes `pub(crate) enum Action`,
-the macro generates `pub(crate) enum ActionEvent`,
-`pub(crate) trait ActionAccessors`, and a `pub(crate)` storage
-struct. This prevents leaking private types or breaking
-cross-module access.
+For `#[discrete]` actions, `_pressed()` and `_released()` return `true`
+when the corresponding `Activated` or `Deactivated` event was emitted
+for the current tick.
 
-### Bindings
+## Raw Input and Platform Abstraction
 
-A **binding** maps a physical input source to an action. Bindings
-are configured through the `Binding` descriptor described in the
-**Binding System** section below. Default bindings are defined at
-initialization and are mutable at runtime for rebinding support.
-
-### Platform Abstraction
-
-`monarch-input` defines its own platform-agnostic physical input
-vocabulary: `KeyCode`, `MouseButton`, `GamepadButton`,
-`GamepadAxis`, etc. These are monarch-input's own enums — not
-re-exports of winit or SDL3 types. This ensures the public API is
-stable regardless of which platform backend is in use.
-
-The initial set covers common inputs (alphanumerics, modifiers,
-arrows, standard gamepad layout). An `Other(u32)` variant on each
-enum provides an escape hatch for unusual inputs without requiring
-monarch-input updates.
-
-The `InputSource` trait bridges platform-specific event types into
-this vocabulary:
+`monarch-input` defines its own physical input vocabulary:
+`KeyCode`, `MouseButton`, `GamepadButton`, `GamepadAxisKind`, and
+related enums. These are not re-exports of backend types. Each enum has
+an `Other(u32)` escape hatch for uncommon backend-specific values.
 
 ```rust
-/// Defined in monarch-input. Implemented per platform behind
-/// feature flags.
 pub trait InputSource {
-    /// The platform's native event type.
     type Event;
 
-    /// Translate a platform event into an InputEvent.
-    /// Returns None if the event isn't input-related.
     fn translate(&self, event: &Self::Event) -> Option<InputEvent>;
 }
-```
 
-`InputEvent` is a struct pairing a timestamp with a physical input
-kind. The timestamp is a `Duration` since application start (or
-another fixed epoch chosen by the event loop owner), avoiding
-`Instant` for portability. Every input event always carries a
-timestamp.
-
-```rust
 pub struct InputEvent {
     pub kind: InputEventKind,
     pub timestamp: Duration,
@@ -309,8 +372,8 @@ pub struct InputEvent {
 pub enum InputEventKind {
     Key { code: KeyCode, pressed: bool },
     MouseButton { button: MouseButton, pressed: bool },
-    MouseMotion { dx: f64, dy: f64 },
-    Scroll { dx: f64, dy: f64 },
+    MouseMotion { dx: f32, dy: f32 },
+    Scroll { dx: f32, dy: f32 },
     GamepadButton { gamepad: GamepadId, button: GamepadButton, pressed: bool },
     GamepadAxis { gamepad: GamepadId, axis: GamepadAxisKind, value: f32 },
     GamepadConnected { gamepad: GamepadId },
@@ -318,1447 +381,738 @@ pub enum InputEventKind {
 }
 ```
 
-#### Provided adapters
+`MouseMotion` and `Scroll` are unbounded per-event displacement.
+`GamepadAxis` is bounded sustained level state.
 
-Concrete `InputSource` implementations are provided behind feature
-flags:
+An `InputState` represents one logical player's raw input stream.
+Gamepad IDs appear in `InputEvent`; routing gamepad events to the
+correct player-owned `InputState` is the application's responsibility.
+Source values inside maps do not carry player IDs.
+
+Feature-gated adapters:
 
 ```toml
-# Cargo.toml
 [features]
 default = []
 winit = ["dep:winit"]
-sdl3  = ["dep:sdl3"]
+sdl3 = ["dep:sdl3"]
+serde = ["dep:serde"]
 ```
 
-```rust
-// Provided by monarch-input behind the "winit" feature flag
-#[cfg(feature = "winit")]
-pub struct WinitInputSource {
-    app_start: Instant,
-}
+`winit` does not expose per-event timestamps, so the provided adapter
+synthesizes them from `Instant::now() - app_start`. Backends that do
+provide timestamps can map them into the application-chosen epoch.
 
-#[cfg(feature = "winit")]
-impl WinitInputSource {
-    pub fn new(app_start: Instant) -> Self {
-        Self { app_start }
-    }
-}
+## Sources and Bindings
 
-#[cfg(feature = "winit")]
-impl InputSource for WinitInputSource {
-    type Event = winit::event::WindowEvent;
+### Source families
 
-    fn translate(&self, event: &Self::Event) -> Option<InputEvent> {
-        let kind = match event {
-            WindowEvent::KeyboardInput { event, .. } => {
-                InputEventKind::Key {
-                    code: map_winit_keycode(event.physical_key),
-                    pressed: event.state.is_pressed(),
-                }
-            }
-            WindowEvent::MouseInput { button, state, .. } => {
-                InputEventKind::MouseButton {
-                    button: map_winit_mouse_button(*button),
-                    pressed: state.is_pressed(),
-                }
-            }
-            // ...
-            _ => return None,
-        };
-        // winit does not provide per-event timestamps — synthesize
-        // from wall clock. Precision is sub-millisecond in practice.
-        Some(InputEvent {
-            kind,
-            timestamp: Instant::now() - self.app_start,
-        })
-    }
-}
-```
+Sources are split by physical character.
 
-Users with custom platform integrations can implement `InputSource`
-themselves, or bypass it entirely and construct `InputEvent` values
-directly.
+| Family | Range | Semantic | Physical examples |
+|---|---|---|---|
+| `ButtonSource` | binary | level | keys, mouse buttons, gamepad buttons, thresholded sources |
+| `TriggerSource` | `[0, 1]` | level | gamepad triggers, widened buttons |
+| `AxisSource1D` | `[-1, 1]` | level | stick axes, composed positive/negative inputs |
+| `AxisSource2D` | `[-1, 1]` per axis | level | sticks, WASD, arrows |
+| `DeltaSource1D` | unbounded | delta | mouse axis, scroll axis |
+| `DeltaSource2D` | unbounded | delta | mouse motion, scroll vector |
 
-### Input Contexts
+Common constructors and helpers:
 
-An **input context** is a named set of action bindings. Only active
-contexts are evaluated each frame. Contexts have a priority order
-— higher-priority contexts can consume inputs so lower ones don't
-see them.
+| API | Result |
+|---|---|
+| `ButtonSource::Key(code)` | binary key source |
+| `ButtonSource::Mouse(button)` | binary mouse-button source |
+| `ButtonSource::Gamepad(button)` | binary gamepad-button source |
+| `TriggerSource::trigger(trigger)` | gamepad trigger |
+| `AxisSource1D::stick_axis(stick, axis)` | one signed stick axis |
+| `AxisSource1D::axis(pos, neg)` | signed axis from two trigger-like inputs |
+| `AxisSource2D::stick(stick)` | 2D gamepad stick |
+| `AxisSource2D::vector(x, y)` | 2D level vector from two 1D axes |
+| `AxisSource2D::wasd()` | `D/A` for X, `W/S` for Y |
+| `AxisSource2D::arrows()` | arrow-key movement |
+| `DeltaSource1D::MouseAxis(axis)` | one mouse-motion axis |
+| `DeltaSource1D::ScrollAxis(axis)` | one scroll axis |
+| `DeltaSource2D::MouseDelta` | 2D mouse motion |
+| `DeltaSource2D::Scroll` | 2D scroll |
+| `DeltaSource2D::vector(x, y)` | 2D delta vector from two delta axes |
 
-Examples:
-- `"gameplay"` — movement, camera, fire, jump
-- `"menu"` — navigate, select, back
-- `"dialogue"` — advance, skip
-
-The application activates/deactivates contexts as game state
-changes. Context switches take effect at the next `end_frame()`
-call — see **Activating contexts** in the API sketch below.
-
-Context identifiers are `ContextId` values — a newtype wrapping
-`&'static str` with a `const` constructor:
+`Axis` is the 1D selector used by mouse, scroll, and stick axes:
 
 ```rust
-pub struct ContextId(&'static str);
-
-impl ContextId {
-    pub const fn new(name: &'static str) -> Self {
-        Self(name)
-    }
-}
-
-// Usage: define contexts as constants
-const GAMEPLAY: ContextId = ContextId::new("gameplay");
-const MENU: ContextId = ContextId::new("menu");
-```
-
-The `const` constructor ensures context identifiers are
-compile-time values, preventing accidental use of dynamic
-strings. While this does not fully prevent typos across modules,
-it encourages centralizing context definitions as named constants
-— a typo in a constant name is a compile error. All APIs that
-accept context identifiers (`set_active()`, `bind()`,
-`clear_bindings()`, etc.) take `ContextId` rather than `&str`.
-
-### Multi-Device and Local Multiplayer
-
-`Source` variants do not carry a device ID — a
-`GamepadButton(South)` binding fires regardless of which gamepad
-pressed it. This is intentional: a single `InputMap` represents
-one logical player's input, not one physical device.
-
-For local multiplayer, the application instantiates **one
-`InputMap` per player**. The event loop owner routes `InputEvent`
-values to the correct `InputMap` based on `GamepadId` (or
-keyboard vs. gamepad assignment):
-
-```rust
-// Event loop routes by device
-match event.kind {
-    InputEventKind::GamepadButton { gamepad, .. }
-    | InputEventKind::GamepadAxis { gamepad, .. } => {
-        if let Some(player) = player_for_gamepad(gamepad) {
-            player.input.handle(event);
-        }
-    }
-    // Keyboard/mouse → player 1 (or configurable)
-    _ => player1.input.handle(event),
-}
-```
-
-This keeps `InputMap` simple (no internal device routing) and
-gives the application full control over device-to-player
-assignment, which varies by game (some allow keyboard + gamepad
-co-op, others restrict it).
-
-### Action Events
-
-Whenever a signal's value changes, the system emits an action event.
-Action events are accumulated per frame and drained by game code.
-This provides a reactive interface without polling.
-
-The derive macro generates a companion event enum where each variant
-carries its typed signal payload directly. No runtime type erasure
-or unwrapping is needed — the signal type is encoded in the variant.
-Each variant carries a `timestamp`:
-
-```rust
-// Given the Action enum above, the macro generates:
-enum ActionEvent {
-    Jump { value: bool, prev: bool, timestamp: Duration },
-    Fire { value: bool, prev: bool, timestamp: Duration },
-    Throttle { value: f32, prev: f32, timestamp: Duration },
-    Movement { value: [f32; 2], prev: [f32; 2], timestamp: Duration },
-    Look { value: [f32; 2], prev: [f32; 2], timestamp: Duration },
-}
-```
-
-Note that `Move` generates `Movement` due to the `rename` attribute.
-
-The `timestamp` is propagated from the `InputEvent` that triggered
-the signal change.
-
-The generated event enum is named by appending `Event` to the
-user's action enum name (e.g., `Action` → `ActionEvent`).
-
-Events are strictly **transitional** — they fire only on state
-changes, never continuously. This keeps the event queue sparse
-and preserves the separation between event-driven (transitions)
-and pollable (continuous state) interfaces. For actions consumed
-exclusively via polling (e.g., mouse-driven camera look), event
-emission can be disabled entirely — see **Disabling event
-emission** under **ActionBuilder and Registration**.
-
-```rust
-// Bool binding lifecycle:
-// Frame N (press):   Jump { value: true,  prev: false }
-// Frame M (release): Jump { value: false, prev: true  }
-
-// f32 binding (gamepad trigger):
-// Frame N (press):   Throttle { value: 0.3, prev: 0.0 }
-// Frame N+1:         Throttle { value: 0.7, prev: 0.3 }
-// Frame N+2:         Throttle { value: 0.0, prev: 0.7 }
-```
-
-Transitions are self-evident from the `value` and `prev` fields
-— `prev: false, value: true` is activation, the reverse is
-deactivation.
-
-Game code drains action events for the frame and pattern-matches
-on the variant:
-
-```rust
-for event in input.events() {
-    match event {
-        ActionEvent::Jump { value: true, .. } => {
-            self.player.start_jump();
-        }
-        ActionEvent::Movement { value, .. } => {
-            self.player.set_move_dir(value);
-        }
-        _ => {}
-    }
-}
-```
-
-For `bool` signals, events fire on `false → true` and `true → false`
-transitions. For `f32` and `[f32; 2]` signals, events fire when the
-value changes (subject to epsilon/threshold configuration).
-
-#### Phase lifecycle
-
-All event variants include a `phase: Phase` field that communicates
-the binding's lifecycle state:
-
-```rust
-pub enum Phase {
-    /// The binding's trigger was just activated (pressed).
-    /// Only emitted for bindings with timing modifiers.
-    Started,
-    /// The binding's timing condition was met (e.g., hold
-    /// duration reached). For bindings without timing modifiers,
-    /// this is the only phase emitted — on both activation and
-    /// deactivation.
-    Completed,
-    /// The trigger was released before the timing condition
-    /// was met (e.g., released during a hold wind-up).
-    /// Only emitted for bindings with timing modifiers.
-    Canceled,
-}
-```
-
-The three-phase lifecycle (`Started`, `Completed`, `Canceled`) is
-reserved for bindings **with** timing modifiers. These phases
-mark transition points in the timing state machine:
-
-```rust
-// .hold(500ms) phase lifecycle:
-// Frame 1 (press):     Started    — begin charge animation
-// Frame N (500ms):     Completed  — execute heavy attack
-// (if released early): Canceled   — abort charge
-```
-
-For bindings **without** timing modifiers, only `Completed` is
-emitted — on activation and on deactivation. This keeps game
-code for non-timed actions simple.
-
-For continuous state during a hold wind-up (e.g., updating a
-charge bar every frame), **poll** instead of draining events:
-
-```rust
-// Polling: returns 0.0..=1.0 based on hold elapsed / duration
-let progress: f32 = input.hold_progress(Action::HeavyAttack);
-self.ui.set_charge_bar(progress);
-```
-
-`hold_progress()` returns `0.0` when not held, ramps linearly
-to `1.0` at the hold threshold, and stays at `1.0` while the
-hold condition is satisfied. It is available for any action via
-the generated extension trait as `input.hold_progress(action)`.
-If the action has no active `.hold()` binding, it returns `0.0`.
-The progress is computed as `clamp(elapsed / hold_duration, 0.0,
-1.0)`, where `elapsed` is the difference between the original
-press event's timestamp and the `now` value passed to
-`end_frame()`.
-
-## Binding System
-
-Bindings connect physical input sources to actions. The binding
-system is built on a single composable primitive — the `Binding`
-descriptor — which unifies simple bindings, chords, sequences,
-and timing conditions into one model.
-
-### Sources
-
-A **source** identifies a physical input. Sources are values of
-the `Source` enum, expressed in monarch-input's platform-agnostic
-vocabulary (see **Platform Abstraction** above):
-
-```rust
-pub enum Source {
-    /// A keyboard key.
-    Key(KeyCode),
-    /// A mouse button.
-    MouseButton(MouseButton),
-    /// Mouse motion (2D delta).
-    MouseDelta,
-    /// A single axis of mouse motion.
-    MouseAxis(Axis),
-    /// Scroll wheel (2D delta).
-    Scroll,
-    /// A single axis of scroll.
-    ScrollAxis(Axis),
-    /// A gamepad button.
-    GamepadButton(GamepadButton),
-    /// A single gamepad axis (trigger, one stick axis).
-    GamepadAxis(GamepadAxisKind),
-    /// Both axes of a gamepad stick (2D).
-    GamepadStick(GamepadStick),
-    /// Multiple keys composed into a 2D signal.
-    CompositeKeys(CompositeKeysMap),
-}
-
 pub enum Axis { X, Y }
 ```
 
-The binding layer converts source values into the action's signal
-type automatically. A `Key` source produces `true`/`false` for a
-`bool` action, `0.0`/`1.0` for an `f32` action, etc. Invalid
-conversions (e.g., binding a `Key` directly to an `[f32; 2]`
-action without axis composition) are caught at bind time.
-
-`Source` implements `Into<Binding>`, so a bare source can be
-passed anywhere a `Binding` is expected. This keeps simple cases
-free of boilerplate.
-
-**Mouse delta and framerate**: `MouseDelta` and `MouseAxis`
-provide **raw accumulated deltas** for the frame — the sum of
-all `MouseMotion` events received since the last `end_frame()`.
-These values are **displacement**, not velocity — they represent
-how far the mouse moved, not how fast. At higher framerates, each
-frame accumulates less displacement, but the total displacement
-over any time period sums to the same physical distance regardless
-of frame count.
-
-For camera rotation, the standard approach is to treat the delta
-directly as angular displacement: `rotation_angle = delta *
-sensitivity`. This is inherently framerate-independent because
-the sum of per-frame deltas equals the total physical motion. Do
-**not** multiply mouse deltas by `dt` — that would make camera
-sensitivity inversely proportional to framerate.
-
-`InputMap` does not normalize mouse deltas. The `.sensitivity()`
-modifier scales the raw delta but does not change this contract.
-`end_frame()` resets the mouse delta and scroll accumulators to
-zero.
-
-### The `Binding` Descriptor
-
-A `Binding` is a self-contained value that fully describes how a
-physical input maps to an action signal. It consists of:
-
-- A **trigger** — the source that drives the signal value.
-- Zero or more **preconditions** — sources that must be active
-  when the trigger fires (checked against current physical state).
-- Zero or more **conditions** — chords (`.and()`) and sequences
-  (`.after()`) that participate in the binding's lifecycle.
-- Optional **modifiers** — axis processing, timing, and
-  consumption settings.
-
-`Binding::new(source)` creates a binding with the given source
-as its trigger. Modifiers and conditions are chained onto it:
-
-```rust
-Binding::new(MouseDelta)
-    .sensitivity(2.0)
-
-Binding::new(GamepadStick(GamepadStick::Right))
-    .dead_zone(0.1)
-    .curve(AxisCurve::Quadratic)
-```
-
-### Conditions: `.precondition()`, `.and()`, and `.after()`
-
-Conditions compose bindings. There are three condition types,
-distinguished by **when** and **how** the condition is evaluated:
-
-- `.precondition(source)` — the source must already be active
-  when the trigger fires. A point-in-time check against current
-  physical input state.
-- `.and(binding)` — the condition must be simultaneously active
-  with the trigger. Press order does not matter.
-- `.after(binding, window)` — the condition must have completed
-  before the trigger, within a time window.
-
-Both `.and()` and `.after()` accept `impl Into<Binding>`, so
-conditions can be bare sources for simple cases or full `Binding`
-descriptors with their own timing and modifiers.
-
-#### `.precondition(source)` — prerequisite gate
-
-The source must be **already active** when the trigger fires.
-Unlike `.and()`, press order matters — the precondition must be
-satisfied *before* the trigger activates. This models modifier
-keys and ambient state that gates a binding without being part
-of the gesture itself:
-
-```rust
-// Ctrl+W — Ctrl must be held before W is pressed
-Binding::new(Key(KeyCode::W))
-    .precondition(Key(KeyCode::ControlLeft))
-
-// Ctrl+Shift+S — multiple preconditions compose freely
-Binding::new(Key(KeyCode::S))
-    .precondition(Key(KeyCode::ControlLeft))
-    .precondition(Key(KeyCode::ShiftLeft))
-```
-
-Preconditions take a `Source`, not a `Binding` — they cannot
-carry timing modifiers or their own conditions. They are pure
-predicates: "is this source active right now?"
-
-**Context independence**: Because preconditions check current
-physical input state rather than tracking activation history,
-they work correctly across context switches. If `Ctrl` is held
-when a context activates, bindings gated on
-`.precondition(Key(ControlLeft))` are immediately available —
-it does not matter when or why `Ctrl` was pressed:
-
-```rust
-// Menu context activates while Ctrl is already held.
-// Pressing W immediately fires this binding.
-ctx.action(Action::CloseTab)
-    .bind(Binding::new(Key(KeyCode::W))
-        .precondition(Key(KeyCode::ControlLeft)));
-```
-
-Preconditions are checked each time the binding's trigger is
-evaluated, gating the entire binding progression. If a
-precondition becomes unsatisfied mid-sequence (e.g., Ctrl is
-released during a double-tap), the sequence fails:
-
-```rust
-// Double-tap W while Ctrl is held — if Ctrl is released
-// between the two taps, the double-tap does not complete.
-Binding::new(Key(KeyCode::W))
-    .double_tap(Duration::from_millis(300))
-    .precondition(Key(KeyCode::ControlLeft))
-```
-
-#### `.and(binding)` — simultaneous chord
-
-All chord members must be **simultaneously active** for the
-binding to fire. Press order does not matter — the chord is
-satisfied when all members are held at the same time, regardless
-of which was pressed first. This models compound actions where
-every input is a deliberate part of the gesture:
-
-```rust
-// Shift+Click heavy attack — press Shift then Click,
-// or Click then Shift, both work.
-Binding::new(MouseButton(MouseButton::Left))
-    .and(Key(KeyCode::ShiftLeft))
-
-// Three-key chord
-Binding::new(MouseButton(MouseButton::Left))
-    .and(Key(KeyCode::ControlLeft))
-    .and(Key(KeyCode::ShiftLeft))
-```
-
-**Context scoping**: Unlike preconditions, chord state is scoped
-to the binding's context lifecycle. If `Shift` was held for
-unrelated reasons in a previous context, activating a new context
-with a `Shift+Click` chord requires re-pressing `Shift` — the
-held state from the prior context does not carry over. This
-prevents accidental chord activation from stale input that was
-intended for a different context.
-
-**Choosing between `.precondition()` and `.and()`**: Use
-`.precondition()` for modifier keys and ambient state (Ctrl, Alt,
-Shift as keyboard modifiers) — situations where the key is held
-as background context and the user expects it to work regardless
-of when it was pressed. Use `.and()` for compound gestures where
-every input is an intentional part of the action (Shift+Click for
-heavy attack, two buttons pressed together for a combo) — the
-inputs form a single deliberate interaction.
-
-#### `.after(binding, window)` — sequential
-
-The condition must have been **completed** within `window`
-before the trigger fires. The time window is a parameter of
-`.after()` itself, keeping each sequential condition
-self-contained — important when multiple `.after()` conditions
-have different windows:
-
-```rust
-// Press South after West within 500ms → dive attack
-Binding::new(GamepadButton(GamepadButton::South))
-    .after(GamepadButton(GamepadButton::West), Duration::from_millis(500))
-
-// Hold heavy attack after a quick parry → riposte
-Binding::new(MouseButton(MouseButton::Left))
-    .hold(Duration::from_millis(400))
-    .after(
-        Binding::new(MouseButton(MouseButton::Right))
-            .tap(Duration::from_millis(150)),
-        Duration::from_millis(600),
-    )
-```
-
-Sequences are **lenient** by default — unrelated physical inputs
-between the condition and the trigger do not invalidate the
-sequence. This fits the common case (e.g., double-tap W to sprint
-should not break because A was pressed in between).
-
-For fighting-game-style combos where intermediate inputs should
-invalidate the chain, `.strict()` opts in to strict sequence
-validation. Any physical input that does not match the next
-expected step in the sequence flushes the window:
-
-```rust
-// Lenient (default): A, C, B still fires
-Binding::new(Key(KeyCode::B))
-    .after(Key(KeyCode::A), Duration::from_millis(500))
-
-// Strict: A, C, B does NOT fire — C interrupts the sequence
-Binding::new(Key(KeyCode::B))
-    .after(Key(KeyCode::A), Duration::from_millis(500))
-    .strict()
-```
-
-#### Composability
-
-All three condition types compose freely with each other and
-with timing modifiers. `.and()` and `.after()` accept
-`Into<Binding>`, so any binding can be a condition of another
-binding. `.precondition()` accepts a `Source` and gates the
-entire binding progression:
-
-```rust
-// Precondition + timing: double-tap W while Ctrl is held
-Binding::new(Key(KeyCode::W))
-    .double_tap(Duration::from_millis(300))
-    .precondition(Key(KeyCode::ControlLeft))
-
-// Chord + timing: double-tap W as a simultaneous gesture
-// with Shift (press order doesn't matter)
-Binding::new(Key(KeyCode::W))
-    .double_tap(Duration::from_millis(300))
-    .and(Key(KeyCode::ShiftLeft))
-
-// Precondition + sequence: Ctrl held, then A → B
-Binding::new(Key(KeyCode::B))
-    .after(Key(KeyCode::A), Duration::from_millis(500))
-    .precondition(Key(KeyCode::ControlLeft))
-
-// Sequence of two chords within a window
-Binding::new(Key(KeyCode::B))
-    .and(Key(KeyCode::ShiftLeft))
-    .after(
-        Binding::new(Key(KeyCode::A))
-            .and(Key(KeyCode::ShiftLeft)),
-        Duration::from_millis(500),
-    )
-```
-
-### Modifiers
-
-Modifiers configure how a binding's raw source value is processed
-before it becomes the action's signal. All modifiers are methods
-on `Binding`.
-
-#### Axis Processing
-
-Available on bindings whose trigger produces continuous values
-(`f32` or `[f32; 2]`):
-
-| Modifier | Summary |
-|---|---|
-| `.dead_zone(f32)` | Remapping dead zone. Radial for `[f32; 2]`. |
-| `.dead_zone_per_axis(f32)` | Per-axis remapping dead zone for `[f32; 2]`. |
-| `.outer_dead_zone(f32)` | Upper remapping threshold. Compensates for worn sticks. |
-| `.sensitivity(f32)` | Multiplier applied to the source value. |
-| `.curve(AxisCurve)` | Response curve: `Linear`, `Quadratic`, `Logarithmic`. |
-| `.invert()` | Negate the axis value. `.invert_x()` / `.invert_y()` for individual axes. |
-| `.clamp(f32, f32)` | Hard clamp to bounds. No remapping. |
-| `.normalize()` | Clamp `[f32; 2]` vector length to 1.0. |
-
-Processing order: dead zone → outer dead zone → curve →
-sensitivity → invert → clamp → normalize.
-
-**Dead zones** use **remapping**, not hard cutoffs. Values below
-the threshold produce `0.0`; values at or above are smoothly
-remapped so the live range fills `[0.0, 1.0]` (unsigned) or
-`[-1.0, 1.0]` (signed):
-
-- **Unsigned `f32`**: `output = (value - threshold) / (1.0 - threshold)`
-- **Signed `f32`**: the absolute value is remapped using the
-  formula above, and the sign is preserved.
-- **`[f32; 2]` (`.dead_zone()`)**: **Radial** — the vector
-  magnitude is remapped and the direction is preserved. This
-  avoids the diamond-shaped movement artifact of per-axis dead
-  zones.
-- **`[f32; 2]` (`.dead_zone_per_axis()`)**: Each axis is
-  independently remapped using the signed `f32` formula. Use
-  when radial behavior is not desired.
-
-**Outer dead zone** also remaps. Values above the threshold
-produce `1.0` (or `-1.0` for the negative end of signed axes).
-The live range between the inner and outer thresholds is remapped
-to `[0.0, 1.0]`: `output = (value - inner) / (outer - inner)`.
-This compensates for worn gamepad sticks that physically max out
-below `1.0` (e.g., `.dead_zone(0.1).outer_dead_zone(0.9)` remaps
-`[0.1, 0.9]` → `[0.0, 1.0]`).
-
-**Curve** is applied to the remapped value after dead zone
-processing. `Linear` (default) passes through unchanged.
-`Quadratic` squares the value (preserving sign), giving finer
-control at low deflections. `Logarithmic` provides the inverse
-— more sensitivity at low deflections, less at high.
-
-**Clamp** is a **hard clamp** — values outside the range are
-capped to the bounds with no remapping. Default is `[0.0, 1.0]`
-for unsigned, `[-1.0, 1.0]` for signed axes. Useful for
-constraining output after `.sensitivity()` scaling (e.g.,
-sensitivity of `2.0` with `.clamp(-1.0, 1.0)` chops excess
-rather than compressing the curve).
-
-**Normalize** clamps the `[f32; 2]` vector length to a maximum
-of `1.0`, preventing diagonal overshoot (e.g., W+D producing
-magnitude ~1.41). Applied after all other processing.
-
-#### Timing
-
-Timing modifiers add temporal conditions to the binding's trigger.
-They use `InputEvent` timestamps, so timing is based on when the
-physical input occurred, not when `end_frame()` runs.
-
-| Modifier | Summary |
-|---|---|
-| `.hold(Duration)` | Fires after the trigger is held for at least the duration. |
-| `.tap(Duration)` | Fires on release if held for less than the duration. |
-| `.double_tap(Duration)` | Fires when the trigger is pressed twice within the duration. |
-
-**`.hold(Duration)`** — Fires only after the trigger has been
-held continuously for at least the duration. Deactivates on
-release. **Phases**: `Started` on the initial press (begin
-charge animation, etc.), `Completed` when the hold duration
-elapses (execute the action), `Canceled` if released before the
-duration is reached (abort charge). On release **after** the
-hold was satisfied, a second `Completed` is emitted to signal
-deactivation (the signal transitions from active to default).
-
-**`.tap(Duration)`** — Fires on release, but only if the trigger
-was held for less than the duration. Complement of `.hold()`.
-**Phases**: `Started` on the initial press, `Completed`
-on release if the press duration was shorter than the threshold
-(execute the action), `Canceled` on release if the press duration
-exceeded the threshold (tap window missed). `Canceled` fires at
-the moment of **release**, not when the threshold is crossed
-while the key is still held — the system waits for release to
-determine the outcome.
-
-**`.double_tap(Duration)`** — Fires when the trigger is pressed
-twice within the duration. **Phases**: `Started` on the
-first press (allows anticipatory feedback, e.g., a visual hint
-that a double-tap is in progress), `Completed` on the second
-press within the window (execute the action — signal remains
-active until release), `Canceled` if the window expires without
-a second press.
-
-`.hold()` and `.tap()` are complementary — together they allow
-the same physical input to drive different actions based on press
-duration:
-
-```rust
-// Quick click → light attack
-ctx.action(Action::LightAttack)
-    .bind(Binding::new(MouseButton(MouseButton::Left))
-        .tap(Duration::from_millis(200)));
-
-// Long press → heavy attack
-ctx.action(Action::HeavyAttack)
-    .bind(Binding::new(MouseButton(MouseButton::Left))
-        .hold(Duration::from_millis(500)));
-```
-
-**UX note**: `.tap()` inherently introduces input lag. Because
-the system must wait to determine whether the press will exceed
-the tap threshold, a `.tap()` action cannot fire on the physical
-press event — it is delayed until release. In latency-sensitive
-contexts (e.g., an attack in an action game), this delay can feel
-sluggish. Consider whether tap/hold disambiguation is worth the
-latency tradeoff for the specific action, or whether separate
-buttons would provide better responsiveness.
-
-#### General
-
-| Modifier | Description |
-|---|---|
-| `.consumes()` | Consume the physical input — lower-priority contexts will not see it (see **Input Consumption** below). |
-| `.threshold(f32)` | Minimum absolute signal change required to emit an action event. Default is `0.01` for `f32` and `[f32; 2]` signals (filters sub-perceptual jitter). At exactly the threshold, the event fires (inclusive). Not applicable to `bool` signals. Threshold filtering applies to **event emission only** — it does not affect signal value tracking or timing modifier activation state. A signal oscillating near the threshold during a `.hold()` does not reset the hold timer. |
-| `.priority(i32)` | Override automatic specificity-based evaluation order. Higher values are evaluated first. Default is `0` (use specificity). See **Evaluation Order and Priority**. |
-| `.strict()` | Strict sequence validation for `.after()` conditions. Unrelated inputs between steps invalidate the sequence. Default is lenient. |
-
-### Signal Resolution
-
-The **trigger** source determines the signal value produced by a
-binding:
-
-- **`bool` actions**: The signal is `true` when the trigger is
-  active and all conditions (preconditions, chords, sequences)
-  are satisfied, `false` otherwise.
-- **`f32` actions**: The trigger's continuous value is passed
-  through (after axis processing). Conditions act as gates — the
-  signal is `0.0` if any condition is unsatisfied.
-- **`[f32; 2]` actions**: Same as `f32`, but with two axes from
-  the trigger source.
-
-#### Multi-binding arbitration
-
-When multiple bindings for the same action are active
-simultaneously (e.g., gamepad stick and WASD both bound to Move),
-the binding producing the **highest magnitude** signal wins. For
-`f32` signals, this is the absolute value. For `[f32; 2]` signals,
-this is the vector magnitude. For `bool` signals, any active
-binding producing `true` wins (logical OR).
-
-This avoids signal overshoot from accumulation and produces
-natural behavior — if the player is lightly tilting the stick
-(0.3) while also holding W (1.0), the W key's full-strength
-value takes over.
-
-### Composite Key Sources
-
-`Source` includes a `CompositeKeys` variant for mapping multiple
-discrete keys to an `[f32; 2]` signal:
+For boundaries that need runtime dispatch, `Source` erases the family:
 
 ```rust
 pub enum Source {
-    // ... other variants ...
-
-    /// Multiple keys composed into a 2D signal.
-    CompositeKeys(CompositeKeysMap),
-}
-
-/// Maps keys to axis contributions. SmallVec avoids heap
-/// allocation for the common case (WASD = 4 entries).
-pub struct CompositeKeysMap {
-    pub mappings: SmallVec<[(KeyCode, Axis, f32); 4]>,
+    Button(ButtonSource),
+    Trigger(TriggerSource),
+    Axis1D(AxisSource1D),
+    Axis2D(AxisSource2D),
+    Delta1D(DeltaSource1D),
+    Delta2D(DeltaSource2D),
 }
 ```
 
-Named constructors provide the common layouts:
+Typed composition APIs use typed source families. `Source` is for
+serialization, listening, conflict reporting, and other boundaries that
+need to inspect the family at runtime.
 
-| Constructor | Maps To |
+### Source conversions
+
+Implicit widenings preserve semantics and expand range:
+
+```text
+ButtonSource -> TriggerSource -> AxisSource1D
+```
+
+A held button reads as `1.0` on a trigger and as a non-negative value on
+a signed axis. These conversions happen automatically at `.bind()` sites
+when the target binding accepts the wider family.
+
+Explicit conversions are visible because they narrow information or
+cross semantic boundaries:
+
+| API | From | To | Meaning |
+|---|---|---|---|
+| `.positive_half()` | `AxisSource1D` | `TriggerSource` | rectify signed axis to `[0, 1]` |
+| `.to_discrete(press, release)` | non-button source | `ButtonSource` | hysteresis on magnitude |
+| `.per_step(threshold)` | delta source | `ButtonSource` | one binary edge per accumulated step |
+| `.integrate()` | level binding | delta binding | multiply sampled level by frame `dt` |
+| `.differentiate()` | delta binding | level binding | divide accumulated delta by frame `dt` |
+
+`.integrate()` and `.differentiate()` live on bindings, not sources,
+because they need the frame `dt` supplied to `tick()`. They come after
+source composition and after any modifiers that apply to the original
+family.
+
+```rust
+// Stick as mouse-look displacement.
+GamepadStick::Right
+    .into()          // AxisBinding2D
+    .dead_zone(0.1)
+    .integrate()     // DeltaBinding2D
+    .sensitivity(0.5)
+
+// Mouse as a level-semantic axis.
+DeltaSource1D::MouseAxis(Axis::X)
+    .into()
+    .sensitivity(0.01)
+    .differentiate()
+    .clamp(-1.0, 1.0)
+```
+
+Mixed level/delta composition inside one source is not supported.
+Compose within one source family, or bind multiple converted bindings to
+the same action and let action arbitration choose the resolved value.
+
+### Discretizers
+
+`.to_discrete(press, release)` creates a `ButtonSource` with hysteresis:
+
+- crossing above `press` activates,
+- falling to or below `release` deactivates,
+- values between thresholds preserve previous binary state,
+- `release <= press` is required,
+- 1D sources compare `abs(value)`,
+- 2D sources compare vector magnitude.
+
+`.per_step(threshold)` is for scroll detents, mouse flicks, and similar
+"one edge per N units" patterns. It accumulates signed delta magnitude
+and emits a binary edge each time the absolute accumulator crosses the
+threshold. The resulting button is unsigned; bind separate sources for
+direction-aware behavior.
+
+### Binding types
+
+Each action kind has one native binding type.
+
+| Binding type | For action | Pipeline |
+|---|---|---|
+| `ButtonBinding` | `#[discrete]` | button |
+| `TriggerBinding` | `#[trigger]` | axis |
+| `AxisBinding1D` | `#[axis(level)]` | axis |
+| `AxisBinding2D` | `#[vector(level)]` | axis |
+| `DeltaBinding1D` | `#[axis(delta)]` | delta |
+| `DeltaBinding2D` | `#[vector(delta)]` | delta |
+
+Sources implement `Into<Binding>` for their native binding type, so
+source-first authoring stays concise:
+
+```rust
+m.jump().bind(Key(KeyCode::Space));
+
+m.throttle()
+    .bind(GamepadTrigger::Left)
+    .bind(Key(KeyCode::W)); // ButtonSource widens to TriggerBinding
+
+m.look()
+    .bind(DeltaSource2D::MouseDelta.into().sensitivity(2.0))
+    .bind(GamepadStick::Right.into().dead_zone(0.1).integrate());
+```
+
+Per-action `.bind()` accepts only the matching binding family. Invalid
+modifier calls, invalid source composition, and mismatched action
+families fail to compile in the static path.
+
+## Binding Pipelines
+
+### Axis pipeline
+
+`TriggerBinding`, `AxisBinding1D`, and `AxisBinding2D` apply modifiers
+in this order:
+
+```text
+dead_zone -> outer_dead_zone -> curve -> sensitivity -> invert
+          -> user_clamp -> normalize -> output_clamp
+```
+
+`user_clamp` is the optional per-binding `.clamp(min, max)`.
+`output_clamp` is the final clamp imposed by the action kind:
+
+- `#[trigger]`: `[0, 1]`,
+- `#[axis(level)]`: `[-1, 1]`,
+- `#[vector(level)]`: `[-1, 1]` per axis.
+
+Axis modifiers:
+
+| Modifier | Applies to | Meaning |
+|---|---|---|
+| `.dead_zone(f32)` | trigger, 1D, 2D | remapping dead zone; radial for 2D |
+| `.dead_zone_per_axis(f32)` | 2D | per-axis signed dead zone |
+| `.outer_dead_zone(f32)` | trigger, 1D, 2D | saturate near the physical maximum |
+| `.sensitivity(f32)` | trigger, 1D, 2D | multiplicative scale |
+| `.curve(AxisCurve)` | trigger, 1D, 2D | response curve |
+| `.invert()` | 1D | negate scalar value |
+| `.invert_x()`, `.invert_y()` | 2D | negate selected axis |
+| `.clamp(min, max)` | trigger, 1D, 2D | user-stage clamp before normalize |
+| `.normalize()` | 2D | cap vector length at `1.0` |
+| `.threshold(f32)` | continuous bindings | `Changed` event threshold |
+
+`AxisSource2D::wasd()` and `AxisSource2D::arrows()` do not normalize
+implicitly. Without `.normalize()`, diagonal input such as W+D produces
+`[1.0, 1.0]`.
+
+`wasd()` and `arrows()` use physical `KeyCode` values, so they follow
+key position rather than localized character layout.
+
+### Delta pipeline
+
+`DeltaBinding1D` and `DeltaBinding2D` apply:
+
+```text
+min_filter -> curve -> sensitivity -> invert
+```
+
+Delta sources are unbounded and rest at exact zero, so they have no
+`dead_zone`, `outer_dead_zone`, `clamp`, `normalize`, or output clamp.
+
+Delta modifiers:
+
+| Modifier | Applies to | Meaning |
+|---|---|---|
+| `.min_filter(f32)` | 1D, 2D | per-frame jitter floor |
+| `.sensitivity(f32)` | 1D, 2D | multiplicative scale |
+| `.curve(AxisCurve)` | 1D, 2D | response curve |
+| `.invert()` | 1D | negate scalar value |
+| `.invert_x()`, `.invert_y()` | 2D | negate selected axis |
+| `.threshold(f32)` | continuous bindings | `Changed` event threshold |
+
+`.min_filter()` zeroes the per-frame value before arbitration.
+`.threshold()` filters `Changed` event emission after arbitration.
+
+Delta action values are already per-frame displacement:
+
+```rust
+yaw += input.look_x() * sensitivity;
+// not: yaw += input.look_x() * sensitivity * dt;
+```
+
+Level values usually feed time integration. For example, a stick bound
+to a delta action uses `.integrate()`, which multiplies the sampled
+level by `dt` inside the input system.
+
+### Curves
+
+```rust
+pub enum AxisCurve {
+    Linear,
+    Quadratic,
+    Logarithmic,
+}
+```
+
+Curves operate on normalized magnitudes and preserve sign or vector
+direction:
+
+- `Linear`: `x`,
+- `Quadratic`: `sign(x) * abs(x)^2`,
+- `Logarithmic`: `sign(x) * ln(1 + 9 * abs(x)) / ln(10)`.
+
+For 2D values, the curve is applied to vector magnitude and then
+projected back along the original direction. Zero stays zero.
+
+### Timing modifiers
+
+`ButtonBinding` supports timing modifiers:
+
+| Modifier | Behavior |
 |---|---|
-| `Source::wasd()` | W(+Y), S(-Y), A(-X), D(+X) |
-| `Source::arrows()` | Up(+Y), Down(-Y), Left(-X), Right(+X) |
+| `.hold(duration)` | activates after a continuous hold; deactivates on release |
+| `.tap(duration)` | emits `Activated` then `Deactivated` on release within the duration |
+| `.double_tap(window)` | emits `Activated` then `Deactivated` on the second press within the window |
 
-Because `CompositeKeys` is a `Source` variant — not syntactic
-sugar over multiple bindings — modifiers on the binding apply to
-the **aggregated** `[f32; 2]` result naturally. `.consumes()`
-consumes all constituent keys. `.sensitivity()`, `.dead_zone()`,
-and other axis modifiers apply to the composed signal, not
-per-key. Timing modifiers (`.hold()`, `.tap()`) apply to the
-composite as a whole (active when any constituent key is held).
+A binding may use at most one timing modifier. `.tap()` necessarily
+waits for release before firing.
 
-**Aggregation**: Positive-direction keys (W, D) contribute `+1.0`
-on their axis; negative-direction keys (S, A) contribute `-1.0`.
-When both directions on an axis are held, they sum to `0.0`
-(cancellation). The aggregated vector is then passed through the
-normal axis processing pipeline.
+### General modifiers
 
-For multi-binding arbitration, the aggregated `[f32; 2]`
-magnitude is compared against other bindings for the same action.
+| Modifier | Applies to | Meaning |
+|---|---|---|
+| `.priority(i32)` | all bindings | higher priority evaluates earlier |
+| `.precondition(source)` | all bindings | passive held-state gate |
+| `.consumes()` | all bindings | explicit suppression/deferral behavior |
+| `.strict()` | button bindings | unrelated button edges invalidate an `.after()` sequence |
 
-`Source::wasd()` and `Source::arrows()` do **not** auto-apply
-any modifiers — they produce the raw aggregated vector. Without
-`.normalize()`, diagonal input (e.g., W+D) produces `[1.0, 1.0]`
-(magnitude ~1.41), which causes the classic "strafe-running" bug
-where diagonal movement is ~41% faster than orthogonal movement.
-Add `.normalize()` on the binding to prevent this:
+## Binding Semantics
 
-```rust
-ctx.action(Action::Move)
-    .bind(Binding::new(Source::wasd()).normalize())
-    .bind(Binding::new(GamepadStick(GamepadStick::Left))
-        .dead_zone(0.15));
-```
+### Signal resolution
 
-Both use physical `KeyCode` values (scan codes), so they map to
-physical key positions regardless of keyboard layout (AZERTY,
-QWERTZ, etc.). This is correct for game input but may surprise
-users who expect character-based mapping.
+The trigger contributes the value. Conditions only gate it.
 
-Custom compositions use `CompositeKeysMap` directly for arbitrary
-key-to-axis mappings (e.g., IJKL).
+- `#[discrete]`: `true` when active and conditions pass, else `false`.
+- `#[trigger]`: processed scalar or `0.0`.
+- `#[axis(level)]`: processed scalar or `0.0`.
+- `#[axis(delta)]`: processed scalar delta or `0.0`.
+- `#[vector(level)]` / `#[vector(delta)]`: processed vector or
+  `[0.0, 0.0]`.
 
-Since `Source` implements `Into<Binding>`, composite sources chain
-with modifiers naturally.
-
-### Evaluation Order and Priority
-
-Within a context, bindings are evaluated in **specificity order**:
-bindings with more conditions (`.precondition()` / `.and()` /
-`.after()`) are evaluated before simpler bindings. This ensures
-that `Shift+Click` is evaluated before a bare `Click` without
-requiring the user to manage ordering manually.
-
-An explicit `.priority(i32)` modifier overrides specificity when
-set. Higher values are evaluated first. Default is `0` (use
-automatic specificity). This is useful for runtime-rebound
-bindings where declaration order is meaningless, or when the
-automatic ordering isn't what you want:
-
-```rust
-// Automatic: HeavyAttack (1 condition) evaluates before
-// Attack (0 conditions) due to higher specificity.
-ctx.action(Action::HeavyAttack)
-    .bind(Binding::new(MouseButton(MouseButton::Left))
-        .and(Key(KeyCode::ShiftLeft))
-        .consumes());
-
-ctx.action(Action::Attack)
-    .bind(Binding::new(MouseButton(MouseButton::Left))
-        .consumes());
-
-// Override: force a bare binding to evaluate first.
-ctx.action(Action::Parry)
-    .bind(Binding::new(MouseButton(MouseButton::Right))
-        .priority(100)
-        .consumes());
-```
-
-Ties at equal priority and specificity are resolved by
-**declaration order** — earlier `.bind()` calls evaluate first.
-This order is stable across frames.
-
-### Input Consumption
-
-Bindings are non-consuming by default — the same physical input
-can fire actions in multiple active contexts. `.consumes()` on a
-binding prevents subsequent bindings (both within the same context
-and in lower-priority contexts) from seeing that physical input
-for the remainder of the frame.
-
-Consumption is resolved during `end_frame()`. Between contexts,
-evaluation follows context priority order (first in the active
-list = highest priority). Within a context, evaluation follows
-the specificity / `.priority()` order described above. When a
-consuming binding fires, its trigger source is removed from the
-input set before evaluating subsequent bindings — including
-bindings for other actions in the same context. This enables
-patterns like `Shift+Click` consuming Click so that a bare
-`Click` binding on a different action in the same context does
-not fire.
-
-```rust
-ctx.action(Action::Fire)
-    .bind(Binding::new(MouseButton(MouseButton::Left))
-        .consumes());
-```
-
-### `ActionBuilder` and Registration
-
-`ctx.action(action)` returns an `ActionBuilder`. Its `.bind()`
-method accepts `impl Into<Binding>` — either a bare `Source` or
-a fully configured `Binding` descriptor — and returns
-`&mut ActionBuilder` for chaining:
-
-```rust
-ctx.action(Action::Jump)
-    .bind(Key(KeyCode::Space))                     // bare Source
-    .bind(GamepadButton(GamepadButton::South));    // bare Source
-
-ctx.action(Action::Look)
-    .bind(Binding::new(MouseDelta)                 // full Binding
-        .sensitivity(2.0))
-    .bind(Binding::new(GamepadStick(GamepadStick::Right))
-        .dead_zone(0.1)
-        .curve(AxisCurve::Quadratic));
-```
-
-#### Disabling event emission
-
-By default, every signal change emits an action event. For actions
-that are consumed exclusively via polling (e.g., mouse-driven camera
-look), event emission can be disabled per-action per-context with
-`.events(false)`:
-
-```rust
-ctx.action(Action::Look)
-    .events(false)
-    .bind(Binding::new(MouseDelta).sensitivity(2.0))
-    .bind(Binding::new(GamepadStick(GamepadStick::Right))
-        .dead_zone(0.1)
-        .curve(AxisCurve::Quadratic));
-```
-
-When events are disabled, the signal is still resolved and pollable
-— only `ActionEvent` emission is suppressed. This is useful for
-continuous signals like mouse look, where the value changes nearly
-every frame and the resulting events would be pure overhead if no
-consumer matches on them.
-
-The setting is per-context: the same action can have events enabled
-in one context and disabled in another. It is also runtime-mutable
-via `input.set_events(context, action, enabled)` for the same
-reasons bindings are mutable at runtime.
-
-### Runtime Rebinding
-
-Bindings are data (`Action → Vec<Binding>`) and can be inspected
-and modified at runtime for settings menus and user preferences.
-
-#### Adding and clearing bindings
-
-```rust
-// Clear existing bindings for an action in a context
-input.clear_bindings(GAMEPLAY, Action::Jump);
-
-// Set new binding
-input.bind(GAMEPLAY, Action::Jump, Key(KeyCode::Enter));
-
-// Add additional binding without clearing
-input.bind(GAMEPLAY, Action::Jump, GamepadButton(GamepadButton::East));
-```
-
-#### Inspecting and modifying bindings
-
-`input.bindings()` returns a read-only slice of the current
-bindings for an action in a context. `Binding` provides getter
-methods (`.get_sensitivity()`, `.get_dead_zone()`, etc.) so a
-settings UI can display current values. To modify, clone the
-binding, apply changes, and replace the full set with
-`input.set_bindings()`:
-
-```rust
-// Read current bindings
-let bindings = input.bindings(GAMEPLAY, Action::Look);
-
-// Display in UI
-for (i, b) in bindings.iter().enumerate() {
-    ui.label(format!("Binding {}: {:?}", i, b.source()));
-    ui.slider("Sensitivity", b.get_sensitivity());
-}
-
-// Update a binding's sensitivity from a UI slider
-let mut bindings = input.bindings(GAMEPLAY, Action::Look).to_vec();
-bindings[1] = bindings[1].clone().sensitivity(new_value);
-input.set_bindings(GAMEPLAY, Action::Look, bindings);
-```
-
-#### Listening for input
-
-For rebinding UIs ("Press any key..."), the `InputMap` provides
-a listening mode that captures the next physical input as a
-`Source` instead of evaluating bindings:
-
-```rust
-impl<A: InputActions> InputMap<A> {
-    /// Enter listening mode. While listening, `handle()` captures
-    /// the next physical input instead of evaluating bindings.
-    /// Pass `ListenFilter::Any` to capture any input, or a
-    /// specific filter to restrict by device type.
-    pub fn start_listening(&mut self, filter: ListenFilter);
-
-    /// Returns the captured source if a physical input has been
-    /// received since `start_listening()`. Returns `None` if
-    /// still waiting. Clears listening mode on success.
-    pub fn poll_listen(&mut self) -> Option<Source>;
-
-    /// Cancel listening mode without capturing.
-    pub fn stop_listening(&mut self);
-}
-
-pub enum ListenFilter {
-    /// Capture any physical input.
-    Any,
-    /// Only keyboard keys.
-    Keyboard,
-    /// Only mouse buttons and axes.
-    Mouse,
-    /// Only gamepad buttons and axes.
-    Gamepad,
-}
-```
-
-A typical rebinding flow in a settings menu:
-
-```rust
-// User clicks "Rebind Jump"
-input.start_listening(ListenFilter::Any);
-
-// Each frame, check for captured input
-if let Some(source) = input.poll_listen() {
-    input.clear_bindings(GAMEPLAY, Action::Jump);
-    input.bind(GAMEPLAY, Action::Jump, source);
-}
-```
-
-While listening, `handle()` still processes events (so the
-captured input has correct timestamps), but `end_frame()` skips
-binding evaluation. This prevents the captured input from
-accidentally triggering game actions.
-
-#### Serialization
-
-Binding configuration can be serialized/deserialized for
-persisting user keybinds (via serde behind the `serde` feature
-flag). Conflicting bindings (same physical input bound to multiple
-actions in one context) are allowed. Conflicts can be detected
-on demand via `input.conflicts(context)`, which returns a
-`Vec<BindingConflict>` describing each overlap. A conflict is
-defined as two bindings for different actions whose **trigger
-sources** overlap, ignoring conditions — `Key(S)` and
-`Binding::new(Key(S)).and(Key(ControlLeft))` are reported as a
-conflict even though the chord only fires when Ctrl is held.
-This is conservative (may over-report) but safe for settings UIs.
-Consumption and condition evaluation handle the actual runtime
-behavior — conflict detection is purely informational. This is opt-in
-— `bind()` and `set_bindings()` do not report conflicts inline,
-keeping their return types clean for chaining. A typical settings
-UI checks for conflicts after applying a rebinding:
-
-```rust
-input.bind(GAMEPLAY, Action::Jump, source);
-let conflicts = input.conflicts(GAMEPLAY);
-if !conflicts.is_empty() {
-    ui.show_conflict_warning(&conflicts);
-}
-```
-
-## Core API (sketch)
-
-### Initialization with default bindings
-
-```rust
-let mut input = InputMap::<Action>::new(|bind| {
-    bind.context(GAMEPLAY, |ctx| {
-        ctx.action(Action::Jump)
-            .bind(Key(KeyCode::Space))
-            .bind(GamepadButton(GamepadButton::South));
-
-        ctx.action(Action::Fire)
-            .bind(MouseButton(MouseButton::Left))
-            .bind(GamepadButton(GamepadButton::RightTrigger2));
-
-        ctx.action(Action::Move)
-            .bind(Binding::new(Source::wasd()).normalize())
-            .bind(Binding::new(GamepadStick(GamepadStick::Left))
-                .dead_zone(0.15));
-
-        ctx.action(Action::Look)
-            .events(false)
-            .bind(Binding::new(MouseDelta)
-                .sensitivity(2.0))
-            .bind(Binding::new(GamepadStick(GamepadStick::Right))
-                .dead_zone(0.1)
-                .curve(AxisCurve::Quadratic));
-
-        ctx.action(Action::Throttle)
-            .bind(Binding::new(GamepadAxis(GamepadAxisKind::LeftTrigger))
-                .dead_zone(0.05));
-    });
-
-    bind.context(MENU, |ctx| {
-        ctx.action(Action::Jump)   // reuse as "select"
-            .bind(Key(KeyCode::Enter))
-            .bind(GamepadButton(GamepadButton::South));
-
-        // Ctrl+W closes the menu — Ctrl may already be held
-        // when the menu context activates.
-        ctx.action(Action::Fire)   // reuse as "close"
-            .bind(Binding::new(Key(KeyCode::W))
-                .precondition(Key(KeyCode::ControlLeft)));
-    });
-});
-```
-
-### Activating contexts
-
-```rust
-input.set_active(&[GAMEPLAY]);
-
-// Pause menu opened
-input.set_active(&[MENU]);
-
-// Layered contexts (HUD over gameplay)
-const HUD: ContextId = ContextId::new("hud");
-input.set_active(&[GAMEPLAY, HUD]);
-```
-
-`set_active()` takes effect at the next `end_frame()` call.
-When a context is activated, its bindings' chord and timing state
-starts fresh — held keys from a prior context do not count toward
-`.and()` chords or timing modifiers in the new context. This
-prevents stale input from accidentally triggering actions (e.g.,
-a key held for sprinting in gameplay should not immediately
-satisfy a hold-to-drop binding in a menu). Preconditions are
-unaffected by context switches — they check current physical
-input state at evaluation time regardless of when the input
-occurred.
-
-Events accumulated via `handle()` before the context switch are
-evaluated against the newly active contexts when `end_frame()`
-runs. In practice this is rarely an issue because context
-switches typically happen between frames (after `end_frame()`
-and before the next `handle()` calls). If mid-frame context
-switching is needed, call `end_frame()` to flush pending events
-before switching.
-
-### Polling signals
-
-The derive macro generates typed accessor methods on `InputMap<Action>`,
-so each action returns its associated signal type directly:
-
-```rust
-let jumping: bool = input.jump();
-let throttle: f32 = input.throttle();
-let movement: [f32; 2] = input.movement(); // renamed via #[signal]
-
-// Individual axis access for 2D signals
-let move_x: f32 = input.movement_x();
-let move_y: f32 = input.movement_y();
-```
-
-### Action events
-
-`events()` returns a borrowing iterator over the current frame's
-action events. Events are populated by `end_frame()` and cleared
-at the start of the next `end_frame()` call. Multiple consumers
-can iterate per frame without losing events:
-
-```rust
-// System 1: player controller
-for event in input.events() {
-    match event {
-        ActionEvent::Jump { value: true, .. } => {
-            self.player.start_jump();
-        }
-        ActionEvent::Throttle { value, .. } => {
-            self.engine.set_throttle(value);
-        }
-        _ => {}
-    }
-}
-
-// System 2: audio — same events are still available
-for event in input.events() {
-    match event {
-        ActionEvent::Jump { value: true, .. } => {
-            audio.play("jump_sfx");
-        }
-        _ => {}
-    }
-}
-```
-
-### Input event ingestion (called by event loop owner)
-
-```rust
-impl<A: InputActions> InputMap<A> {
-    /// Feed a physical input event translated via InputSource.
-    pub fn handle(&mut self, event: InputEvent);
-
-    /// Resolve all active bindings and emit action events.
-    /// Called once per frame after all input events are fed.
-    ///
-    /// `now` is the current frame time as a `Duration` since the
-    /// same epoch used for `InputEvent` timestamps. This is used
-    /// to evaluate timing modifiers (`.hold()`, `.tap()`,
-    /// `.double_tap()`, `.after()`) and to compute `hold_progress()`.
-    ///
-    /// Also resets per-frame accumulators (mouse delta, scroll delta).
-    pub fn end_frame(&mut self, now: Duration);
-}
-```
-
-Accepting an explicit timestamp makes timing deterministic and
-testable — tests can advance time precisely without wall-clock
-dependence. The event loop owner typically computes `now` as
-`Instant::now() - app_start`, the same epoch used for `InputEvent`
-timestamps.
-
-**Event ordering**: Events fed via `handle()` are processed in
-call order — timestamps are metadata, not used for reordering.
-Identical timestamps are valid and processed in call order.
-`handle()` calls after `end_frame()` accumulate into the next
-frame.
-
-**State pruning**: `end_frame()` prunes expired sequence and
-timing state (e.g., `.after()` windows that have elapsed,
-completed `.double_tap()` counters). Memory for timing state is
-bounded by the number of active bindings with timing modifiers,
-not by input history length.
-
-## Dependencies
-
-- Core: `std` only
-- `monarch-input-macros`: proc-macro crate for `#[derive(InputActions)]`
-- `winit` (optional, feature-gated): `WinitInputSource` adapter
-- `sdl3` (optional, feature-gated): `Sdl3InputSource` adapter
-- `serde` (optional, feature-gated): serialization for binding configs
-
-## Implementation Phasing
-
-The design originally planned two phases (v0.1: core signals and
-bindings, v0.2: timing modifiers and `Phase`), but the initial
-implementation shipped all features together:
-
-- `bool`/`f32`/`[f32; 2]` signals, `Binding` with
-  `.precondition()`, `.and()`, and `.after()` conditions
-  (including `.strict()`), axis processing pipeline, input
-  contexts with consumption, derive macro (extension trait,
-  event enum, storage struct), `InputSource` adapters, listening
-  mode, timing modifiers (`.hold()`, `.tap()`, `.double_tap()`),
-  `Phase` lifecycle (`Started`/`Completed`/`Canceled`), and
-  `hold_progress()`.
-
-**Current limitation:** `.after()` conditions detect trigger
-activation (press), not timed completion. A condition with
-`.tap(150ms)` fires when the key is pressed, not when the tap
-completes. Evaluating nested timing modifiers in conditions would
-require per-condition timing state machines — this is deferred as
-a future enhancement.
-
-## Test Strategy
-
-The binding system has high combinatorial complexity. The following
-test categories ensure correctness across the interaction surface.
-All tests use synthetic `InputEvent` injection and explicit
-timestamps via `end_frame(now)` — no windowing system or wall-clock
-dependence required.
-
-### Axis processing pipeline
-
-Unit tests with known inputs and expected outputs for each stage
-of the processing chain (dead zone → outer dead zone → curve →
-sensitivity → invert → clamp → normalize). Tests should cover
-boundary values (exactly at dead zone threshold, exactly at outer
-dead zone), the radial vs. per-axis dead zone distinction, and
-verify the fixed processing order.
-
-### Timing modifier lifecycles
-
-Unit tests for each timing modifier's `Phase` state machine:
-- `.hold(duration)`: Started on press → Completed after duration
-  elapses → release before duration produces Canceled.
-- `.tap(duration)`: Started on press, release within duration →
-  Completed, release after duration → Canceled.
-- `.double_tap(window)`: second press within window → fires;
-  second press outside window → does not fire.
-
-Tests use explicit timestamps to control timing precisely.
-
-### Precondition behavior
-
-Integration tests for `.precondition()`:
-- Precondition source held before trigger press → binding fires.
-- Trigger pressed before precondition source → binding does not
-  fire (order-dependent).
-- Precondition held before context activation → binding fires
-  immediately on trigger press in the new context (context
-  independence).
-- Precondition released mid-sequence (e.g., during a double-tap
-  window) → sequence fails.
-- Multiple preconditions: all must be satisfied simultaneously.
-- Precondition on a timing binding (`.hold()`, `.tap()`): the
-  precondition is checked at each evaluation point, not just
-  initial activation.
-
-### Chord, consumption, and context interactions
-
-Integration tests for:
-- A consuming chord in a high-priority context suppresses the
-  bare trigger in a lower-priority context.
-- Non-consuming bindings fire across multiple active contexts.
-- Intra-context consumption: a consuming binding prevents other
-  actions in the same context from seeing the input.
-- Specificity ordering: `Shift+Click` evaluates before bare
-  `Click` without explicit priority.
-
-### Sequence validation
-
-Integration tests for `.after()` sequences:
-- Lenient (default): unrelated inputs between steps do not
-  invalidate the chain.
-- Strict (`.strict()`): an unrelated input between steps
-  flushes the sequence window.
-- Expired windows: the condition completed too long ago.
+A thresholded or per-step source widened back into a continuous binding
+contributes the binary `0.0` / `1.0` it produced as a button, not the
+original analog magnitude.
 
 ### Multi-binding arbitration
 
-Property-based tests verifying that when multiple bindings for the
-same action are active, the highest-magnitude signal wins (`f32`
-absolute value, `[f32; 2]` vector magnitude, `bool` logical OR).
+When multiple bindings for the same action are active, the resolved
+value is:
 
-### Derive macro expansion
+- logical OR for `bool`,
+- highest absolute value for `f32`,
+- highest vector magnitude for `[f32; 2]`.
 
-Compile-time tests via `trybuild` (or equivalent) for:
-- Correct `ActionEvent` enum generation with typed fields.
-- `rename` attribute produces expected accessor and event names.
-- Visibility modifiers propagate to all generated types.
-- Compile-error diagnostics for invalid signal types and missing
-  attributes.
+Continuous ties use declaration order. If two scalar bindings report
+equal absolute values with opposite signs, the earlier binding wins.
 
-### Context switch timing
+Delta-semantic actions do not sum multiple delta bindings. The largest
+per-frame motion wins. Applications that need summed motion should
+compose or pre-process before binding.
 
-Verify that `set_active()` mid-frame applies to the next
-`end_frame()`: accumulate events under one context set, switch
-contexts, call `end_frame()`, and assert events are evaluated
-against the new context set. Additionally:
-- Chord state (`.and()`) does not carry over: holding Shift in
-  context A, switching to context B with a `Shift+Click` chord,
-  and clicking does not fire — Shift must be re-pressed.
-- Precondition state does carry over: holding Ctrl in context A,
-  switching to context B with a `.precondition(Ctrl)` binding,
-  and pressing the trigger fires immediately.
-- Timing state (`.hold()`) does not carry over: holding a key
-  in context A, switching to context B with a `.hold(2s)` binding
-  on the same key, does not immediately complete the hold.
+### Changed thresholds
 
-### Listening mode state transitions
+Continuous bindings arbitrate first. `Changed` emission is then decided
+from the resolved action value.
 
-- Enter listening mode, feed input, verify no action events emit.
-- `poll_listen()` returns the correct `Source` and clears mode.
-- After exiting listening mode, normal binding evaluation resumes.
-- `stop_listening()` without input leaves no residual state.
+- For `f32`, `delta = abs(current - previous)`.
+- For `[f32; 2]`, `delta` is Euclidean distance.
+- If a binding wins this frame, use that binding's `.threshold()`.
+- If the action falls back to neutral, use the previous winner's
+  threshold.
+- Emit `Changed` when `delta >= threshold`.
 
-### Threshold and timing interaction
+Default thresholds:
 
-Verify that `.threshold()` filtering interacts correctly with
-timing modifiers: a signal oscillating around the threshold
-during a `.hold()` should not reset the hold timer (threshold
-filtering gates event emission, not activation tracking).
+- axis bindings: `0.01`,
+- delta bindings: `0.0`.
 
-### Composite key normalization
+## Conditions, Chords, and Sequences
 
-Feed simultaneous W+D key presses through a
-`Binding::new(Source::wasd()).normalize()` binding, verify the
-resulting `[f32; 2]` signal has magnitude <= 1.0. Without
-`.normalize()`, verify the raw magnitude is ~1.41. Also test
-W+S cancellation (Y axis = 0.0).
+Only button bindings support chords and sequences. All binding types
+support `.precondition()`.
 
-### Conflict detection
+| Method | Form | Fires when | Typical use |
+|---|---|---|---|
+| `.precondition(source)` | asymmetric gate | trigger edge arrives while source is already held | Ctrl+S, mode gates |
+| `.and_held(binding)` | unbounded symmetric AND | any member edge makes all members held | "while both held" actions |
+| `.and(binding)` | windowed chord | members activate within a window (250ms) | deliberate simultaneous gestures |
+| `.and_within(binding, duration)` | windowed chord | same, with explicit window | custom chord windows |
+| `.after(binding, window)` | sequence | trigger follows a completed condition binding | combos, ordered inputs |
 
-Bind the same physical source to two different actions in one
-context, verify `input.conflicts(context)` returns the correct
-overlap. Verify no-conflict case returns empty vec.
+`.precondition()` is passive. It cannot have timing modifiers or
+sub-conditions of its own. Multiple preconditions combine with AND. Use
+multiple bindings to express OR.
 
-### Zero-input frames
+`.and_held()`, `.and()`, and `.after()` accept a `ButtonSource` or a
+`ButtonBinding` rooted in a `ButtonSource`. This allows timed or
+conditioned button gestures to participate in larger button gestures.
 
-Call `end_frame()` with no preceding `handle()` calls. Verify:
-mouse/scroll deltas are zero, active `.hold()` timers continue
-advancing based on the `now` parameter, signal values for held
-keys remain stable, no spurious events are emitted.
+A single binding may not mix windowed `.and()` and unbounded
+`.and_held()` chord forms.
 
-### InputSource adapter mapping coverage
+Examples:
 
-Exhaustive mapping tests for each provided adapter (winit, SDL3),
-verifying every platform input variant maps to the expected
-monarch-input `KeyCode`/`MouseButton`/`GamepadButton`. Use
-snapshot-style tests (table of input/output pairs) to catch
-regressions when upstream crate versions change.
+```rust
+// Ctrl+W: Ctrl must already be held when W is pressed.
+ButtonBinding::new(Key(KeyCode::W))
+    .precondition(Key(KeyCode::ControlLeft));
 
-### Serialization round-trip
+// Hold RMB to enable mouse look.
+DeltaBinding2D::new(DeltaSource2D::MouseDelta)
+    .precondition(Mouse(MouseButton::Right));
 
-For each modifier and condition type, create a `Binding` with
-that modifier, serialize via serde, deserialize, and assert
-structural equality. Include a composite test with all modifiers
-active simultaneously. Test that deserialized bindings behave
-identically to originals when evaluated through
-`handle()` → `end_frame()` → poll/events.
+// A and D within the default chord window.
+ButtonBinding::new(Key(KeyCode::A))
+    .and(Key(KeyCode::D));
 
-### `hold_progress()` edge cases
+// Both triggers held, regardless of order or time gap.
+ButtonBinding::new(GamepadTrigger::Left.to_discrete(0.5, 0.4))
+    .and_held(GamepadTrigger::Right.to_discrete(0.5, 0.4));
 
-Verify `hold_progress()` returns `0.0` after the trigger is
-released, regardless of whether the hold completed or was
-canceled. Verify it returns `0.0` for actions without any
-`.hold()` binding. Verify it ramps linearly during the hold
-window and clamps to `1.0` after the hold duration is reached.
+// B after A within 500ms.
+ButtonBinding::new(Key(KeyCode::B))
+    .after(Key(KeyCode::A), Duration::from_millis(500));
+```
 
-### Full headless integration
+Sequences are lenient by default: unrelated binary edges between steps
+do not invalidate the chain. `.strict()` opts into fighting-game-style
+behavior where an unrelated `ButtonSource` edge flushes the expected
+next step. Raw analog motion that does not change a `ButtonSource`
+state does not count as unrelated input.
 
-End-to-end tests exercising the complete flow: construct
-`InputEvent` values → `handle()` → `end_frame(now)` → poll
-signals and drain action events. Covers context activation,
-rebinding, and listening mode.
+### Evaluation order and specificity
 
-## Design Decisions
+Bindings inside one map are sorted by:
 
-This section records rationale and tradeoffs not already covered
-in the body of the document. For behavioral details, see the
-relevant sections above.
+1. higher `.priority(i32)`,
+2. greater specificity,
+3. declaration order.
 
-1. **Per-binding axis processing** — Each binding configures its
-   own dead zone, sensitivity, and curve independently, rather
-   than per-action. This allows different processing for the same
-   action depending on input source (e.g., mouse sensitivity vs
-   gamepad dead zone + curve for "look").
+Specificity is the number of conditions attached to the binding.
 
-2. **Conflicting bindings allowed** — The same physical input can
-   be bound to multiple actions in one context. Conflicts are
-   detected on demand via `input.conflicts(context)` rather than
-   inline on `bind()`, keeping mutation methods clean for chaining.
-   Settings UIs check for conflicts after applying rebindings.
+When multiple bindings share a trigger source, the first binding whose
+conditions are satisfied fires. Lower-precedence bindings on that
+trigger source are suppressed for that edge automatically; `.consumes()`
+is not needed for ordinary "more specific wins" behavior.
 
-3. **No runtime type erasure** — No `SignalValue` enum exists.
-   Signal types are resolved entirely at compile time via the
-   derive macro's generated storage struct and extension trait.
-   This eliminates a class of match-arm bugs and enables the
-   compiler to optimize signal storage layout.
+```rust
+m.heavy_attack().bind(
+    ButtonBinding::new(Mouse(MouseButton::Left))
+        .precondition(Key(KeyCode::ShiftLeft)),
+);
 
-4. **Lenient sequences by default** — `.after()` does not require
-   strict input ordering because the common case (double-tap W to
-   sprint) should tolerate unrelated inputs in between. `.strict()`
-   is the opt-in for fighting-game-style combos where intermediate
-   inputs must invalidate the chain.
+m.attack().bind(Mouse(MouseButton::Left));
+```
 
-5. **Polling-based listening mode** — `start_listening()` /
-   `poll_listen()` uses polling rather than callbacks because
-   Monarch's frame-driven model means the game loop stays in
-   control with no closure lifetime issues.
+With Shift held, `heavy_attack` wins. Without Shift, its precondition is
+unsatisfied and `attack` fires.
 
-6. **Clone-modify-replace for binding inspection** — `Binding` is
-   an immutable descriptor. Settings UIs read values via getters,
-   clone to modify, and replace via `set_bindings()`. This avoids
-   partial-mutation bugs and keeps `Binding` consistent as a value
-   type.
+### Consumption
 
-7. **No per-frame `Ongoing` phase** — Events are strictly
-   transitional. Continuous hold progress (charge bars, animation
-   blending) uses `hold_progress()` polling instead. This
-   prevents event queue flooding and preserves the separation
-   between event-driven and pollable interfaces.
+`.consumes()` handles cases that automatic specificity does not cover:
 
-8. **Highest-magnitude arbitration** — Chosen over accumulation
-   (which causes overshoot) and last-write-wins (which is
-   order-dependent). Magnitude comparison produces natural
-   behavior for the common case of gamepad + keyboard both
-   bound to the same action.
+1. equal-precedence overrides,
+2. claims across non-trigger chord/sequence member sources,
+3. windowed-chord deferral.
 
-9. **No device IDs in `Source`** — Keeps `InputMap` simple as
-   "one logical player's input." Device-to-player assignment
-   varies too much between games to internalize. The application
-   routes events by `GamepadId` at the event loop level.
+| Binding form | `.consumes()` behavior |
+|---|---|
+| single-source binding | suppress other same-trigger bindings for this edge |
+| `.precondition(...)` only | same; preconditions remain passive and are never consumed |
+| `.and(...)` | defer bare bindings on member sources during the chord window; drop them if the chord completes, fire them belatedly if it expires |
+| `.and_held(...)` | consume only the edge that completed the conjunction |
+| `.after(...)` | consume the trigger edge; earlier sequence-member edges are not retroactively suppressed |
 
-10. **Preconditions vs. chords** — `.precondition()` and `.and()`
-    both gate a binding on additional sources, but serve different
-    use cases. Preconditions check current physical input state at
-    evaluation time — they are order-dependent (must be active
-    before the trigger) and context-independent (survive context
-    switches). Chords track simultaneous activation as part of
-    the binding's lifecycle — they are order-independent (any press
-    order satisfies them) and context-scoped (reset on context
-    switch). This separation ensures that modifier keys (Ctrl, Alt)
-    work immediately in a newly activated context, while compound
-    gestures (Shift+Click) require a fresh interaction, preventing
-    stale input from a prior context from leaking into the new one.
+Consumption is map-local. Another map receiving the same events performs
+its own independent evaluation.
 
-11. **Touch input out of scope for v1** — Gestures and multi-touch
-    have fundamentally different semantics that don't map cleanly
-    to the signal model. May require extending the source or signal
-    model in a future version.
+For composed 2D sources, consuming the composite consumes its
+constituent physical inputs inside that map.
+
+## Action Event Behavior
+
+| Binding form | Event behavior |
+|---|---|
+| untimed `ButtonBinding` | press -> `Activated`; release -> `Deactivated` |
+| continuous binding | `Changed` when resolved value moves by threshold |
+| `.hold(duration)` | `Activated` when hold completes; `Deactivated` on later release |
+| `.tap(duration)` | successful release emits `Activated`, then `Deactivated` |
+| `.double_tap(window)` | successful second press emits `Activated`, then `Deactivated` |
+
+For momentary bindings, `Activated` is emitted before `Deactivated` with
+the same timestamp.
+
+For delta actions, returning to zero after a motion frame is a value
+change and may emit `Changed`. Subsequent idle frames do not emit events
+because the value remains zero.
+
+## Runtime Rebinding
+
+### Builder API
+
+Construction and mutation share the same builder shape.
+
+```rust
+impl<A: InputActions> InputMap<A> {
+    pub fn new<F>(f: F) -> Self
+    where
+        F: FnOnce(&mut MapBuilder<'_, A>);
+
+    pub fn try_new<F>(f: F) -> Result<Self, BindError>
+    where
+        F: FnOnce(&mut MapBuilder<'_, A>) -> Result<(), BindError>;
+
+    pub fn edit<F>(&mut self, f: F)
+    where
+        F: FnOnce(&mut MapBuilder<'_, A>);
+
+    pub fn try_edit<F>(&mut self, f: F) -> Result<(), BindError>
+    where
+        F: FnOnce(&mut MapBuilder<'_, A>) -> Result<(), BindError>;
+}
+```
+
+The macro generates typed per-action methods on `MapBuilder<A>`. Their
+`.bind()` methods are infallible because they accept only the binding
+family required by that action.
+
+```rust
+impl<'a, A: InputActions> ButtonActionBuilder<'a, A> {
+    pub fn bind(self, binding: impl Into<ButtonBinding>) -> Self;
+    pub fn clear(self) -> Self;
+    pub fn events(self, on: bool) -> Self;
+}
+```
+
+`events(false)` disables action-event emission for that action in that
+map. Signal resolution and accessors still work.
+
+### Runtime escape hatch
+
+Dynamic settings UIs may not know the action or binding family at
+compile time, so the API also exposes type-erased bindings.
+
+```rust
+pub enum Binding {
+    Button(ButtonBinding),
+    Trigger(TriggerBinding),
+    Axis1D(AxisBinding1D),
+    Axis2D(AxisBinding2D),
+    Delta1D(DeltaBinding1D),
+    Delta2D(DeltaBinding2D),
+}
+
+pub enum BindingKind {
+    Button,
+    Trigger,
+    Axis1D,
+    Axis2D,
+    Delta1D,
+    Delta2D,
+}
+
+pub enum ActionKind {
+    Discrete,
+    Trigger,
+    AxisLevel,
+    AxisDelta,
+    VectorLevel,
+    VectorDelta,
+}
+
+impl<'a, A: InputActions> MapBuilder<'a, A> {
+    pub fn try_bind(&mut self, action: A, binding: Binding) -> Result<(), BindError>;
+}
+```
+
+```rust
+#[derive(Debug, thiserror::Error)]
+pub enum BindError {
+    #[error("binding kind {got:?} does not match action kind {action:?} (expected {expected:?})")]
+    KindMismatch {
+        action: ActionKind,
+        expected: BindingKind,
+        got: BindingKind,
+    },
+
+    #[error("binding cannot combine multiple timing modifiers")]
+    ConflictingTimingModifiers,
+
+    #[error("binding cannot mix windowed (.and) and unbounded (.and_held) chord forms")]
+    MixedChordForms,
+}
+```
+
+Use cases:
+
+| Use case | Action known at | Binding known at | API |
+|---|---|---|---|
+| defaults in code | compile time | compile time | `m.jump().bind(Key(...))` |
+| per-action config load | compile time | runtime | `m.jump().bind(ButtonBinding::try_from(binding)?)` |
+| generic settings UI | runtime | runtime | `m.try_bind(action, binding)?` |
+
+`try_edit()` is atomic: if the closure returns an error, the map is left
+unchanged.
+
+### Inspecting bindings and conflicts
+
+```rust
+impl<A: InputActions> InputMap<A> {
+    pub fn bindings(&self, action: A) -> &[Binding];
+    pub fn conflicts(&self) -> Vec<BindingConflict<A>>;
+}
+
+impl Binding {
+    pub fn from_source(source: Source) -> Self;
+    pub fn source(&self) -> Source;
+    pub fn kind(&self) -> BindingKind;
+}
+
+pub struct BindingConflict<A: InputActions> {
+    pub source: Source,
+    pub actions: Vec<A>,
+}
+```
+
+Bindings are immutable descriptors. Settings UIs read them, clone and
+modify the clone with normal builder-style modifier setters, then
+replace the action's binding set through `edit()` or `try_edit()`.
+
+Conflict detection is advisory and conservative:
+
+- it reports overlapping trigger sources,
+- it ignores conditions,
+- it never rejects `.bind()`.
+
+Binding data is serializable behind `feature = "serde"`.
+
+## Listening Mode
+
+Listening mode captures the next physical input as a `Source` for
+rebinding UIs.
+
+```rust
+impl InputState {
+    pub fn start_listening(&mut self, filter: ListenFilter);
+    pub fn poll_listen(&mut self) -> Option<Source>;
+    pub fn stop_listening(&mut self);
+}
+
+pub struct ListenFilter {
+    pub devices: ListenDevices,
+    pub kinds: ListenKindSet,
+}
+
+pub enum ListenDevices {
+    Any,
+    Keyboard,
+    Mouse,
+    Gamepad,
+}
+
+bitflags::bitflags! {
+    pub struct ListenKindSet: u8 {
+        const BUTTON   = 1 << 0;
+        const TRIGGER  = 1 << 1;
+        const AXIS_1D  = 1 << 2;
+        const AXIS_2D  = 1 << 3;
+        const DELTA_1D = 1 << 4;
+        const DELTA_2D = 1 << 5;
+    }
+}
+```
+
+Helpers:
+
+```rust
+impl ListenFilter {
+    pub const ANY: Self;
+    pub const fn for_action_native(kind: ActionKind) -> Self;
+    pub const fn for_action_with_conversions(kind: ActionKind) -> Self;
+}
+```
+
+`for_action_native` accepts families that bind directly to the action.
+`for_action_with_conversions` also accepts common families that can be
+wrapped with widening, `.positive_half()`, `.integrate()`, or
+`.differentiate()`. The settings UI remains responsible for choosing the
+wrapper.
+
+| Action kind | Native families | With conversions |
+|---|---|---|
+| `Discrete` | `BUTTON` | `BUTTON` |
+| `Trigger` | `TRIGGER`, `BUTTON` | `TRIGGER`, `BUTTON`, `AXIS_1D` |
+| `AxisLevel` | `AXIS_1D`, `TRIGGER`, `BUTTON` | `AXIS_1D`, `TRIGGER`, `BUTTON`, `DELTA_1D` |
+| `AxisDelta` | `DELTA_1D` | `DELTA_1D`, `AXIS_1D`, `TRIGGER`, `BUTTON` |
+| `VectorLevel` | `AXIS_2D` | `AXIS_2D`, `DELTA_2D` |
+| `VectorDelta` | `DELTA_2D` | `DELTA_2D`, `AXIS_2D` |
+
+Listening returns primitive physical sources only: keys, mouse buttons,
+gamepad buttons, triggers, stick axes/sticks, mouse axes/motion, and
+scroll axes/vectors. It does not synthesize composed sources,
+thresholded sources, widened sources, or integrated/differentiated
+bindings.
+
+While listening:
+
+- `InputState::handle()` still records physical input,
+- applications usually stop forwarding events to gameplay maps,
+- `poll_listen()` returns the captured `Source` and clears listening
+  mode,
+- calling `start_listening()` while already listening is a no-op; call
+  `stop_listening()` first to replace the filter.
+
+Example native discrete rebind:
+
+```rust
+raw.start_listening(ListenFilter::for_action_native(ActionKind::Discrete));
+
+if let Some(source) = raw.poll_listen() {
+    gameplay.try_edit(|m| {
+        m.jump().clear();
+        m.try_bind(Action::Jump, Binding::from_source(source))
+    })?;
+}
+```
+
+For conversion-aware capture, the UI decides how to wrap the returned
+source before calling `try_bind()`.
+
+## Dependencies
+
+- core API: `std`,
+- `monarch-input-macros`: `#[derive(InputActions)]`,
+- `bitflags`: `ListenKindSet`,
+- `winit`: optional adapter,
+- `sdl3`: optional adapter,
+- `serde`: optional serialization.
+
+## Rationale
+
+- **Typed actions keep gameplay code device-agnostic.** Gameplay reads
+  `jump()` or `movement()` instead of raw keys, buttons, and axes.
+
+- **`InputState` and `InputMap` are separate.** One physical snapshot can
+  feed multiple independent binding maps, and the application owns map
+  activation policy.
+
+- **Level and delta are separate semantics.** Sticks and triggers are
+  sustained intensities; mouse and scroll are per-frame displacement.
+  Explicit conversions prevent hidden `dt` mistakes.
+
+- **Static binding should be infallible.** Generated per-action builders
+  accept only the binding family required by the action. Runtime errors
+  are reserved for dynamic settings UIs and conflicting timing/chord
+  modifiers.
+
+- **Specificity wins automatically.** The common case, such as
+  Shift+Click overriding Click, should not require `.consumes()`.
+  Consumption exists for equal-precedence overrides, cross-source
+  claims, and windowed-chord deferral.
+
+- **`tick(now, dt)` is explicit.** Timing stays deterministic,
+  testable, and independent of platform clocks.
+
+- **Touch is out of scope.** Multi-touch gestures do not fit cleanly into
+  the current source and signal model.

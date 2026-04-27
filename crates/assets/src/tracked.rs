@@ -7,22 +7,25 @@ pub struct Tracked<T> {
 
 impl<T> Tracked<T> {
     pub fn new(data: T) -> Self {
-        Self {
-            data,
-            generation: 1,
-        }
+        Self { data, generation: 1 }
     }
 
     pub fn get(&self) -> &T {
         &self.data
     }
 
-    pub fn modify(&mut self, f: impl FnOnce(&mut T)) {
+    pub fn modify(
+        &mut self,
+        f: impl FnOnce(&mut T),
+    ) {
         f(&mut self.data);
         self.generation += 1;
     }
 
-    pub fn set(&mut self, data: T) {
+    pub fn set(
+        &mut self,
+        data: T,
+    ) {
         self.data = data;
         self.generation += 1;
     }

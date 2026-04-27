@@ -1,7 +1,7 @@
 use bitflags::bitflags;
 
 use crate::types::{
-    primitives::{Rgba, Rect2D},
+    primitives::{Rect2D, Rgba},
     resources::{Handle, Texture},
 };
 
@@ -48,9 +48,7 @@ impl ImageFormat {
             // Depth-only formats
             Self::D32Float => ImageAspect::Depth,
             // Depth + stencil formats
-            Self::D24UnormS8Uint | Self::D32FloatS8Uint => {
-                ImageAspect::Depth.union(ImageAspect::Stencil)
-            },
+            Self::D24UnormS8Uint | Self::D32FloatS8Uint => ImageAspect::Depth.union(ImageAspect::Stencil),
             // All other formats are color formats
             _ => ImageAspect::Color,
         }
@@ -540,7 +538,10 @@ impl Default for Viewport {
         Self {
             bounds: Rect2D {
                 offset: crate::types::primitives::Offset2D { x: 0.0, y: 0.0 },
-                extent: crate::types::primitives::Extent2D { width: 0.0, height: 0.0 },
+                extent: crate::types::primitives::Extent2D {
+                    width: 0.0,
+                    height: 0.0,
+                },
             },
             min_depth: 0.0,
             max_depth: 1.0,

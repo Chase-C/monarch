@@ -61,9 +61,7 @@ impl<Memory: DeviceMemory> Allocation<Memory> {
                 let (_, alignment, _) = self.heap_type;
                 self.sub_allocation.offset() * alignment
             },
-            _ => {
-                self.sub_allocation.offset()
-            },
+            _ => self.sub_allocation.offset(),
         }
     }
 

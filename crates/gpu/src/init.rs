@@ -5,12 +5,10 @@ use std::error::Error;
 
 use crate::gpu::{Api, Instance};
 use crate::types::{
-    DeviceCapabilities, DeviceDetails, DeviceExtensions, DeviceId, DeviceType,
-    DispatchCapabilities, DispatcherConfig, DispatcherDesc, Extent2D, ExtensionPreference,
-    GpuConfig, GpuInitError, ImageFormat, ImageUsage, InstanceCreateDesc, PresentMode,
-    QueueFamilyInfo, ResolvedSwapchainConfig, SurfaceDetails, SwapchainConfig,
-    SwapchainCreateDesc, VariantRejection,
-    DeviceRejection, DeviceRejectionReason, RejectionReason,
+    DeviceCapabilities, DeviceDetails, DeviceExtensions, DeviceId, DeviceRejection, DeviceRejectionReason, DeviceType,
+    DispatchCapabilities, DispatcherConfig, DispatcherDesc, ExtensionPreference, Extent2D, GpuConfig, GpuInitError,
+    ImageFormat, ImageUsage, InstanceCreateDesc, PresentMode, QueueFamilyInfo, RejectionReason,
+    ResolvedSwapchainConfig, SurfaceDetails, SwapchainConfig, SwapchainCreateDesc, VariantRejection,
 };
 
 // ---------------------------------------------------------------------------
@@ -21,7 +19,10 @@ use crate::types::{
 ///
 /// Implement via `#[derive(GpuState)]` on a struct (single topology)
 /// or enum (fallback variants ranked by priority). See `crates/gpu/DESIGN.md`.
-pub trait GpuState<A: Api>: Sized {
+pub trait GpuState: Sized {
+    /// The graphics API this state is bound to.
+    type Api: Api;
+
     /// Return candidate dispatcher configurations in priority order (best first).
     /// Structs return a single element.
     fn gpu_descs() -> Vec<DispatcherConfig>;
@@ -37,7 +38,10 @@ pub trait GpuState<A: Api>: Sized {
 
     /// Construct the typed state from the selected variant index and
     /// the dispatchers created by the backend.
-    fn from_dispatchers(variant: usize, dispatchers: Vec<A::Dispatcher>) -> Self;
+    fn from_dispatchers(
+        variant: usize,
+        dispatchers: Vec<<Self::Api as Api>::Dispatcher>,
+    ) -> Self;
 }
 
 // ---------------------------------------------------------------------------
@@ -45,17 +49,17 @@ pub trait GpuState<A: Api>: Sized {
 // ---------------------------------------------------------------------------
 
 /// Initialized GPU state returned by [`initialize`].
-pub struct GpuContext<A: Api, G: GpuState<A>> {
-    pub gpu: G,
-    pub instance: A::Instance,
-    pub surface: A::Surface,
-    pub resource_manager: A::ResourceManager,
-    pub swapchain: A::Swapchain,
+pub struct GpuContext<G: GpuState> {
+    pub state: G,
+    pub instance: <G::Api as Api>::Instance,
+    pub surface: <G::Api as Api>::Surface,
+    pub resource_manager: <G::Api as Api>::ResourceManager,
+    pub swapchain: <G::Api as Api>::Swapchain,
     pub capabilities: DeviceCapabilities,
     device_id: DeviceId,
 }
 
-impl<A: Api, G: GpuState<A>> GpuContext<A, G> {
+impl<G: GpuState> GpuContext<G> {
     /// Recreate the swapchain with new settings and/or size.
     ///
     /// Typically called on window resize or settings change.
@@ -98,13 +102,13 @@ impl<A: Api, G: GpuState<A>> GpuContext<A, G> {
 ///
 /// Creates instance, surface, selects device and variant, creates device
 /// and swapchain, and returns everything bundled in a [`GpuContext`].
-pub fn initialize<A: Api, G: GpuState<A>>(
+pub fn initialize<G: GpuState>(
     config: &GpuConfig,
     extent: Extent2D<u32>,
     window: &(impl HasWindowHandle + HasDisplayHandle),
-) -> Result<GpuContext<A, G>, GpuInitError> {
+) -> Result<GpuContext<G>, GpuInitError> {
     // 1. Create instance
-    let instance = A::initialize(InstanceCreateDesc {
+    let instance = <G::Api as Api>::initialize(InstanceCreateDesc {
         application_name: &config.application_name,
         application_version: config.application_version,
         raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
@@ -113,16 +117,13 @@ pub fn initialize<A: Api, G: GpuState<A>>(
     .map_err(GpuInitError::InstanceCreation)?;
 
     // 2. Create surface
-    let surface = instance
-        .create_surface(window)
-        .map_err(GpuInitError::SurfaceCreation)?;
+    let surface = instance.create_surface(window).map_err(GpuInitError::SurfaceCreation)?;
 
     // 3. Enumerate devices and select the best one
     let devices = instance
         .enumerate_devices(Some(&surface))
         .map_err(GpuInitError::DeviceCreation)?;
-    let device_idx =
-        select_device(&devices, &config.extensions).map_err(GpuInitError::NoSuitableDevice)?;
+    let device_idx = select_device(&devices, &config.extensions).map_err(GpuInitError::NoSuitableDevice)?;
     let selected = &devices[device_idx];
 
     // 4. Predict capabilities
@@ -130,8 +131,8 @@ pub fn initialize<A: Api, G: GpuState<A>>(
 
     // 5. Select GpuState variant
     let descs = G::gpu_descs();
-    let variant = G::select_variant(&selected.queue_families, &predicted_caps)
-        .map_err(GpuInitError::NoViableVariant)?;
+    let variant =
+        G::select_variant(&selected.queue_families, &predicted_caps).map_err(GpuInitError::NoViableVariant)?;
 
     // 6. Create device
     let device_resources = instance
@@ -149,7 +150,7 @@ pub fn initialize<A: Api, G: GpuState<A>>(
     );
 
     // 7. Build typed dispatcher state
-    let gpu = G::from_dispatchers(variant, device_resources.dispatchers);
+    let state = G::from_dispatchers(variant, device_resources.dispatchers);
 
     // 8. Resolve swapchain config and create swapchain
     let surface_details = selected
@@ -172,7 +173,7 @@ pub fn initialize<A: Api, G: GpuState<A>>(
 
     // 9. Return GpuContext
     Ok(GpuContext {
-        gpu,
+        state,
         instance,
         surface,
         resource_manager: device_resources.resource_manager,
@@ -229,10 +230,7 @@ pub fn resolve_swapchain_config(
 
     // Extent: clamp to surface min/max
     let clamped_extent = Extent2D {
-        width: extent
-            .width
-            .max(surface.min_extent.width)
-            .min(surface.max_extent.width),
+        width: extent.width.max(surface.min_extent.width).min(surface.max_extent.width),
         height: extent
             .height
             .max(surface.min_extent.height)
@@ -307,8 +305,7 @@ pub fn predict_capabilities(
     extensions: &DeviceExtensions,
 ) -> DeviceCapabilities {
     DeviceCapabilities {
-        mesh_shaders: device.supports_mesh
-            && extensions.mesh_shaders != ExtensionPreference::Disabled,
+        mesh_shaders: device.supports_mesh && extensions.mesh_shaders != ExtensionPreference::Disabled,
     }
 }
 
@@ -398,10 +395,7 @@ mod tests {
             present_modes: vec![PresentMode::Fifo, PresentMode::Mailbox],
             min_image_count: 2,
             max_image_count: 4,
-            min_extent: Extent2D {
-                width: 1,
-                height: 1,
-            },
+            min_extent: Extent2D { width: 1, height: 1 },
             max_extent: Extent2D {
                 width: 4096,
                 height: 4096,
@@ -555,10 +549,7 @@ mod tests {
         let result = resolve_swapchain_config(
             &default_sc_config(),
             &test_surface(),
-            Extent2D {
-                width: 0,
-                height: 600,
-            },
+            Extent2D { width: 0, height: 600 },
         );
         assert!(matches!(result, Err(GpuInitError::ZeroExtent)));
     }
@@ -589,10 +580,7 @@ mod tests {
             queue_count: 1,
             supports_present: true,
         }];
-        assert!(can_satisfy_dispatchers(
-            &families,
-            &[DispatchCapabilities::Graphics],
-        ));
+        assert!(can_satisfy_dispatchers(&families, &[DispatchCapabilities::Graphics],));
     }
 
     #[test]
@@ -660,10 +648,7 @@ mod tests {
         }];
         assert!(!can_satisfy_dispatchers(
             &families,
-            &[
-                DispatchCapabilities::Graphics,
-                DispatchCapabilities::Compute,
-            ],
+            &[DispatchCapabilities::Graphics, DispatchCapabilities::Compute,],
         ));
     }
 
@@ -674,10 +659,7 @@ mod tests {
             queue_count: 4,
             supports_present: false,
         }];
-        assert!(!can_satisfy_dispatchers(
-            &families,
-            &[DispatchCapabilities::Graphics],
-        ));
+        assert!(!can_satisfy_dispatchers(&families, &[DispatchCapabilities::Graphics],));
     }
 
     #[test]
@@ -786,10 +768,7 @@ mod tests {
     #[test]
     fn select_single_discrete() {
         let devices = [test_device(false)];
-        assert_eq!(
-            select_device(&devices, &DeviceExtensions::default()).unwrap(),
-            0
-        );
+        assert_eq!(select_device(&devices, &DeviceExtensions::default()).unwrap(), 0);
     }
 
     #[test]
@@ -799,10 +778,7 @@ mod tests {
         integrated.device_name = "Integrated".into();
         let discrete = test_device(false);
         let devices = [integrated, discrete];
-        assert_eq!(
-            select_device(&devices, &DeviceExtensions::default()).unwrap(),
-            1
-        );
+        assert_eq!(select_device(&devices, &DeviceExtensions::default()).unwrap(), 1);
     }
 
     #[test]
@@ -855,9 +831,6 @@ mod tests {
         b.device_name = "Second".into();
         let devices = [a, b];
         // Both are discrete — first one wins
-        assert_eq!(
-            select_device(&devices, &DeviceExtensions::default()).unwrap(),
-            0
-        );
+        assert_eq!(select_device(&devices, &DeviceExtensions::default()).unwrap(), 0);
     }
 }

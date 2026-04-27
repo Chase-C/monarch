@@ -68,11 +68,7 @@ impl GpuLight {
     }
 
     fn from_point(desc: &PointLightDesc) -> Self {
-        let inv_radius = if desc.radius > 0.0 {
-            1.0 / desc.radius
-        } else {
-            1.0
-        };
+        let inv_radius = if desc.radius > 0.0 { 1.0 / desc.radius } else { 1.0 };
 
         Self {
             position: desc.position,
@@ -95,11 +91,7 @@ impl GpuLight {
             [0.0, -1.0, 0.0]
         };
 
-        let inv_radius = if desc.radius > 0.0 {
-            1.0 / desc.radius
-        } else {
-            1.0
-        };
+        let inv_radius = if desc.radius > 0.0 { 1.0 / desc.radius } else { 1.0 };
 
         let cos_inner = desc.inner_angle.cos();
         let cos_outer = desc.outer_angle.cos();

@@ -45,15 +45,11 @@ impl RawImage {
                     .flat_map(|rgb| [rgb[0], rgb[1], rgb[2], 255])
                     .collect();
                 Cow::Owned(rgba)
-            }
+            },
             PixelFormat::R8 => {
-                let rgba: Vec<u8> = self
-                    .pixels
-                    .iter()
-                    .flat_map(|&l| [l, l, l, 255])
-                    .collect();
+                let rgba: Vec<u8> = self.pixels.iter().flat_map(|&l| [l, l, l, 255]).collect();
                 Cow::Owned(rgba)
-            }
+            },
             PixelFormat::R8G8 => {
                 let rgba: Vec<u8> = self
                     .pixels
@@ -61,7 +57,7 @@ impl RawImage {
                     .flat_map(|la| [la[0], la[0], la[0], la[1]])
                     .collect();
                 Cow::Owned(rgba)
-            }
+            },
         }
     }
 }

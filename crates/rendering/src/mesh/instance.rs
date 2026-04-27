@@ -1,7 +1,7 @@
 //! Mesh instance with per-instance transform and GPU model buffer helpers.
 
 use glam::Mat4;
-use monarch_gpu::{self as gpu, traits::ResourceManager, Buffer, Handle};
+use monarch_gpu::{self as gpu, Buffer, Handle, traits::ResourceManager};
 
 use super::mesh::{Mesh, MeshError};
 use super::traits::VertexFormat;
@@ -60,13 +60,19 @@ impl<V: VertexFormat> MeshInstance<V> {
     }
 
     /// Set the transform (builder-style).
-    pub fn with_transform(mut self, transform: Mat4) -> Self {
+    pub fn with_transform(
+        mut self,
+        transform: Mat4,
+    ) -> Self {
         self.transform = transform;
         self
     }
 
     /// Set the transform in place.
-    pub fn set_transform(&mut self, transform: Mat4) {
+    pub fn set_transform(
+        &mut self,
+        transform: Mat4,
+    ) {
         self.transform = transform;
     }
 

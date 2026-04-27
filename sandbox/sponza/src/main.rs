@@ -7,32 +7,30 @@ mod scene;
 use std::time::Instant;
 
 use log::{LevelFilter, info};
-use raw_window_handle::HasDisplayHandle;
 use winit::{
     event::{DeviceEvent, WindowEvent},
     event_loop::{ControlFlow, EventLoop},
     window::{CursorGrabMode, Window},
 };
 
+use monarch_assets::{
+    AssetManager, DecodeQueue, FileData, FileWatcher, GpuTexture, GpuTextureTeardown, GpuUploadBridge,
+    GpuUploadContext, ImageDecodeBridge, upload_texture_from_pixels,
+};
 use monarch_gpu as gpu;
 use monarch_gpu::traits::*;
 use monarch_gpu::types::PushData;
+use monarch_rendering::Material;
+
+use camera::FlyCamera;
+use input::InputState;
+use scene::SceneData;
 
 #[derive(gpu::GpuState)]
 struct SponzaGpu<A: gpu::Api> {
     #[dispatcher(Graphics | Compute | Transfer | Present)]
     pub main: A::Dispatcher,
 }
-use monarch_assets::{
-    AssetManager, DecodeQueue, FileData, FileWatcher, ImageDecodeBridge,
-    GpuTexture, GpuTextureTeardown, GpuUploadBridge, GpuUploadContext,
-    upload_texture_from_pixels,
-};
-use monarch_rendering::Material;
-
-use camera::FlyCamera;
-use input::InputState;
-use scene::SceneData;
 
 const WINDOW_WIDTH: u32 = 1280;
 const WINDOW_HEIGHT: u32 = 720;
@@ -82,7 +80,10 @@ struct App<A: gpu::Api> {
 }
 
 impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
-    fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+    fn resumed(
+        &mut self,
+        event_loop: &winit::event_loop::ActiveEventLoop,
+    ) {
         if self.state.is_some() {
             return;
         }
@@ -90,10 +91,7 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
         let title = "SPONZA";
         let window_attrs = Window::default_attributes()
             .with_title(title)
-            .with_inner_size(winit::dpi::LogicalSize::new(
-                WINDOW_WIDTH as f64,
-                WINDOW_HEIGHT as f64,
-            ))
+            .with_inner_size(winit::dpi::LogicalSize::new(WINDOW_WIDTH as f64, WINDOW_HEIGHT as f64))
             .with_resizable(true);
 
         let window = event_loop.create_window(window_attrs).unwrap();
@@ -106,11 +104,10 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
             width: WINDOW_WIDTH,
             height: WINDOW_HEIGHT,
         };
-        let ctx = gpu::initialize::<A, SponzaGpu<A>>(&config, extent, &window)
-            .expect("Failed to initialize GPU");
+        let ctx = gpu::initialize::<SponzaGpu<A>>(&config, extent, &window).expect("Failed to initialize GPU");
 
         let mut resource_manager = ctx.resource_manager;
-        let dispatcher = ctx.gpu.main;
+        let dispatcher = ctx.state.main;
         let swapchain = ctx.swapchain;
 
         // Create depth texture
@@ -185,12 +182,8 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
 
         // Load scene
         let asset_path = format!("{}/assets/Sponza.gltf", env!("CARGO_MANIFEST_DIR"));
-        let scene = scene::load_scene::<A>(
-            &asset_path,
-            &mut resource_manager,
-            &asset_manager,
-        )
-        .expect("Failed to load Sponza scene");
+        let scene = scene::load_scene::<A>(&asset_path, &mut resource_manager, &asset_manager)
+            .expect("Failed to load Sponza scene");
 
         // Create shader
         let shader = resource_manager
@@ -263,7 +256,7 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
             DeviceEvent::MouseMotion { delta } => {
                 state.input.handle_cursor_moved(delta.0, delta.1);
             },
-            _ => { }
+            _ => {},
         }
     }
 
@@ -281,7 +274,7 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
         match event {
             WindowEvent::CloseRequested => {
                 event_loop.exit();
-            }
+            },
             WindowEvent::KeyboardInput { event, .. } => {
                 state.input.handle_keyboard(&event);
 
@@ -291,8 +284,12 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
                     let _ = state.window.set_cursor_grab(CursorGrabMode::None);
                     state.window.set_cursor_visible(true);
                 }
-            }
-            WindowEvent::MouseInput { button, state: btn_state, .. } => {
+            },
+            WindowEvent::MouseInput {
+                button,
+                state: btn_state,
+                ..
+            } => {
                 if state.input.handle_mouse_button(button, btn_state) {
                     // Cursor capture state changed
                     if state.input.is_cursor_captured() {
@@ -303,12 +300,10 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
                         state.window.set_cursor_visible(true);
                     }
                 }
-            }
+            },
             WindowEvent::Resized(new_size) => {
-                state
-                    .fly_camera
-                    .set_aspect_ratio(new_size.width, new_size.height);
-            }
+                state.fly_camera.set_aspect_ratio(new_size.width, new_size.height);
+            },
             WindowEvent::RedrawRequested => {
                 // Calculate delta time
                 let now = Instant::now();
@@ -335,8 +330,8 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
                 render_frame(state);
 
                 state.window.request_redraw();
-            }
-            _ => {}
+            },
+            _ => {},
         }
     }
 }
@@ -346,7 +341,9 @@ fn run_asset_pipeline<A: gpu::Api + 'static>(state: &mut AppState<A>) {
     state.file_watcher.poll(&state.asset_manager, &mut state.decode_ctx.0);
 
     // Run image decode bridge
-    state.asset_manager.run_bridge::<ImageDecodeBridge>(&mut state.decode_ctx);
+    state
+        .asset_manager
+        .run_bridge::<ImageDecodeBridge>(&mut state.decode_ctx);
 
     // Run GPU upload bridge.
     let mut gpu_ctx = GpuUploadContext::<A> {
@@ -377,9 +374,7 @@ fn render_frame<A: gpu::Api>(state: &mut AppState<A>) {
         .begin_command_buffer()
         .expect("Failed to begin command buffer");
 
-    let swapchain_image = cmd
-        .bind_swapchain(&state.swapchain)
-        .expect("Failed to bind swapchain");
+    let swapchain_image = cmd.bind_swapchain(&state.swapchain).expect("Failed to bind swapchain");
 
     let pass_renderer = cmd
         .begin_rendering(gpu::PassRendererDesc {
@@ -405,15 +400,11 @@ fn render_frame<A: gpu::Api>(state: &mut AppState<A>) {
             .unwrap_or(state.default_texture_index);
 
         // Get material properties
-        let material = mesh
-            .material_index
-            .and_then(|mi| state.scene.materials.get(mi));
+        let material = mesh.material_index.and_then(|mi| state.scene.materials.get(mi));
         let base_color_factor = material
             .map(|mat| mat.base_color_factor)
             .unwrap_or([1.0, 1.0, 1.0, 1.0]);
-        let alpha_cutoff = material
-            .map(|mat| mat.alpha_cutoff)
-            .unwrap_or(0.0);
+        let alpha_cutoff = material.map(|mat| mat.alpha_cutoff).unwrap_or(0.0);
 
         let push_constants = PushConstants {
             vertex_buffer_ptr: mesh.vertex_gpu_ptr,
@@ -437,8 +428,7 @@ fn render_frame<A: gpu::Api>(state: &mut AppState<A>) {
             .expect("Failed to draw mesh");
     }
 
-    cmd.end_rendering(pass_renderer)
-        .expect("Failed to end rendering");
+    cmd.end_rendering(pass_renderer).expect("Failed to end rendering");
     state
         .dispatcher
         .submit_command_buffer(cmd)
@@ -446,15 +436,10 @@ fn render_frame<A: gpu::Api>(state: &mut AppState<A>) {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    env_logger::builder()
-        .filter_level(LevelFilter::Debug)
-        .try_init()?;
+    env_logger::builder().filter_level(LevelFilter::Debug).try_init()?;
 
     let event_loop = EventLoop::new()?;
-    let mut app = App::<gpu::VulkanApi> {
-        state: None,
-        frame: 0,
-    };
+    let mut app = App::<gpu::VulkanApi> { state: None, frame: 0 };
 
     event_loop.set_control_flow(ControlFlow::Poll);
     event_loop.run_app(&mut app)?;
