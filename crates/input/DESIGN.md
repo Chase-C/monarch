@@ -23,6 +23,26 @@ active each frame by choosing which maps receive events and ticks.
 Maps are independent: there is no built-in cross-map priority,
 consumption, layering, or registration.
 
+For focus stacks, keep cross-map consumption in the application event
+pump. `InputState` still sees the event; lower layers only receive it if
+higher layers do not claim it.
+
+```rust
+raw.handle(&event);
+
+let mut consumed = false;
+if ui_active {
+    ui.handle(&event, &raw);
+    consumed = ui_consumes(&event); // application/UI policy
+}
+if gameplay_active && !consumed {
+    gameplay.handle(&event, &raw);
+}
+```
+
+When a map is skipped for a modal layer, reactivate it with the
+`clear_pending()` / `sync()` pattern described below.
+
 The core API is platform-agnostic and depends only on `std`. Optional
 `winit` and `sdl3` adapters translate platform events into
 `monarch-input`'s `InputEvent` values.
@@ -465,6 +485,9 @@ pub enum InputEventKind {
 pub struct GamepadId(pub u64);
 ```
 
+`GamepadId` derives `Copy`, `Clone`, `Hash`, `Eq`, `PartialEq`, and
+`Debug` so it can be used as a `HashMap` key for player routing.
+
 `MouseMotion` and `Scroll` are unbounded per-event displacement.
 `GamepadAxis` is bounded sustained level state.
 
@@ -482,6 +505,34 @@ An `InputState` represents one logical player's raw input stream.
 Gamepad IDs appear in `InputEvent`; routing gamepad events to the
 correct player-owned `InputState` is the application's responsibility.
 Source values inside maps do not carry player IDs.
+
+```rust
+struct PlayerInput {
+    raw: InputState,
+    gameplay: InputMap<Action>,
+}
+
+let mut players: Vec<PlayerInput> = vec![player_one, player_two];
+let gamepad_owner: HashMap<GamepadId, usize> = /* app assignment */;
+
+if let Some(event) = source.translate(&platform_event) {
+    let target = match &event.kind {
+        InputEventKind::GamepadButton { gamepad, .. }
+        | InputEventKind::GamepadAxis { gamepad, .. }
+        | InputEventKind::GamepadConnected { gamepad }
+        | InputEventKind::GamepadDisconnected { gamepad } => {
+            gamepad_owner.get(gamepad).copied()
+        }
+        _ => Some(0), // app policy for keyboard/mouse
+    };
+
+    if let Some(player) = target {
+        let input = &mut players[player];
+        input.raw.handle(&event);
+        input.gameplay.handle(&event, &input.raw);
+    }
+}
+```
 
 Feature-gated adapters:
 
@@ -588,6 +639,11 @@ cross semantic boundaries:
 `integrated` and `differentiated` are binding constructors, not source
 constructors, because they need the frame `dt` supplied to `tick()` and
 because the source family keeps its own value options before conversion.
+
+`integrated` evaluates the embedded level binding first. Normalize,
+clamp, or dead-zone that binding there; the integrated result is the
+level binding's processed value scaled by frame `dt`, with no additional
+bounding from the outer delta options.
 
 ```rust
 // Stick as mouse-look displacement.
@@ -817,6 +873,9 @@ which adds button-only consumption. Preconditions are passive held-state
 gates and are always `ButtonSource` values; use multiple bindings to
 express OR.
 
+Defaults for both option structs are `priority: 0`, no preconditions,
+and (for `ButtonBindingOptions`) `consumption: Consumption::None`.
+
 Constructors cover the common cases. Top-level `ButtonBinding::*`
 constructors wrap a pattern with default options; `ButtonPattern::*`
 constructors are for nested chord and sequence members.
@@ -843,6 +902,12 @@ ButtonBinding::chord(ChordPattern::within([
 
 Rust-authored constructors are infallible and assert descriptor
 preconditions. Dynamic and serialized descriptors use the `try_` APIs.
+
+`Vec` fields are descriptor storage. They may allocate during
+construction, loading, editing, or rebinding. `InputMap` caches validated
+descriptors and per-binding runtime state; steady-state `handle()`,
+`sync()`, `tick()`, and accessors do not allocate except when retained
+event buffers need to grow.
 
 ## Binding Pipelines
 
