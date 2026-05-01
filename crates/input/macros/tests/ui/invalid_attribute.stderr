@@ -1,0 +1,13 @@
+error: unsupported InputActions action attribute
+ --> tests/ui/invalid_attribute.rs:3:23
+  |
+3 | #[derive(Copy, Clone, InputActions)]
+  |                       ^^^^^^^^^^^^
+  |
+  = note: this error originates in the derive macro `InputActions` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: cannot find attribute `trigger` in this scope
+ --> tests/ui/invalid_attribute.rs:5:7
+  |
+5 |     #[trigger]
+  |       ^^^^^^^

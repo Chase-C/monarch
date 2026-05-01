@@ -1396,6 +1396,7 @@ dependencies = [
 name = "monarch-input"
 version = "0.1.0"
 dependencies = [
+ "monarch-input-macros",
  "trybuild",
  "winit",
 ]

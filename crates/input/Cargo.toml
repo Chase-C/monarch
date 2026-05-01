@@ -9,6 +9,7 @@ default = []
 winit = ["dep:winit"]
 
 [dependencies]
+monarch-input-macros = { path = "macros" }
 winit = { version = "0.30.5", optional = true }
 
 [dev-dependencies]
