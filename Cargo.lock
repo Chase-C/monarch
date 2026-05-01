@@ -1396,9 +1396,6 @@ dependencies = [
 name = "monarch-input"
 version = "0.1.0"
 dependencies = [
- "bitflags 2.8.0",
- "monarch-input-macros",
- "smallvec",
  "trybuild",
  "winit",
 ]

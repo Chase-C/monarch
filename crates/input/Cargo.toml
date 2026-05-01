@@ -9,9 +9,6 @@ default = []
 winit = ["dep:winit"]
 
 [dependencies]
-bitflags = "2.6"
-monarch-input-macros = { workspace = true }
-smallvec = "1.13"
 winit = { version = "0.30.5", optional = true }
 
 [dev-dependencies]
