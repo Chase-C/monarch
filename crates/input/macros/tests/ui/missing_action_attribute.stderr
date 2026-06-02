@@ -1,0 +1,7 @@
+error: InputActions variants must be annotated with #[discrete] or #[trigger]
+ --> tests/ui/missing_action_attribute.rs:3:23
+  |
+3 | #[derive(Copy, Clone, InputActions)]
+  |                       ^^^^^^^^^^^^
+  |
+  = note: this error originates in the derive macro `InputActions` (in Nightly builds, run with -Z macro-backtrace for more info)

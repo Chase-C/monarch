@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
 extern crate self as monarch_input;
@@ -170,6 +171,7 @@ pub trait InputSource {
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub enum ActionKind {
     Discrete,
+    Trigger,
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -187,6 +189,13 @@ pub trait ActionStorage<A>: Default {
         pressed: bool,
         released: bool,
     );
+
+    fn set_f32(
+        &mut self,
+        _action: A,
+        _value: f32,
+    ) {
+    }
 }
 
 pub trait ActionEvent<A> {
@@ -195,6 +204,18 @@ pub trait ActionEvent<A> {
         phase: Phase,
         timestamp: Duration,
     ) -> Self;
+
+    fn f32(
+        _action: A,
+        _phase: Phase,
+        _value: f32,
+        _timestamp: Duration,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        panic!("f32 events are not implemented for this InputActions type")
+    }
 }
 
 pub trait InputActions: Copy + 'static {
@@ -286,6 +307,16 @@ impl InputState {
         axis: GamepadAxisKind,
     ) -> f32 {
         self.gamepad_axes.get(&(gamepad, axis)).copied().unwrap_or(0.0)
+    }
+    pub(crate) fn gamepad_axis_any(
+        &self,
+        axis: GamepadAxisKind,
+    ) -> f32 {
+        self.gamepad_axes
+            .iter()
+            .filter_map(|((_, stored_axis), value)| (*stored_axis == axis).then_some(value.clamp(0.0, 1.0)))
+            .max_by(|left, right| left.total_cmp(right))
+            .unwrap_or(0.0)
     }
     pub(crate) fn gamepad_connected(
         &self,
@@ -390,6 +421,248 @@ impl From<GamepadButton> for ButtonBinding {
     }
 }
 
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub enum AxisCurve {
+    Linear,
+    Quadratic,
+    Logarithmic,
+}
+impl AxisCurve {
+    fn apply(
+        self,
+        value: f32,
+    ) -> f32 {
+        match self {
+            Self::Linear => value,
+            Self::Quadratic => value.signum() * value.abs().powi(2),
+            Self::Logarithmic => value.signum() * (1.0 + 9.0 * value.abs()).ln() / 10.0_f32.ln(),
+        }
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct TriggerOptions {
+    dead_zone: f32,
+    outer_dead_zone: f32,
+    curve: AxisCurve,
+    sensitivity: f32,
+    clamp: Option<(f32, f32)>,
+    threshold: f32,
+}
+impl Default for TriggerOptions {
+    fn default() -> Self {
+        Self {
+            dead_zone: 0.0,
+            outer_dead_zone: 0.0,
+            curve: AxisCurve::Linear,
+            sensitivity: 1.0,
+            clamp: None,
+            threshold: 0.01,
+        }
+    }
+}
+impl TriggerOptions {
+    pub fn dead_zone(
+        mut self,
+        value: f32,
+    ) -> Self {
+        validate_trigger_dead_zones(value, self.outer_dead_zone);
+        self.dead_zone = value;
+        self
+    }
+    pub fn outer_dead_zone(
+        mut self,
+        value: f32,
+    ) -> Self {
+        validate_trigger_dead_zones(self.dead_zone, value);
+        self.outer_dead_zone = value;
+        self
+    }
+    pub fn curve(
+        mut self,
+        curve: AxisCurve,
+    ) -> Self {
+        self.curve = curve;
+        self
+    }
+    pub fn sensitivity(
+        mut self,
+        sensitivity: f32,
+    ) -> Self {
+        assert!(sensitivity.is_finite());
+        self.sensitivity = sensitivity;
+        self
+    }
+    pub fn clamp(
+        mut self,
+        range: RangeInclusive<f32>,
+    ) -> Self {
+        let start = *range.start();
+        let end = *range.end();
+        assert!(start.is_finite() && end.is_finite() && start <= end);
+        self.clamp = Some((start, end));
+        self
+    }
+    pub fn threshold(
+        mut self,
+        threshold: f32,
+    ) -> Self {
+        assert!(threshold.is_finite() && threshold >= 0.0);
+        self.threshold = threshold;
+        self
+    }
+    pub fn threshold_value(&self) -> f32 {
+        self.threshold
+    }
+    fn process(
+        &self,
+        value: f32,
+    ) -> f32 {
+        assert!(self.dead_zone + self.outer_dead_zone < 1.0);
+        let mut value = value.clamp(0.0, 1.0);
+        if value <= self.dead_zone {
+            value = 0.0;
+        } else if value >= 1.0 - self.outer_dead_zone {
+            value = 1.0;
+        } else {
+            value = (value - self.dead_zone) / (1.0 - self.dead_zone - self.outer_dead_zone);
+        }
+        value = self.curve.apply(value);
+        value *= self.sensitivity;
+        if let Some((start, end)) = self.clamp {
+            value = value.clamp(start, end);
+        }
+        value.clamp(0.0, 1.0)
+    }
+}
+
+fn validate_trigger_dead_zones(
+    dead_zone: f32,
+    outer_dead_zone: f32,
+) {
+    assert!(dead_zone.is_finite() && (0.0..=1.0).contains(&dead_zone));
+    assert!(outer_dead_zone.is_finite() && (0.0..=1.0).contains(&outer_dead_zone));
+    assert!(dead_zone + outer_dead_zone < 1.0);
+}
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum TriggerSource {
+    GamepadTrigger(GamepadTrigger),
+    Button(ButtonSource),
+}
+impl TriggerSource {
+    pub fn trigger(trigger: GamepadTrigger) -> Self {
+        Self::GamepadTrigger(trigger)
+    }
+    fn value(
+        self,
+        state: &InputState,
+    ) -> f32 {
+        match self {
+            Self::GamepadTrigger(trigger) => state.gamepad_axis_any(trigger_axis_kind(trigger)).clamp(0.0, 1.0),
+            Self::Button(source) => {
+                if source.pressed(state) {
+                    1.0
+                } else {
+                    0.0
+                }
+            },
+        }
+    }
+}
+impl From<GamepadTrigger> for TriggerSource {
+    fn from(value: GamepadTrigger) -> Self {
+        Self::GamepadTrigger(value)
+    }
+}
+impl From<ButtonSource> for TriggerSource {
+    fn from(value: ButtonSource) -> Self {
+        Self::Button(value)
+    }
+}
+impl From<KeyCode> for TriggerSource {
+    fn from(value: KeyCode) -> Self {
+        Self::Button(value.into())
+    }
+}
+impl From<MouseButton> for TriggerSource {
+    fn from(value: MouseButton) -> Self {
+        Self::Button(value.into())
+    }
+}
+impl From<GamepadButton> for TriggerSource {
+    fn from(value: GamepadButton) -> Self {
+        Self::Button(value.into())
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct TriggerBinding {
+    source: TriggerSource,
+    value: TriggerOptions,
+}
+impl TriggerBinding {
+    pub fn new(
+        source: impl Into<TriggerSource>,
+        value: TriggerOptions,
+    ) -> Self {
+        Self {
+            source: source.into(),
+            value,
+        }
+    }
+    pub fn source(&self) -> &TriggerSource {
+        &self.source
+    }
+    pub fn value(&self) -> &TriggerOptions {
+        &self.value
+    }
+    fn resolve(
+        &self,
+        state: &InputState,
+    ) -> f32 {
+        self.value.process(self.source.value(state))
+    }
+}
+impl From<TriggerSource> for TriggerBinding {
+    fn from(value: TriggerSource) -> Self {
+        Self::new(value, TriggerOptions::default())
+    }
+}
+impl From<GamepadTrigger> for TriggerBinding {
+    fn from(value: GamepadTrigger) -> Self {
+        Self::from(TriggerSource::from(value))
+    }
+}
+impl From<ButtonSource> for TriggerBinding {
+    fn from(value: ButtonSource) -> Self {
+        Self::from(TriggerSource::from(value))
+    }
+}
+impl From<KeyCode> for TriggerBinding {
+    fn from(value: KeyCode) -> Self {
+        Self::from(TriggerSource::from(value))
+    }
+}
+impl From<MouseButton> for TriggerBinding {
+    fn from(value: MouseButton) -> Self {
+        Self::from(TriggerSource::from(value))
+    }
+}
+impl From<GamepadButton> for TriggerBinding {
+    fn from(value: GamepadButton) -> Self {
+        Self::from(TriggerSource::from(value))
+    }
+}
+
+fn trigger_axis_kind(trigger: GamepadTrigger) -> GamepadAxisKind {
+    match trigger {
+        GamepadTrigger::Left => GamepadAxisKind::LeftTrigger,
+        GamepadTrigger::Right => GamepadAxisKind::RightTrigger,
+        GamepadTrigger::Other(id) => GamepadAxisKind::Other(id),
+    }
+}
+
 struct ButtonActionConfig<A> {
     action: A,
     bindings: Vec<ButtonBinding>,
@@ -411,6 +684,27 @@ impl<A> ButtonActionConfig<A> {
     }
 }
 
+struct TriggerActionConfig<A> {
+    action: A,
+    bindings: Vec<TriggerBinding>,
+    events: bool,
+    current: f32,
+    previous: f32,
+    threshold: f32,
+}
+impl<A> TriggerActionConfig<A> {
+    fn new(action: A) -> Self {
+        Self {
+            action,
+            bindings: Vec::new(),
+            events: true,
+            current: 0.0,
+            previous: 0.0,
+            threshold: TriggerOptions::default().threshold_value(),
+        }
+    }
+}
+
 struct PendingTransition<A> {
     action: A,
     phase: Phase,
@@ -420,6 +714,7 @@ struct PendingTransition<A> {
 pub struct InputMap<A: InputActions> {
     storage: A::Storage,
     buttons: Vec<ButtonActionConfig<A>>,
+    triggers: Vec<TriggerActionConfig<A>>,
     pending: Vec<PendingTransition<A>>,
     public: Vec<A::Event>,
 }
@@ -436,6 +731,12 @@ impl<A: InputActions> InputMap<A> {
                 .filter(|a| a.kind() == ActionKind::Discrete)
                 .map(ButtonActionConfig::new)
                 .collect(),
+            triggers: A::variants()
+                .iter()
+                .copied()
+                .filter(|a| a.kind() == ActionKind::Trigger)
+                .map(TriggerActionConfig::new)
+                .collect(),
             pending: Vec::new(),
             public: Vec::new(),
         };
@@ -449,12 +750,14 @@ impl<A: InputActions> InputMap<A> {
         state: &InputState,
     ) {
         self.queue_transitions(state, Some(event.timestamp));
+        self.resolve_triggers(state);
     }
     pub fn sync(
         &mut self,
         state: &InputState,
     ) {
         self.queue_transitions(state, None);
+        self.resolve_triggers(state);
     }
     pub fn clear_pending(&mut self) {
         self.pending.clear();
@@ -474,6 +777,15 @@ impl<A: InputActions> InputMap<A> {
                 .drain(..)
                 .map(|pending| A::Event::discrete(pending.action, pending.phase, pending.timestamp.unwrap_or(now))),
         );
+        for cfg in &mut self.triggers {
+            let threshold = cfg.threshold.max(f32::EPSILON);
+            if (cfg.current - cfg.previous).abs() >= threshold && cfg.events {
+                self.public
+                    .push(A::Event::f32(cfg.action, Phase::Changed, cfg.current, now));
+            }
+            self.storage.set_f32(cfg.action, cfg.current);
+            cfg.previous = cfg.current;
+        }
         for cfg in &mut self.buttons {
             self.storage
                 .set_discrete(cfg.action, cfg.current, cfg.pressed, cfg.released);
@@ -516,6 +828,27 @@ impl<A: InputActions> InputMap<A> {
             }
         }
     }
+
+    fn resolve_triggers(
+        &mut self,
+        state: &InputState,
+    ) {
+        for cfg in &mut self.triggers {
+            let mut resolved: f32 = 0.0;
+            let mut threshold = cfg.threshold;
+            for binding in &cfg.bindings {
+                let value = binding.resolve(state);
+                if value != 0.0 && value.abs() > resolved.abs() {
+                    resolved = value;
+                    threshold = binding.value.threshold_value();
+                }
+            }
+            cfg.current = resolved;
+            if resolved != 0.0 {
+                cfg.threshold = threshold;
+            }
+        }
+    }
 }
 
 pub struct MapBuilder<'a, A: InputActions> {
@@ -527,6 +860,12 @@ impl<'a, A: InputActions> MapBuilder<'a, A> {
         action: A,
     ) -> ButtonActionBuilder<'_, A> {
         ButtonActionBuilder { map: self.map, action }
+    }
+    pub fn trigger(
+        &mut self,
+        action: A,
+    ) -> TriggerActionBuilder<'_, A> {
+        TriggerActionBuilder { map: self.map, action }
     }
 }
 
@@ -567,6 +906,52 @@ impl<'a, A: InputActions> ButtonActionBuilder<'a, A> {
         if let Some(cfg) = self
             .map
             .buttons
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.events = on;
+        }
+        self
+    }
+}
+
+pub struct TriggerActionBuilder<'a, A: InputActions> {
+    map: &'a mut InputMap<A>,
+    action: A,
+}
+impl<'a, A: InputActions> TriggerActionBuilder<'a, A> {
+    pub fn bind(
+        self,
+        binding: impl Into<TriggerBinding>,
+    ) -> Self {
+        if let Some(cfg) = self
+            .map
+            .triggers
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.bindings.push(binding.into());
+        }
+        self
+    }
+    pub fn clear(self) -> Self {
+        if let Some(cfg) = self
+            .map
+            .triggers
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.bindings.clear();
+        }
+        self
+    }
+    pub fn events(
+        self,
+        on: bool,
+    ) -> Self {
+        if let Some(cfg) = self
+            .map
+            .triggers
             .iter_mut()
             .find(|cfg| same_action(cfg.action, self.action))
         {

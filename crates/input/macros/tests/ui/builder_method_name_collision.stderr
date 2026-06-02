@@ -1,0 +1,7 @@
+error: InputActions generated builder method name conflicts with monarch-input API
+ --> tests/ui/builder_method_name_collision.rs:3:23
+  |
+3 | #[derive(Copy, Clone, InputActions)]
+  |                       ^^^^^^^^^^^^
+  |
+  = note: this error originates in the derive macro `InputActions` (in Nightly builds, run with -Z macro-backtrace for more info)
