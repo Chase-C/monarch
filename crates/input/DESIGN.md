@@ -43,8 +43,9 @@ if gameplay_active && !consumed {
 When a map is skipped for a modal layer, reactivate it with the
 `clear_pending()` / `sync()` pattern described below.
 
-The core API is platform-agnostic and depends only on `std`. Optional
-`winit` and `sdl3` adapters translate platform events into
+The core API is platform-agnostic and has no windowing backend
+dependency. It uses `std` plus `bitflags` for listening filters.
+Optional `winit` and `sdl3` adapters translate platform events into
 `monarch-input`'s `InputEvent` values.
 
 ## Core Concepts
@@ -77,10 +78,17 @@ End of frame:
     read gameplay accessors / gameplay.events()
 ```
 
-`InputState` is the authoritative physical snapshot. Maps consult it
-for held-state queries, preconditions, and level-source values while
-maintaining their own timing, chord, sequence, delta-accumulator, and
-event state.
+`InputState` is the authoritative physical snapshot for held and level
+state. Maps consult it for held-state queries, preconditions, and
+level-source values while maintaining their own timing, chord, sequence,
+delta-accumulator, and event state.
+
+Mouse motion and scroll are event deltas, not raw state that can be
+sampled later. `InputState` does not expose frame-delta getters or retain
+mouse/scroll displacement for maps to sample. Each active `InputMap`
+accumulates the delta events it receives during the frame and resets
+those accumulators in `tick()`. A map that does not receive an event does
+not see or back-fill that delta later.
 
 ### Actions and signals
 
@@ -131,7 +139,7 @@ pub enum Phase {
 ## Quickstart
 
 ```rust
-#[derive(InputActions)]
+#[derive(Copy, Clone, InputActions)]
 enum Action {
     #[discrete]      Jump,
     #[discrete]      Fire,
@@ -161,35 +169,23 @@ let mut gameplay = InputMap::<Action>::new(|m| {
     m.movement()
         .bind(AxisBinding2D::new(
             AxisSource2D::wasd(),
-            AxisOptions2D {
-                normalize: true,
-                ..Default::default()
-            },
+            AxisOptions2D::default().normalize(true),
         ))
         .bind(AxisBinding2D::new(
             AxisSource2D::stick(GamepadStick::Left),
-            AxisOptions2D {
-                dead_zone: Some(DeadZone2D::radial(0.1)),
-                ..Default::default()
-            },
+            AxisOptions2D::default().dead_zone(DeadZone2D::radial(0.1)),
         ));
 
     m.look()
         .events(false)
         .bind(DeltaBinding2D::new(
             DeltaSource2D::MouseDelta,
-            DeltaOptions2D {
-                sensitivity: 2.0,
-                ..Default::default()
-            },
+            DeltaOptions2D::default().sensitivity(2.0),
         ))
         .bind(DeltaBinding2D::integrated(
             AxisBinding2D::new(
                 AxisSource2D::stick(GamepadStick::Right),
-                AxisOptions2D {
-                    dead_zone: Some(DeadZone2D::radial(0.1)),
-                    ..Default::default()
-                },
+                AxisOptions2D::default().dead_zone(DeadZone2D::radial(0.1)),
             ),
             DeltaOptions2D::default(),
         ));
@@ -268,9 +264,12 @@ for map in active_maps {
 - resets per-frame delta accumulators,
 - refreshes accessor caches.
 
-Continuous bindings sample `InputState` during `handle()` and `sync()`.
-`tick()` resolves them from the most recent samples and does not re-read
-raw state.
+Level continuous bindings sample `InputState` during `handle()` and
+`sync()`. Delta bindings accumulate matching `InputEvent` displacement
+inside the map during `handle()`. Integrated level-to-delta bindings use
+the map's latest sampled level value and the `dt` passed to `tick()`.
+`tick()` resolves continuous actions from those map-owned samples and
+accumulators; it does not re-read raw state.
 
 Applications should read a map only after ticking it for the current
 frame.
@@ -300,7 +299,9 @@ the `now` of the next `tick()` that publishes them.
 
 `InputState::reset()` clears held physical state and listening state. It
 is used for focus loss or any situation where physical state should be
-discarded.
+discarded. It preserves known connected gamepad IDs; device connection
+state changes only through `GamepadConnected` and `GamepadDisconnected`
+events.
 
 Because maps keep edge-driven state, raw reset must be made visible to
 active maps:
@@ -347,15 +348,16 @@ reconcile current held state and publish any resulting transitions.
 
 Plain held-state checks and preconditions observe the current
 `InputState` snapshot on the next event because they query `InputState`
-directly. Integrated level-to-delta bindings use only ticks in which the
-map was active; missed frames do not back-fill motion.
+directly. Mouse and scroll deltas are not retained in `InputState` for
+skipped maps. Integrated level-to-delta bindings use only ticks in which
+the map was active; missed frames do not back-fill motion.
 
 ## Actions and Generated API
 
 ### Defining actions
 
 ```rust
-#[derive(InputActions)]
+#[derive(Copy, Clone, InputActions)]
 enum Action {
     #[discrete]      Jump,
     #[discrete]      Fire,
@@ -367,13 +369,18 @@ enum Action {
 }
 ```
 
+Action enums must be fieldless and implement `Copy + Clone`. The derive
+macro does not generate those impls itself, so examples derive them
+explicitly.
+
 The `(level)` / `(delta)` suffix is mandatory on `axis` and `vector`.
 `#[discrete]` and `#[trigger]` have no delta counterpart and therefore
 carry no suffix.
 
-Variant names must produce valid snake_case Rust method names. If a
-variant would become a keyword after snake-casing, choose a different
-variant name, such as `Movement` instead of `Move`.
+Variant names must produce unique, valid snake_case Rust method stems.
+The derive macro rejects keyword method names and collisions after
+snake-casing; choose a different variant name, such as `Movement`
+instead of `Move`.
 
 ### Generated surface
 
@@ -389,17 +396,79 @@ pub trait InputActions: Copy + 'static {
 }
 ```
 
-`A::Storage` is a generated, opaque type accessed only through the
-generated accessor trait. `A::Event` is the generated companion event
-enum (named by appending `Event`).
+This trait is the stable, user-facing marker. It is not the complete
+implementation contract used by `InputMap`. The derive also implements a
+doc-hidden support trait under `monarch_input::__private`:
+
+```rust
+#[doc(hidden)]
+pub trait InputActionsInternal: InputActions {
+    const COUNT: usize;
+
+    fn index(self) -> usize;
+
+    fn set_discrete(
+        storage: &mut Self::Storage,
+        action: Self,
+        current: bool,
+        pressed: bool,
+        released: bool,
+    );
+    fn set_f32(storage: &mut Self::Storage, action: Self, value: f32);
+    fn set_vec2(storage: &mut Self::Storage, action: Self, value: [f32; 2]);
+
+    fn discrete_event(
+        action: Self,
+        phase: Phase,
+        timestamp: Duration,
+    ) -> Self::Event;
+    fn f32_event(
+        action: Self,
+        phase: Phase,
+        value: f32,
+        timestamp: Duration,
+    ) -> Self::Event;
+    fn vec2_event(
+        action: Self,
+        phase: Phase,
+        value: [f32; 2],
+        timestamp: Duration,
+    ) -> Self::Event;
+}
+```
+
+The support trait is public only so the proc macro can implement it in
+the user's crate. Manual implementations are unsupported and not
+semver-stable. `InputMap` uses these hooks for dense action indexing,
+storage writes, and typed event construction; user-facing examples still
+show the `A: InputActions` bound.
+
+For an enum named `Action`, the derive emits these companion items with
+the same visibility as the enum:
+
+- `ActionInputStorage`, the opaque storage type for action values,
+- `ActionEvent`, the companion event enum,
+- `ActionAccessors`, the accessor trait implemented for
+  `InputMap<Action>`,
+- `ActionBuilderExt`, the builder extension trait implemented for
+  `MapBuilder<'_, Action>`.
+
+`A::Storage` names the generated storage type and is accessed only
+through the generated accessor trait. Its fields are private. `A::Event`
+names the generated companion event enum. These associated types are
+visible because Rust requires concrete associated types in the public
+trait implementation, but their implementation details are not part of
+the user-facing contract.
 
 The derive macro generates:
 
 - an `InputActions` implementation,
-- the opaque `Storage` type for action values,
+- a doc-hidden `InputActionsInternal` implementation,
+- the opaque storage type for action values,
 - the companion event enum,
 - an accessor trait implemented for `InputMap<Action>`,
-- per-action `MapBuilder` methods such as `m.jump()` and `m.look()`.
+- a builder extension trait implemented for `MapBuilder<'_, Action>`,
+  with per-action methods such as `m.jump()` and `m.look()`.
 
 Illustrative generated API:
 
@@ -418,12 +487,14 @@ pub trait ActionAccessors {
     fn look(&self) -> [f32; 2];
 }
 
-impl<'a> MapBuilder<'a, Action> {
-    pub fn jump(&mut self)     -> ButtonActionBuilder<'_, Action>;
-    pub fn throttle(&mut self) -> TriggerActionBuilder<'_, Action>;
-    pub fn movement(&mut self) -> Axis2DActionBuilder<'_, Action>;
-    pub fn look(&mut self)     -> Delta2DActionBuilder<'_, Action>;
+pub trait ActionBuilderExt {
+    fn jump(&mut self)     -> ButtonActionBuilder<'_, Action>;
+    fn throttle(&mut self) -> TriggerActionBuilder<'_, Action>;
+    fn movement(&mut self) -> Axis2DActionBuilder<'_, Action>;
+    fn look(&mut self)     -> Delta2DActionBuilder<'_, Action>;
 }
+
+// Implemented for MapBuilder<'_, Action> by the derive macro.
 ```
 
 The generated event enum has one variant per action. Discrete events
@@ -440,12 +511,14 @@ pub enum ActionEvent {
 }
 ```
 
-The accessor trait is generated in the user's crate, so callers must
-import it, or a prelude that re-exports it, to call `input.jump()`.
+The accessor and builder extension traits are generated in the user's
+crate, so callers outside the defining module must import them, or a
+prelude that re-exports them, to call `input.jump()` or `m.jump()`.
 
-`InputMap<A>` stores `A::Storage` directly. The type is opaque and only
-the generated accessor trait reads it; normal typed access does not use
-a runtime `SignalValue` enum or `Any` dispatch.
+`InputMap<A>` stores `A::Storage` directly. The type is opaque: the
+internal support trait writes it and the generated accessor trait reads
+it. Normal typed access does not use a runtime `SignalValue` enum or
+`Any` dispatch.
 
 For `#[discrete]` actions, `_pressed()` and `_released()` return `true`
 when the corresponding `Activated` or `Deactivated` transition occurred
@@ -488,11 +561,16 @@ pub struct GamepadId(pub u64);
 `GamepadId` derives `Copy`, `Clone`, `Hash`, `Eq`, `PartialEq`, and
 `Debug` so it can be used as a `HashMap` key for player routing.
 
-`MouseMotion` and `Scroll` are unbounded per-event displacement.
+`MouseMotion` and `Scroll` are unbounded per-event displacement. They
+are accumulated by each active map that receives the event; `InputState`
+does not retain a frame-level mouse or scroll delta for later sampling.
+Raw state APIs should not grow mouse/scroll delta accessors; delta
+handling belongs to `InputMap` and listening-mode capture only.
 `GamepadAxis` is bounded sustained level state.
 
-`GamepadDisconnected` clears all held buttons, triggers, and axes for
-that gamepad in `InputState`. Maps that receive the disconnect event
+`GamepadDisconnected` removes the gamepad from `InputState`'s connected
+set and clears all held buttons, triggers, and axes for that gamepad.
+Maps that receive the disconnect event
 reevaluate affected bindings against the cleared snapshot and queue any
 transitions required by normal action semantics. Discrete actions may
 emit `Deactivated`; level actions may emit neutral `Changed` events if
@@ -570,8 +648,8 @@ Common constructors and helpers:
 | `ButtonSource::Key(code)` | binary key source |
 | `ButtonSource::Mouse(button)` | binary mouse-button source |
 | `ButtonSource::Gamepad(button)` | binary gamepad-button source |
-| `ButtonSource::threshold(source, hysteresis)` | binary source from trigger/axis magnitude |
-| `ButtonSource::per_step(source, threshold)` | binary source from accumulated delta steps |
+| `ButtonSource::threshold(source, hysteresis)` | sustained binary source from level-source magnitude |
+| `ButtonSource::per_step(source, threshold)` | momentary binary source from accumulated delta steps |
 | `TriggerSource::trigger(trigger)` | gamepad trigger |
 | `TriggerSource::positive_half(axis)` | rectified positive half of a signed axis |
 | `AxisSource1D::stick_axis(stick, axis)` | one signed stick axis |
@@ -587,6 +665,14 @@ Common constructors and helpers:
 | `DeltaSource2D::MouseDelta` | 2D mouse motion |
 | `DeltaSource2D::Scroll` | 2D scroll |
 | `DeltaSource2D::vector(x, y)` | 2D delta vector from two delta axes |
+
+Source family types are descriptors with private internals where needed.
+Primitive source constructors may be exposed as enum variants or
+associated constructors for ergonomics, but invariant-bearing and
+composed sources such as thresholded buttons, per-step buttons, and
+vectors are built through constructors and inspected through accessors.
+The tables below describe the conceptual shape, not a promise of public
+fields or public enum variants for every source form.
 
 `Axis` is the 1D selector used by mouse, scroll, and stick axes:
 
@@ -629,7 +715,7 @@ cross semantic boundaries:
 | API | From | To | Meaning |
 |---|---|---|---|
 | `TriggerSource::positive_half(axis)` | `AxisSource1D` | `TriggerSource` | rectify signed axis to `[0, 1]` |
-| `ButtonSource::threshold(source, hysteresis)` | non-button source | `ButtonSource` | hysteresis on magnitude |
+| `ButtonSource::threshold(source, hysteresis)` | level source | `ButtonSource` | hysteresis on magnitude |
 | `ButtonSource::per_step(source, threshold)` | delta source | `ButtonSource` | one binary edge per accumulated step |
 | `DeltaBinding1D::integrated(axis, options)` | level binding | delta binding | multiply sampled level by frame `dt` |
 | `DeltaBinding2D::integrated(axis, options)` | level binding | delta binding | multiply sampled level by frame `dt` |
@@ -650,30 +736,18 @@ bounding from the outer delta options.
 DeltaBinding2D::integrated(
     AxisBinding2D::new(
         AxisSource2D::stick(GamepadStick::Right),
-        AxisOptions2D {
-            dead_zone: Some(DeadZone2D::radial(0.1)),
-            ..Default::default()
-        },
+        AxisOptions2D::default().dead_zone(DeadZone2D::radial(0.1)),
     ),
-    DeltaOptions2D {
-        sensitivity: 0.5,
-        ..Default::default()
-    },
+    DeltaOptions2D::default().sensitivity(0.5),
 )
 
 // Mouse as a level-semantic axis.
 AxisBinding1D::differentiated(
     DeltaBinding1D::new(
         DeltaSource1D::MouseAxis(Axis::X),
-        DeltaOptions1D {
-            sensitivity: 0.01,
-            ..Default::default()
-        },
+        DeltaOptions1D::default().sensitivity(0.01),
     ),
-    AxisOptions1D {
-        clamp: Some(-1.0..=1.0),
-        ..Default::default()
-    },
+    AxisOptions1D::default().clamp(-1.0..=1.0),
 )
 ```
 
@@ -683,24 +757,25 @@ the same action and let action arbitration choose the resolved value.
 
 ### Discretizers
 
-`ButtonSource::threshold(source, hysteresis)` creates a `ButtonSource`
-with hysteresis:
+`ButtonSource::threshold(source, hysteresis)` creates a sustained
+`ButtonSource` with hysteresis from a trigger, 1D axis, or 2D axis
+source:
 
-- crossing above `hysteresis.press` activates,
-- falling to or below `hysteresis.release` deactivates,
+- crossing above `hysteresis.press()` activates,
+- falling to or below `hysteresis.release()` deactivates,
 - values between thresholds preserve previous binary state,
 - `release <= press` is required,
 - 1D sources compare `abs(value)`,
 - 2D sources compare vector magnitude.
 
 ```rust
-pub struct Hysteresis {
-    pub press: f32,
-    pub release: f32,
-}
+pub struct Hysteresis { /* private fields */ }
 
 impl Hysteresis {
-    pub const fn new(press: f32, release: f32) -> Self;
+    pub fn new(press: f32, release: f32) -> Self;
+    pub fn try_new(press: f32, release: f32) -> Result<Self, InvalidBindingReason>;
+    pub fn press(&self) -> f32;
+    pub fn release(&self) -> f32;
 }
 ```
 
@@ -751,27 +826,34 @@ button consumption, or non-default value options:
 ```rust
 m.look().bind(DeltaBinding2D::new(
     DeltaSource2D::MouseDelta,
-    DeltaOptions2D {
-        sensitivity: 2.0,
-        ..Default::default()
-    },
+    DeltaOptions2D::default().sensitivity(2.0),
 ));
 ```
 
+Descriptor and option fields that carry invariants are private. Rust
+authored code uses constructors and by-value option setters; dynamic
+loaders use `try_` constructors before inserting descriptors into a map.
+This keeps static `.bind()` infallible for descriptors built through the
+public API.
+
 Continuous binding descriptors pair a source, value options, and shared
-binding options:
+binding options. Conceptually:
 
 ```rust
-pub struct TriggerBinding {
-    pub source: TriggerSource,
-    pub value: TriggerOptions,
-    pub options: BindingOptions,
-}
+pub struct TriggerBinding { /* private fields */ }
+pub struct AxisBinding2D { /* private fields */ }
 
-pub struct AxisBinding2D {
-    pub source: AxisSource2D,
-    pub value: AxisOptions2D,
-    pub options: BindingOptions,
+impl TriggerBinding {
+    pub fn new(source: impl Into<TriggerSource>, value: TriggerOptions) -> Self;
+    pub fn with_options(
+        source: impl Into<TriggerSource>,
+        value: TriggerOptions,
+        options: BindingOptions,
+    ) -> Self;
+
+    pub fn source(&self) -> &TriggerSource;
+    pub fn value(&self) -> &TriggerOptions;
+    pub fn options(&self) -> &BindingOptions;
 }
 ```
 
@@ -788,53 +870,27 @@ so mismatched action families fail to compile in the static path.
 Button bindings are composed from an explicit pattern plus options:
 
 ```rust
-pub struct ButtonBinding {
-    pub pattern: ButtonPattern,
-    pub options: ButtonBindingOptions,
+pub struct ButtonBinding { /* private fields */ }
+pub struct ButtonPattern { /* private fields */ }
+pub struct ChordPattern { /* private fields */ }
+pub struct SequencePattern { /* private fields */ }
+pub struct ButtonBindingOptions { /* private fields */ }
+pub struct BindingOptions { /* private fields */ }
+pub struct Preconditions { /* private fields */ }
+
+pub enum Consumption {
+    None,
+    Consume,
 }
 
-pub enum ButtonPattern {
+pub enum ButtonPatternKind<'a> {
     Press(ButtonSource),
     Hold { source: ButtonSource, duration: Duration },
     Tap { source: ButtonSource, max_duration: Duration },
     DoubleTap { source: ButtonSource, window: Duration },
     DoubleTapHold { source: ButtonSource, window: Duration },
-    Chord(ChordPattern),
-    Sequence(SequencePattern),
-}
-
-pub enum ChordPattern {
-    Held(Vec<ButtonPattern>),
-    Within {
-        members: Vec<ButtonPattern>,
-        window: Duration,
-    },
-}
-
-pub struct SequencePattern {
-    pub steps: Vec<ButtonPattern>,
-    pub window: Duration,
-    pub strict: bool,
-}
-
-pub struct ButtonBindingOptions {
-    pub priority: i32,
-    pub preconditions: Preconditions,
-    pub consumption: Consumption,
-}
-
-pub struct BindingOptions {
-    pub priority: i32,
-    pub preconditions: Preconditions,
-}
-
-pub struct Preconditions {
-    pub all: Vec<ButtonSource>,
-}
-
-pub enum Consumption {
-    None,
-    Consume,
+    Chord(&'a ChordPattern),
+    Sequence(&'a SequencePattern),
 }
 
 impl ButtonPattern {
@@ -843,6 +899,7 @@ impl ButtonPattern {
     pub fn tap(source: impl Into<ButtonSource>, max_duration: Duration) -> Self;
     pub fn double_tap(source: impl Into<ButtonSource>, window: Duration) -> Self;
     pub fn double_tap_hold(source: impl Into<ButtonSource>, window: Duration) -> Self;
+    pub fn kind(&self) -> ButtonPatternKind<'_>;
 }
 
 impl ChordPattern {
@@ -851,10 +908,40 @@ impl ChordPattern {
         members: I,
         window: Duration,
     ) -> Self;
+    pub fn members(&self) -> &[ButtonPattern];
+    pub fn window(&self) -> Option<Duration>;
+}
+
+impl SequencePattern {
+    pub fn new<I: IntoIterator<Item = ButtonPattern>>(
+        steps: I,
+        window: Duration,
+    ) -> Self;
+    pub fn strict(self, strict: bool) -> Self;
+    pub fn steps(&self) -> &[ButtonPattern];
+    pub fn window(&self) -> Duration;
+    pub fn is_strict(&self) -> bool;
+}
+
+impl BindingOptions {
+    pub fn priority(self, priority: i32) -> Self;
+    pub fn preconditions(self, preconditions: Preconditions) -> Self;
+    pub fn priority_value(&self) -> i32;
+    pub fn preconditions_value(&self) -> &Preconditions;
+}
+
+impl ButtonBindingOptions {
+    pub fn priority(self, priority: i32) -> Self;
+    pub fn preconditions(self, preconditions: Preconditions) -> Self;
+    pub fn consumption(self, consumption: Consumption) -> Self;
+    pub fn priority_value(&self) -> i32;
+    pub fn preconditions_value(&self) -> &Preconditions;
+    pub fn consumption_value(&self) -> Consumption;
 }
 
 impl Preconditions {
     pub fn all<I: IntoIterator<Item = ButtonSource>>(sources: I) -> Self;
+    pub fn sources(&self) -> &[ButtonSource];
 }
 ```
 
@@ -870,8 +957,13 @@ binding descriptor.
 All binding families have priority and preconditions. Continuous
 bindings use `BindingOptions`; button bindings use `ButtonBindingOptions`,
 which adds button-only consumption. Preconditions are passive held-state
-gates and are always `ButtonSource` values; use multiple bindings to
-express OR.
+gates and are always sustained `ButtonSource` values; use multiple
+bindings to express OR.
+
+Sustained button sources are primitive keys, mouse buttons, gamepad
+buttons, and thresholded level sources. Momentary sources such as
+`ButtonSource::per_step(...)` are valid button triggers, but invalid as
+preconditions because they have no stable held state.
 
 Defaults for both option structs are `priority: 0`, no preconditions,
 and (for `ButtonBindingOptions`) `consumption: Consumption::None`.
@@ -890,6 +982,8 @@ impl ButtonBinding {
     pub fn chord(pattern: ChordPattern) -> Self;
     pub fn sequence(pattern: SequencePattern) -> Self;
     pub fn with_options(pattern: ButtonPattern, options: ButtonBindingOptions) -> Self;
+    pub fn pattern(&self) -> &ButtonPattern;
+    pub fn options(&self) -> &ButtonBindingOptions;
 }
 
 ButtonBinding::press(Key(KeyCode::Space));
@@ -903,7 +997,7 @@ ButtonBinding::chord(ChordPattern::within([
 Rust-authored constructors are infallible and assert descriptor
 preconditions. Dynamic and serialized descriptors use the `try_` APIs.
 
-`Vec` fields are descriptor storage. They may allocate during
+Descriptor internals may use `Vec` storage. They may allocate during
 construction, loading, editing, or rebinding. `InputMap` caches validated
 descriptors and per-binding runtime state; steady-state `handle()`,
 `sync()`, `tick()`, and accessors do not allocate except when retained
@@ -935,38 +1029,43 @@ action kind:
 - `#[axis(level)]`: `[-1, 1]`,
 - `#[vector(level)]`: `[-1, 1]` per axis.
 
-Illustrative option structs:
+Option types have private fields and by-value setters for each
+conceptual field:
 
 ```rust
-pub struct TriggerOptions {
-    pub dead_zone: Option<f32>,
-    pub outer_dead_zone: Option<f32>,
-    pub curve: AxisCurve,
-    pub sensitivity: f32,
-    pub clamp: Option<RangeInclusive<f32>>,
-    pub threshold: f32,
+pub struct TriggerOptions { /* private fields */ }
+pub struct AxisOptions1D { /* private fields */ }
+pub struct AxisOptions2D { /* private fields */ }
+
+impl TriggerOptions {
+    pub fn dead_zone(self, value: f32) -> Self;
+    pub fn outer_dead_zone(self, value: f32) -> Self;
+    pub fn curve(self, curve: AxisCurve) -> Self;
+    pub fn sensitivity(self, sensitivity: f32) -> Self;
+    pub fn clamp(self, range: RangeInclusive<f32>) -> Self;
+    pub fn threshold(self, threshold: f32) -> Self;
 }
 
-pub struct AxisOptions1D {
-    pub dead_zone: Option<f32>,
-    pub outer_dead_zone: Option<f32>,
-    pub curve: AxisCurve,
-    pub sensitivity: f32,
-    pub invert: bool,
-    pub clamp: Option<RangeInclusive<f32>>,
-    pub threshold: f32,
+impl AxisOptions1D {
+    pub fn dead_zone(self, value: f32) -> Self;
+    pub fn outer_dead_zone(self, value: f32) -> Self;
+    pub fn curve(self, curve: AxisCurve) -> Self;
+    pub fn sensitivity(self, sensitivity: f32) -> Self;
+    pub fn invert(self, invert: bool) -> Self;
+    pub fn clamp(self, range: RangeInclusive<f32>) -> Self;
+    pub fn threshold(self, threshold: f32) -> Self;
 }
 
-pub struct AxisOptions2D {
-    pub dead_zone: Option<DeadZone2D>,
-    pub outer_dead_zone: Option<f32>,
-    pub curve: AxisCurve,
-    pub sensitivity: f32,
-    pub invert_x: bool,
-    pub invert_y: bool,
-    pub clamp: Option<AxisClamp2D>,
-    pub normalize: bool,
-    pub threshold: f32,
+impl AxisOptions2D {
+    pub fn dead_zone(self, value: DeadZone2D) -> Self;
+    pub fn outer_dead_zone(self, value: f32) -> Self;
+    pub fn curve(self, curve: AxisCurve) -> Self;
+    pub fn sensitivity(self, sensitivity: f32) -> Self;
+    pub fn invert_x(self, invert: bool) -> Self;
+    pub fn invert_y(self, invert: bool) -> Self;
+    pub fn clamp(self, clamp: AxisClamp2D) -> Self;
+    pub fn normalize(self, normalize: bool) -> Self;
+    pub fn threshold(self, threshold: f32) -> Self;
 }
 
 pub enum DeadZone2D {
@@ -974,11 +1073,18 @@ pub enum DeadZone2D {
     PerAxis(f32),
 }
 
-pub struct AxisClamp2D {
-    pub x: Option<RangeInclusive<f32>>,
-    pub y: Option<RangeInclusive<f32>>,
+pub struct AxisClamp2D { /* private fields */ }
+
+impl AxisClamp2D {
+    pub fn new(
+        x: Option<RangeInclusive<f32>>,
+        y: Option<RangeInclusive<f32>>,
+    ) -> Self;
 }
 ```
+
+Getter methods are available for inspection; they are omitted from this
+sketch unless needed to explain behavior.
 
 Helper constructors such as `DeadZone2D::radial(value)` and
 `DeadZone2D::per_axis(value)` are provided for readability.
@@ -991,7 +1097,7 @@ For 2D axes, `normalize` caps vector magnitude at `1.0` while preserving
 direction. Vectors with magnitude at or below `1.0` are unchanged.
 
 `AxisSource2D::wasd()` and `AxisSource2D::arrows()` do not normalize
-implicitly. Without `AxisOptions2D { normalize: true, .. }`, diagonal
+implicitly. Without `AxisOptions2D::default().normalize(true)`, diagonal
 input such as W+D produces `[1.0, 1.0]`.
 
 `wasd()` and `arrows()` use physical `KeyCode` values, so they follow
@@ -1008,24 +1114,27 @@ min_filter -> curve -> sensitivity -> invert
 Delta sources are unbounded and rest at exact zero, so they have no
 `dead_zone`, `outer_dead_zone`, `clamp`, `normalize`, or output clamp.
 
-Illustrative option structs:
+Delta option types follow the same private-field, by-value setter style:
 
 ```rust
-pub struct DeltaOptions1D {
-    pub min_filter: f32,
-    pub curve: AxisCurve,
-    pub sensitivity: f32,
-    pub invert: bool,
-    pub threshold: f32,
+pub struct DeltaOptions1D { /* private fields */ }
+pub struct DeltaOptions2D { /* private fields */ }
+
+impl DeltaOptions1D {
+    pub fn min_filter(self, value: f32) -> Self;
+    pub fn curve(self, curve: AxisCurve) -> Self;
+    pub fn sensitivity(self, sensitivity: f32) -> Self;
+    pub fn invert(self, invert: bool) -> Self;
+    pub fn threshold(self, threshold: f32) -> Self;
 }
 
-pub struct DeltaOptions2D {
-    pub min_filter: f32,
-    pub curve: AxisCurve,
-    pub sensitivity: f32,
-    pub invert_x: bool,
-    pub invert_y: bool,
-    pub threshold: f32,
+impl DeltaOptions2D {
+    pub fn min_filter(self, value: f32) -> Self;
+    pub fn curve(self, curve: AxisCurve) -> Self;
+    pub fn sensitivity(self, sensitivity: f32) -> Self;
+    pub fn invert_x(self, invert: bool) -> Self;
+    pub fn invert_y(self, invert: bool) -> Self;
+    pub fn threshold(self, threshold: f32) -> Self;
 }
 ```
 
@@ -1162,8 +1271,10 @@ sequences. All binding families support passive preconditions.
 | `SequencePattern` | ordered sequence | steps complete in order within the window | combos, ordered inputs |
 
 Preconditions combine with AND; use multiple bindings to express OR.
-Chords and sequences use the `ButtonPattern` nesting rules described
-above.
+Every precondition source must be sustained: primitive buttons and
+thresholded level sources are valid, while per-step delta sources are
+rejected by constructors and `try_` validation. Chords and sequences use
+the `ButtonPattern` nesting rules described above.
 
 Pattern activation times are:
 
@@ -1176,8 +1287,10 @@ Pattern activation times are:
 `ChordPattern::Within` compares member activation times; all members must
 activate within the window measured from the first member activation.
 `SequencePattern::window` is the total duration from the first step
-activation to the final step activation, not a per-step gap. `ChordPattern::Held`
-accepts only sustained members: `Press`, `Hold`, and `DoubleTapHold`.
+activation to the final step activation, not a per-step gap.
+`ChordPattern::Held` accepts only sustained members: `Press`, `Hold`,
+and `DoubleTapHold` whose root source has stable held state. Per-step
+delta sources are invalid in held chords.
 
 Examples:
 
@@ -1185,20 +1298,16 @@ Examples:
 // Ctrl+W: Ctrl must already be held when W is pressed.
 ButtonBinding::with_options(
     ButtonPattern::press(Key(KeyCode::W)),
-    ButtonBindingOptions {
-        preconditions: Preconditions::all([Key(KeyCode::ControlLeft)]),
-        ..Default::default()
-    },
+    ButtonBindingOptions::default()
+        .preconditions(Preconditions::all([Key(KeyCode::ControlLeft)])),
 );
 
 // Hold RMB to enable mouse look.
 DeltaBinding2D::with_options(
     DeltaSource2D::MouseDelta,
     DeltaOptions2D::default(),
-    BindingOptions {
-        preconditions: Preconditions::all([Mouse(MouseButton::Right)]),
-        ..Default::default()
-    },
+    BindingOptions::default()
+        .preconditions(Preconditions::all([Mouse(MouseButton::Right)])),
 );
 
 // A and D within 250ms.
@@ -1220,18 +1329,17 @@ ButtonBinding::chord(ChordPattern::held([
 ]));
 
 // B after A within 500ms.
-ButtonBinding::sequence(SequencePattern {
-    steps: vec![
+ButtonBinding::sequence(SequencePattern::new(
+    [
         ButtonPattern::press(Key(KeyCode::A)),
         ButtonPattern::press(Key(KeyCode::B)),
     ],
-    window: Duration::from_millis(500),
-    strict: false,
-});
+    Duration::from_millis(500),
+));
 ```
 
 Sequences are lenient by default: unrelated binary edges between steps
-do not invalidate the chain. `SequencePattern { strict: true, .. }`
+do not invalidate the chain. `SequencePattern::new(...).strict(true)`
 opts into fighting-game-style behavior where an unrelated `ButtonSource`
 edge flushes the expected next step. The flushing edge is not consumed;
 other bindings on that source observe it normally. Raw analog motion
@@ -1246,24 +1354,45 @@ Bindings inside one map are sorted by:
 2. greater specificity,
 3. declaration order.
 
-For continuous bindings, specificity is the number of preconditions. For
-button bindings, specificity also includes the number of additional
-sources or steps encoded by the outer `ButtonPattern`. This keeps the
-common "more specific gesture wins" behavior without requiring explicit
-consumption.
+Specificity is an integer score. Higher scores are more specific.
+
+For continuous bindings:
+
+```text
+specificity = precondition_count
+```
+
+For button bindings:
+
+```text
+specificity = precondition_count + pattern_score
+```
+
+`pattern_score` is:
+
+- `1` for `Press`, `Hold`, `Tap`, `DoubleTap`, and `DoubleTapHold`,
+- the number of member patterns for `ChordPattern::Held` and
+  `ChordPattern::Within`,
+- the number of sequence steps for `SequencePattern`.
+
+Nested chords and sequences are invalid, so this score does not need
+recursive weighting. This keeps the common "more specific gesture wins"
+behavior without requiring explicit consumption.
 
 When multiple button bindings share a trigger source, the first binding
 whose conditions are satisfied fires. Lower-precedence bindings on that
 trigger source are suppressed for that edge automatically; consumption is
-not needed for ordinary "more specific wins" behavior.
+not needed for ordinary "more specific wins" behavior. Suppression is
+edge-based: a binding suppressed on a press edge does not activate later
+while that physical source remains held. It can activate only on a later
+qualifying press edge after the source has been released or otherwise
+returned inactive.
 
 ```rust
 m.heavy_attack().bind(ButtonBinding::with_options(
     ButtonPattern::press(Mouse(MouseButton::Left)),
-    ButtonBindingOptions {
-        preconditions: Preconditions::all([Key(KeyCode::ShiftLeft)]),
-        ..Default::default()
-    },
+    ButtonBindingOptions::default()
+        .preconditions(Preconditions::all([Key(KeyCode::ShiftLeft)])),
 ));
 
 m.attack().bind(Mouse(MouseButton::Left));
@@ -1278,10 +1407,7 @@ Consumption is button-only and configured through
 `ButtonBindingOptions::consumption`.
 
 ```rust
-ButtonBindingOptions {
-    consumption: Consumption::Consume,
-    ..Default::default()
-}
+ButtonBindingOptions::default().consumption(Consumption::Consume)
 ```
 
 Consumption handles cases that automatic specificity does not cover:
@@ -1348,9 +1474,11 @@ impl<A: InputActions> InputMap<A> {
 }
 ```
 
-The macro generates typed per-action methods on `MapBuilder<A>`. Their
-`.bind()` methods are infallible for valid Rust-authored descriptors
-because they accept only the binding family required by that action.
+The macro generates a builder extension trait, implemented for
+`MapBuilder<'_, A>`, with typed per-action methods. The returned action
+builders' `.bind()` methods are infallible for valid Rust-authored
+descriptors because they accept only the binding family required by that
+action.
 
 ```rust
 impl<'a, A: InputActions> ButtonActionBuilder<'a, A> {
@@ -1406,13 +1534,37 @@ impl<'a, A: InputActions> MapBuilder<'a, A> {
 }
 ```
 
+`try_bind()` accepts the action's native binding kind plus lossless
+widenings that mirror the static source conversions:
+
+| Action kind | Accepted `BindingKind`s |
+|---|---|
+| `Discrete` | `Button` |
+| `Trigger` | `Trigger`, simple `Button` |
+| `AxisLevel` | `Axis1D`, `Trigger`, simple `Button` |
+| `AxisDelta` | `Delta1D` |
+| `VectorLevel` | `Axis2D` |
+| `VectorDelta` | `Delta2D` |
+
+Automatic widening is source-level only. A `Button` binding can widen to
+a continuous action only when it is a simple `Press` pattern over a
+`ButtonSource` with default button options. It becomes the target
+continuous descriptor with default value and binding options. A `Trigger`
+binding widened to `AxisLevel` preserves its source, shared binding
+options, and compatible value-processing fields; axis-only options such
+as inversion use defaults. Gesture bindings such as hold, tap, chord,
+sequence, and consumption are not widened because doing so would discard
+semantics. Cross-semantic conversions such as integrate, differentiate,
+threshold, and `positive_half` must be constructed explicitly before
+calling `try_bind()`.
+
 ```rust
 #[derive(Debug, thiserror::Error)]
 pub enum BindError {
-    #[error("binding kind {got:?} does not match action kind {action:?} (expected {expected:?})")]
+    #[error("binding kind {got:?} does not match action kind {action:?} (expected one of {expected:?})")]
     KindMismatch {
         action: ActionKind,
-        expected: BindingKind,
+        expected: &'static [BindingKind],
         got: BindingKind,
     },
 
@@ -1430,6 +1582,8 @@ pub enum InvalidBindingReason {
     InvalidHysteresis,
     InvalidDeadZone,
     InvalidClamp,
+    InvalidPreconditionSource,
+    UnsupportedWidening,
 }
 ```
 
@@ -1441,8 +1595,18 @@ Use cases:
 | per-action config load | compile time | runtime | `m.jump().bind(ButtonBinding::try_from(binding)?)` |
 | generic settings UI | runtime | runtime | `m.try_bind(action, binding)?` |
 
-`try_edit()` is atomic: if the closure returns an error, the map is left
-unchanged.
+`try_edit()` is atomic: the closure edits a staged descriptor set, and
+if it returns an error the map is left unchanged. On success, `edit()`
+and `try_edit()` replace the descriptor set and rebuild the map's
+per-binding runtime state. Pending holds, taps, sequence/chord windows,
+hysteresis state, per-step accumulators, and deferred chord queues are
+cleared.
+
+Edits do not receive an `InputState`, so they do not immediately
+reconcile resolved action values against currently held physical input.
+After rebinding an active map, call `sync(&raw)` and then `tick(now, dt)`
+if the application wants current accessors and deactivation/changed
+transitions to reflect the new bindings immediately.
 
 ### Inspecting bindings and conflicts
 
@@ -1573,6 +1737,13 @@ Trigger, axis, stick, mouse-motion, and scroll captures require
 `>= threshold` for 2D sources. `ListenFilter::ANY` and the action helper
 constructors use `DEFAULT_LISTEN_THRESHOLD`.
 
+When a paired input can be represented as either 1D or 2D and both
+families are allowed by the filter, listening prefers the 2D source. A
+stick movement captures `AxisSource2D::stick(...)`; mouse motion captures
+`DeltaSource2D::MouseDelta`; scroll captures `DeltaSource2D::Scroll`. If
+2D is not allowed but 1D is allowed, listening captures the dominant axis
+that crosses the threshold; exact ties choose `Axis::X`.
+
 While listening:
 
 - `InputState::handle()` still records physical input,
@@ -1598,11 +1769,28 @@ if let Some(source) = raw.poll_listen() {
 For conversion-aware capture, the UI decides how to wrap the returned
 source before calling `try_bind()`.
 
+## Implementation Staging
+
+This document describes the full target API. Implementation should land
+in stages so the core input path can stabilize before the more complex
+gesture machinery:
+
+1. raw input state, `InputActions` derive support, simple press
+   bindings, continuous level/delta bindings, map-owned delta
+   accumulation, `tick()`, `sync()`, and typed accessors,
+2. runtime rebinding, descriptor validation, listening mode, serde, and
+   advisory conflict inspection,
+3. holds, taps, double-taps, chords, sequences, specificity edge cases,
+   and consumption/deferral behavior.
+
+Later stages must preserve the public semantics described above, but the
+initial implementation does not need to land every advanced button
+pattern at once.
+
 ## Dependencies
 
-- core API: `std`,
+- core API: `std` and `bitflags` (`ListenKindSet`),
 - `monarch-input-macros`: `#[derive(InputActions)]`,
-- `bitflags`: `ListenKindSet`,
 - `winit`: optional adapter,
 - `sdl3`: optional adapter,
 - `serde`: optional serialization.
