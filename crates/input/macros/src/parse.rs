@@ -53,6 +53,18 @@ pub(crate) fn parse_input(input: DeriveInput) -> Result<InputActionsModel, Token
                         );
                     },
                 }
+            } else if attr.path().is_ident("vector") {
+                match &attr.meta {
+                    Meta::List(list) if list.tokens.to_string() == "level" => ActionKind::VectorLevel,
+                    Meta::List(_) => {
+                        return Err(quote!(compile_error!("#[vector] requires a supported suffix: #[vector(level)]");));
+                    },
+                    Meta::Path(_) | Meta::NameValue(_) => {
+                        return Err(
+                            quote!(compile_error!("#[vector] requires a suffix: #[vector(level)] or #[vector(delta)]");),
+                        );
+                    },
+                }
             } else {
                 return Err(quote!(compile_error!("unsupported InputActions action attribute");));
             };
@@ -65,7 +77,7 @@ pub(crate) fn parse_input(input: DeriveInput) -> Result<InputActionsModel, Token
         }
         let Some(kind) = kind else {
             return Err(quote!(compile_error!(
-                "InputActions variants must be annotated with #[discrete], #[trigger], or #[axis(level)]"
+                "InputActions variants must be annotated with #[discrete], #[trigger], #[axis(level)], or #[vector(level)]"
             );));
         };
 
@@ -84,6 +96,10 @@ pub(crate) fn parse_input(input: DeriveInput) -> Result<InputActionsModel, Token
         if kind == ActionKind::Discrete {
             generated_names.push(format!("{method_name}_pressed"));
             generated_names.push(format!("{method_name}_released"));
+        } else if kind == ActionKind::VectorLevel {
+            generated_names.push(format!("{method_name}_x"));
+            generated_names.push(format!("{method_name}_y"));
+            generated_names.push(format!("{method_name}_magnitude"));
         }
         for generated_name in generated_names {
             if is_reserved_accessor_method(&generated_name) {

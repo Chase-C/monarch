@@ -21,6 +21,7 @@ pub(crate) fn expand(input: InputActionsModel) -> proc_macro2::TokenStream {
             ActionKind::Discrete => quote!(::monarch_input::ActionKind::Discrete),
             ActionKind::Trigger => quote!(::monarch_input::ActionKind::Trigger),
             ActionKind::AxisLevel => quote!(::monarch_input::ActionKind::AxisLevel),
+            ActionKind::VectorLevel => quote!(::monarch_input::ActionKind::VectorLevel),
         };
         quote!(Self::#variant => #kind)
     });
@@ -36,6 +37,10 @@ pub(crate) fn expand(input: InputActionsModel) -> proc_macro2::TokenStream {
     let axes1d: Vec<_> = actions
         .iter()
         .filter(|action| action.kind == ActionKind::AxisLevel)
+        .collect();
+    let axes2d: Vec<_> = actions
+        .iter()
+        .filter(|action| action.kind == ActionKind::VectorLevel)
         .collect();
 
     let discrete_methods: Vec<_> = discrete.iter().map(|action| &action.method).collect();
@@ -72,10 +77,27 @@ pub(crate) fn expand(input: InputActionsModel) -> proc_macro2::TokenStream {
     let axis_variants: Vec<_> = axes1d.iter().map(|action| &action.ident).collect();
     let axis_fields: Vec<_> = axes1d.iter().map(|action| format_ident!("{}", action.method)).collect();
 
+    let vector_methods: Vec<_> = axes2d.iter().map(|action| &action.method).collect();
+    let vector_variants: Vec<_> = axes2d.iter().map(|action| &action.ident).collect();
+    let vector_fields: Vec<_> = axes2d.iter().map(|action| format_ident!("{}", action.method)).collect();
+    let vector_x_methods: Vec<_> = axes2d
+        .iter()
+        .map(|action| format_ident!("{}_x", action.method))
+        .collect();
+    let vector_y_methods: Vec<_> = axes2d
+        .iter()
+        .map(|action| format_ident!("{}_y", action.method))
+        .collect();
+    let vector_magnitude_methods: Vec<_> = axes2d
+        .iter()
+        .map(|action| format_ident!("{}_magnitude", action.method))
+        .collect();
+
     let storage_fields = quote! {
         #( #current_fields: bool, #pressed_fields: bool, #released_fields: bool, )*
         #( #trigger_fields: f32, )*
         #( #axis_fields: f32, )*
+        #( #vector_fields: [f32; 2], )*
     };
 
     let event_variants = actions.iter().map(|action| {
@@ -86,6 +108,9 @@ pub(crate) fn expand(input: InputActionsModel) -> proc_macro2::TokenStream {
             },
             ActionKind::Trigger | ActionKind::AxisLevel => {
                 quote!(#variant { phase: ::monarch_input::Phase, value: f32, timestamp: ::std::time::Duration })
+            },
+            ActionKind::VectorLevel => {
+                quote!(#variant { phase: ::monarch_input::Phase, value: [f32; 2], timestamp: ::std::time::Duration })
             },
         }
     });
@@ -126,6 +151,17 @@ pub(crate) fn expand(input: InputActionsModel) -> proc_macro2::TokenStream {
                     _ => {}
                 }
             }
+
+            fn set_vec2(
+                &mut self,
+                action: #enum_ident,
+                value: [f32; 2],
+            ) {
+                match action {
+                    #( #enum_ident::#vector_variants => { self.#vector_fields = value; }, )*
+                    _ => {}
+                }
+            }
         }
 
         impl ::monarch_input::ActionEvent<#enum_ident> for #event_ident {
@@ -143,6 +179,13 @@ pub(crate) fn expand(input: InputActionsModel) -> proc_macro2::TokenStream {
                     _ => panic!("f32 event requested for non-f32 action"),
                 }
             }
+
+            fn vec2(action: #enum_ident, phase: ::monarch_input::Phase, value: [f32; 2], timestamp: ::std::time::Duration) -> Self {
+                match action {
+                    #( #enum_ident::#vector_variants => Self::#vector_variants { phase, value, timestamp }, )*
+                    _ => panic!("vec2 event requested for non-vec2 action"),
+                }
+            }
         }
 
         impl ::monarch_input::InputActions for #enum_ident {
@@ -156,6 +199,7 @@ pub(crate) fn expand(input: InputActionsModel) -> proc_macro2::TokenStream {
             #( fn #discrete_methods(&self) -> bool; fn #pressed_methods(&self) -> bool; fn #released_methods(&self) -> bool; )*
             #( fn #trigger_methods(&self) -> f32; )*
             #( fn #axis_methods(&self) -> f32; )*
+            #( fn #vector_methods(&self) -> [f32; 2]; fn #vector_x_methods(&self) -> f32; fn #vector_y_methods(&self) -> f32; fn #vector_magnitude_methods(&self) -> f32; )*
         }
         impl #accessors_ident for ::monarch_input::InputMap<#enum_ident> {
             #( fn #discrete_methods(&self) -> bool { self.storage().#current_fields }
@@ -163,17 +207,23 @@ pub(crate) fn expand(input: InputActionsModel) -> proc_macro2::TokenStream {
                fn #released_methods(&self) -> bool { self.storage().#released_fields } )*
             #( fn #trigger_methods(&self) -> f32 { self.storage().#trigger_fields } )*
             #( fn #axis_methods(&self) -> f32 { self.storage().#axis_fields } )*
+            #( fn #vector_methods(&self) -> [f32; 2] { self.storage().#vector_fields }
+               fn #vector_x_methods(&self) -> f32 { self.storage().#vector_fields[0] }
+               fn #vector_y_methods(&self) -> f32 { self.storage().#vector_fields[1] }
+               fn #vector_magnitude_methods(&self) -> f32 { self.storage().#vector_fields[0].hypot(self.storage().#vector_fields[1]) } )*
         }
 
         #enum_vis trait #builder_ident {
             #( fn #discrete_methods(&mut self) -> ::monarch_input::ButtonActionBuilder<'_, #enum_ident>; )*
             #( fn #trigger_methods(&mut self) -> ::monarch_input::TriggerActionBuilder<'_, #enum_ident>; )*
             #( fn #axis_methods(&mut self) -> ::monarch_input::Axis1DActionBuilder<'_, #enum_ident>; )*
+            #( fn #vector_methods(&mut self) -> ::monarch_input::Axis2DActionBuilder<'_, #enum_ident>; )*
         }
         impl<'a> #builder_ident for ::monarch_input::MapBuilder<'a, #enum_ident> {
             #( fn #discrete_methods(&mut self) -> ::monarch_input::ButtonActionBuilder<'_, #enum_ident> { self.button(#enum_ident::#discrete_variants) } )*
             #( fn #trigger_methods(&mut self) -> ::monarch_input::TriggerActionBuilder<'_, #enum_ident> { self.trigger(#enum_ident::#trigger_variants) } )*
             #( fn #axis_methods(&mut self) -> ::monarch_input::Axis1DActionBuilder<'_, #enum_ident> { self.axis1d(#enum_ident::#axis_variants) } )*
+            #( fn #vector_methods(&mut self) -> ::monarch_input::Axis2DActionBuilder<'_, #enum_ident> { self.axis2d(#enum_ident::#vector_variants) } )*
         }
     }
 }

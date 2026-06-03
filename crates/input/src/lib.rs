@@ -11,10 +11,13 @@ pub use monarch_input_macros::InputActions;
 
 pub use action::{ActionEvent, ActionKind, ActionStorage, InputActions, Phase};
 pub use bindings::{
-    Axis, AxisBinding1D, AxisCurve, AxisOptions1D, AxisSource1D, ButtonBinding, ButtonPattern, ButtonSource, Gamepad,
-    Key, Mouse, TriggerBinding, TriggerOptions, TriggerSource,
+    Axis, AxisBinding1D, AxisBinding2D, AxisClamp2D, AxisCurve, AxisOptions1D, AxisOptions2D, AxisSource1D,
+    AxisSource2D, ButtonBinding, ButtonPattern, ButtonSource, DeadZone2D, Gamepad, Key, Mouse, TriggerBinding,
+    TriggerOptions, TriggerSource,
 };
 pub use event::{InputEvent, InputEventKind, InputSource};
-pub use map::{Axis1DActionBuilder, ButtonActionBuilder, InputMap, MapBuilder, TriggerActionBuilder};
+pub use map::{
+    Axis1DActionBuilder, Axis2DActionBuilder, ButtonActionBuilder, InputMap, MapBuilder, TriggerActionBuilder,
+};
 pub use physical::{GamepadAxisKind, GamepadButton, GamepadId, GamepadStick, GamepadTrigger, KeyCode, MouseButton};
 pub use state::InputState;

@@ -1,5 +1,5 @@
 use crate::action::InputActions;
-use crate::bindings::{AxisBinding1D, ButtonBinding, TriggerBinding};
+use crate::bindings::{AxisBinding1D, AxisBinding2D, ButtonBinding, TriggerBinding};
 
 use super::{InputMap, same_action};
 
@@ -24,6 +24,12 @@ impl<'a, A: InputActions> MapBuilder<'a, A> {
         action: A,
     ) -> Axis1DActionBuilder<'_, A> {
         Axis1DActionBuilder { map: self.map, action }
+    }
+    pub fn axis2d(
+        &mut self,
+        action: A,
+    ) -> Axis2DActionBuilder<'_, A> {
+        Axis2DActionBuilder { map: self.map, action }
     }
 }
 
@@ -156,6 +162,52 @@ impl<'a, A: InputActions> Axis1DActionBuilder<'a, A> {
         if let Some(cfg) = self
             .map
             .axes1d
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.events = on;
+        }
+        self
+    }
+}
+
+pub struct Axis2DActionBuilder<'a, A: InputActions> {
+    map: &'a mut InputMap<A>,
+    action: A,
+}
+impl<'a, A: InputActions> Axis2DActionBuilder<'a, A> {
+    pub fn bind(
+        self,
+        binding: impl Into<AxisBinding2D>,
+    ) -> Self {
+        if let Some(cfg) = self
+            .map
+            .axes2d
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.bindings.push(binding.into());
+        }
+        self
+    }
+    pub fn clear(self) -> Self {
+        if let Some(cfg) = self
+            .map
+            .axes2d
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.bindings.clear();
+        }
+        self
+    }
+    pub fn events(
+        self,
+        on: bool,
+    ) -> Self {
+        if let Some(cfg) = self
+            .map
+            .axes2d
             .iter_mut()
             .find(|cfg| same_action(cfg.action, self.action))
         {

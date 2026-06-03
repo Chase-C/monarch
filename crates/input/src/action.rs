@@ -5,6 +5,7 @@ pub enum ActionKind {
     Discrete,
     Trigger,
     AxisLevel,
+    VectorLevel,
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -29,6 +30,13 @@ pub trait ActionStorage<A>: Default {
         _value: f32,
     ) {
     }
+
+    fn set_vec2(
+        &mut self,
+        _action: A,
+        _value: [f32; 2],
+    ) {
+    }
 }
 
 pub trait ActionEvent<A> {
@@ -48,6 +56,18 @@ pub trait ActionEvent<A> {
         Self: Sized,
     {
         panic!("f32 events are not implemented for this InputActions type")
+    }
+
+    fn vec2(
+        _action: A,
+        _phase: Phase,
+        _value: [f32; 2],
+        _timestamp: Duration,
+    ) -> Self
+    where
+        Self: Sized,
+    {
+        panic!("vec2 events are not implemented for this InputActions type")
     }
 }
 

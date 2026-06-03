@@ -1,17 +1,12 @@
 use std::ops::RangeInclusive;
 
-use crate::physical::{GamepadAxisKind, GamepadButton, GamepadStick, GamepadTrigger, KeyCode, MouseButton};
+use crate::bindings::button::ButtonSource;
+use crate::bindings::curve::AxisCurve;
+use crate::bindings::trigger::TriggerSource;
+use crate::physical::{GamepadButton, GamepadStick, GamepadTrigger, KeyCode, MouseButton};
 use crate::state::InputState;
 
-use super::button::ButtonSource;
-use super::curve::AxisCurve;
-use super::trigger::TriggerSource;
-
-#[derive(Debug, Copy, Clone, Hash, Eq, PartialEq)]
-pub enum Axis {
-    X,
-    Y,
-}
+use super::{Axis, stick_axis_kind, validate_axis_dead_zones};
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct AxisOptions1D {
@@ -120,15 +115,6 @@ impl AxisOptions1D {
         }
         value.clamp(-1.0, 1.0)
     }
-}
-
-fn validate_axis_dead_zones(
-    dead_zone: f32,
-    outer_dead_zone: f32,
-) {
-    assert!(dead_zone.is_finite() && (0.0..=1.0).contains(&dead_zone));
-    assert!(outer_dead_zone.is_finite() && (0.0..=1.0).contains(&outer_dead_zone));
-    assert!(dead_zone + outer_dead_zone < 1.0);
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -258,18 +244,5 @@ impl From<MouseButton> for AxisBinding1D {
 impl From<GamepadButton> for AxisBinding1D {
     fn from(value: GamepadButton) -> Self {
         Self::from(AxisSource1D::from(value))
-    }
-}
-
-fn stick_axis_kind(
-    stick: GamepadStick,
-    axis: Axis,
-) -> GamepadAxisKind {
-    match (stick, axis) {
-        (GamepadStick::Left, Axis::X) => GamepadAxisKind::LeftStickX,
-        (GamepadStick::Left, Axis::Y) => GamepadAxisKind::LeftStickY,
-        (GamepadStick::Right, Axis::X) => GamepadAxisKind::RightStickX,
-        (GamepadStick::Right, Axis::Y) => GamepadAxisKind::RightStickY,
-        (GamepadStick::Other(id), _) => GamepadAxisKind::Other(id),
     }
 }

@@ -1,0 +1,7 @@
+error: #[vector] requires a suffix: #[vector(level)] or #[vector(delta)]
+ --> tests/ui/vector_missing_suffix.rs:3:23
+  |
+3 | #[derive(Copy, Clone, InputActions)]
+  |                       ^^^^^^^^^^^^
+  |
+  = note: this error originates in the derive macro `InputActions` (in Nightly builds, run with -Z macro-backtrace for more info)

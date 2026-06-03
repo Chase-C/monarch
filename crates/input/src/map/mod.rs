@@ -1,13 +1,16 @@
 use std::time::Duration;
 
 use crate::action::{ActionEvent, ActionKind, ActionStorage, InputActions, Phase};
-use crate::bindings::{AxisBinding1D, AxisOptions1D, ButtonBinding, ButtonPattern, TriggerBinding, TriggerOptions};
+use crate::bindings::{
+    AxisBinding1D, AxisBinding2D, AxisOptions1D, AxisOptions2D, ButtonBinding, ButtonPattern, TriggerBinding,
+    TriggerOptions, magnitude,
+};
 use crate::event::InputEvent;
 use crate::state::InputState;
 
 mod builder;
 
-pub use builder::{Axis1DActionBuilder, ButtonActionBuilder, MapBuilder, TriggerActionBuilder};
+pub use builder::{Axis1DActionBuilder, Axis2DActionBuilder, ButtonActionBuilder, MapBuilder, TriggerActionBuilder};
 
 struct ButtonActionConfig<A> {
     action: A,
@@ -72,6 +75,27 @@ impl<A> Axis1DActionConfig<A> {
     }
 }
 
+struct Axis2DActionConfig<A> {
+    action: A,
+    bindings: Vec<AxisBinding2D>,
+    events: bool,
+    current: [f32; 2],
+    previous: [f32; 2],
+    threshold: f32,
+}
+impl<A> Axis2DActionConfig<A> {
+    fn new(action: A) -> Self {
+        Self {
+            action,
+            bindings: Vec::new(),
+            events: true,
+            current: [0.0, 0.0],
+            previous: [0.0, 0.0],
+            threshold: AxisOptions2D::default().threshold_value(),
+        }
+    }
+}
+
 struct PendingTransition<A> {
     action: A,
     phase: Phase,
@@ -83,6 +107,7 @@ pub struct InputMap<A: InputActions> {
     buttons: Vec<ButtonActionConfig<A>>,
     triggers: Vec<TriggerActionConfig<A>>,
     axes1d: Vec<Axis1DActionConfig<A>>,
+    axes2d: Vec<Axis2DActionConfig<A>>,
     pending: Vec<PendingTransition<A>>,
     public: Vec<A::Event>,
 }
@@ -111,6 +136,12 @@ impl<A: InputActions> InputMap<A> {
                 .filter(|a| a.kind() == ActionKind::AxisLevel)
                 .map(Axis1DActionConfig::new)
                 .collect(),
+            axes2d: A::variants()
+                .iter()
+                .copied()
+                .filter(|a| a.kind() == ActionKind::VectorLevel)
+                .map(Axis2DActionConfig::new)
+                .collect(),
             pending: Vec::new(),
             public: Vec::new(),
         };
@@ -126,6 +157,7 @@ impl<A: InputActions> InputMap<A> {
         self.queue_transitions(state, Some(event.timestamp));
         self.resolve_triggers(state);
         self.resolve_axes1d(state);
+        self.resolve_axes2d(state);
     }
     pub fn sync(
         &mut self,
@@ -134,6 +166,7 @@ impl<A: InputActions> InputMap<A> {
         self.queue_transitions(state, None);
         self.resolve_triggers(state);
         self.resolve_axes1d(state);
+        self.resolve_axes2d(state);
     }
     pub fn clear_pending(&mut self) {
         self.pending.clear();
@@ -169,6 +202,16 @@ impl<A: InputActions> InputMap<A> {
                     .push(A::Event::f32(cfg.action, Phase::Changed, cfg.current, now));
             }
             self.storage.set_f32(cfg.action, cfg.current);
+            cfg.previous = cfg.current;
+        }
+        for cfg in &mut self.axes2d {
+            let threshold = cfg.threshold.max(f32::EPSILON);
+            let delta = [cfg.current[0] - cfg.previous[0], cfg.current[1] - cfg.previous[1]];
+            if magnitude(delta) >= threshold && cfg.events {
+                self.public
+                    .push(A::Event::vec2(cfg.action, Phase::Changed, cfg.current, now));
+            }
+            self.storage.set_vec2(cfg.action, cfg.current);
             cfg.previous = cfg.current;
         }
         for cfg in &mut self.buttons {
@@ -251,6 +294,30 @@ impl<A: InputActions> InputMap<A> {
             }
             cfg.current = resolved;
             if resolved != 0.0 {
+                cfg.threshold = threshold;
+            }
+        }
+    }
+
+    fn resolve_axes2d(
+        &mut self,
+        state: &InputState,
+    ) {
+        for cfg in &mut self.axes2d {
+            let mut resolved = [0.0, 0.0];
+            let mut resolved_magnitude = 0.0;
+            let mut threshold = cfg.threshold;
+            for binding in &cfg.bindings {
+                let value = binding.resolve(state);
+                let value_magnitude = magnitude(value);
+                if value_magnitude != 0.0 && value_magnitude > resolved_magnitude {
+                    resolved = value;
+                    resolved_magnitude = value_magnitude;
+                    threshold = binding.value().threshold_value();
+                }
+            }
+            cfg.current = resolved;
+            if resolved_magnitude != 0.0 {
                 cfg.threshold = threshold;
             }
         }
