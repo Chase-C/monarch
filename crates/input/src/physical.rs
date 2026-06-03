@@ -91,6 +91,8 @@ pub enum GamepadAxisKind {
     RightStickY,
     LeftTrigger,
     RightTrigger,
+    OtherStickX(u32),
+    OtherStickY(u32),
     Other(u32),
 }
 

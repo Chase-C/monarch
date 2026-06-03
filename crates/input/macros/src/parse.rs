@@ -72,7 +72,7 @@ pub(crate) fn parse_input(input: DeriveInput) -> Result<InputActionsModel, Token
                     },
                 }
             } else {
-                return Err(quote!(compile_error!("unsupported InputActions action attribute");));
+                continue;
             };
             if kind.is_some() {
                 return Err(quote!(compile_error!(

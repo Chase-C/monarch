@@ -99,6 +99,20 @@ fn stick_binding_resolves_signed_x_y_values() {
 }
 
 #[test]
+fn custom_stick_binding_resolves_separate_x_y_axes() {
+    let mut raw = InputState::new();
+    let mut map = InputMap::<Action>::new(|m| {
+        m.movement().bind(AxisSource2D::stick(GamepadStick::Other(7)));
+    });
+
+    handle(&mut raw, &mut map, axis(GamepadAxisKind::OtherStickX(7), -0.25));
+    handle(&mut raw, &mut map, axis(GamepadAxisKind::OtherStickY(7), 0.75));
+    map.tick(Duration::from_millis(2), Duration::from_millis(1));
+
+    assert_eq!(map.movement(), [-0.25, 0.75]);
+}
+
+#[test]
 fn per_axis_dead_zone_curves_preserve_vector_direction() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {

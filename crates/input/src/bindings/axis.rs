@@ -32,6 +32,7 @@ pub(super) fn stick_axis_kind(
         (GamepadStick::Left, Axis::Y) => GamepadAxisKind::LeftStickY,
         (GamepadStick::Right, Axis::X) => GamepadAxisKind::RightStickX,
         (GamepadStick::Right, Axis::Y) => GamepadAxisKind::RightStickY,
-        (GamepadStick::Other(id), _) => GamepadAxisKind::Other(id),
+        (GamepadStick::Other(id), Axis::X) => GamepadAxisKind::OtherStickX(id),
+        (GamepadStick::Other(id), Axis::Y) => GamepadAxisKind::OtherStickY(id),
     }
 }

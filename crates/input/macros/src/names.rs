@@ -16,7 +16,10 @@ pub(crate) fn to_snake(input: &str) -> String {
 }
 
 pub(crate) fn is_reserved_builder_method(value: &str) -> bool {
-    matches!(value, "button" | "trigger")
+    matches!(
+        value,
+        "button" | "trigger" | "axis1d" | "axis2d" | "delta1d" | "delta2d"
+    )
 }
 
 pub(crate) fn is_reserved_accessor_method(value: &str) -> bool {
