@@ -1,13 +1,13 @@
 use std::time::Duration;
 
 use crate::action::{ActionEvent, ActionKind, ActionStorage, InputActions, Phase};
-use crate::bindings::{ButtonBinding, ButtonPattern, TriggerBinding, TriggerOptions};
+use crate::bindings::{AxisBinding1D, AxisOptions1D, ButtonBinding, ButtonPattern, TriggerBinding, TriggerOptions};
 use crate::event::InputEvent;
 use crate::state::InputState;
 
 mod builder;
 
-pub use builder::{ButtonActionBuilder, MapBuilder, TriggerActionBuilder};
+pub use builder::{Axis1DActionBuilder, ButtonActionBuilder, MapBuilder, TriggerActionBuilder};
 
 struct ButtonActionConfig<A> {
     action: A,
@@ -51,6 +51,27 @@ impl<A> TriggerActionConfig<A> {
     }
 }
 
+struct Axis1DActionConfig<A> {
+    action: A,
+    bindings: Vec<AxisBinding1D>,
+    events: bool,
+    current: f32,
+    previous: f32,
+    threshold: f32,
+}
+impl<A> Axis1DActionConfig<A> {
+    fn new(action: A) -> Self {
+        Self {
+            action,
+            bindings: Vec::new(),
+            events: true,
+            current: 0.0,
+            previous: 0.0,
+            threshold: AxisOptions1D::default().threshold_value(),
+        }
+    }
+}
+
 struct PendingTransition<A> {
     action: A,
     phase: Phase,
@@ -61,6 +82,7 @@ pub struct InputMap<A: InputActions> {
     storage: A::Storage,
     buttons: Vec<ButtonActionConfig<A>>,
     triggers: Vec<TriggerActionConfig<A>>,
+    axes1d: Vec<Axis1DActionConfig<A>>,
     pending: Vec<PendingTransition<A>>,
     public: Vec<A::Event>,
 }
@@ -83,6 +105,12 @@ impl<A: InputActions> InputMap<A> {
                 .filter(|a| a.kind() == ActionKind::Trigger)
                 .map(TriggerActionConfig::new)
                 .collect(),
+            axes1d: A::variants()
+                .iter()
+                .copied()
+                .filter(|a| a.kind() == ActionKind::AxisLevel)
+                .map(Axis1DActionConfig::new)
+                .collect(),
             pending: Vec::new(),
             public: Vec::new(),
         };
@@ -97,6 +125,7 @@ impl<A: InputActions> InputMap<A> {
     ) {
         self.queue_transitions(state, Some(event.timestamp));
         self.resolve_triggers(state);
+        self.resolve_axes1d(state);
     }
     pub fn sync(
         &mut self,
@@ -104,6 +133,7 @@ impl<A: InputActions> InputMap<A> {
     ) {
         self.queue_transitions(state, None);
         self.resolve_triggers(state);
+        self.resolve_axes1d(state);
     }
     pub fn clear_pending(&mut self) {
         self.pending.clear();
@@ -124,6 +154,15 @@ impl<A: InputActions> InputMap<A> {
                 .map(|pending| A::Event::discrete(pending.action, pending.phase, pending.timestamp.unwrap_or(now))),
         );
         for cfg in &mut self.triggers {
+            let threshold = cfg.threshold.max(f32::EPSILON);
+            if (cfg.current - cfg.previous).abs() >= threshold && cfg.events {
+                self.public
+                    .push(A::Event::f32(cfg.action, Phase::Changed, cfg.current, now));
+            }
+            self.storage.set_f32(cfg.action, cfg.current);
+            cfg.previous = cfg.current;
+        }
+        for cfg in &mut self.axes1d {
             let threshold = cfg.threshold.max(f32::EPSILON);
             if (cfg.current - cfg.previous).abs() >= threshold && cfg.events {
                 self.public
@@ -180,6 +219,27 @@ impl<A: InputActions> InputMap<A> {
         state: &InputState,
     ) {
         for cfg in &mut self.triggers {
+            let mut resolved: f32 = 0.0;
+            let mut threshold = cfg.threshold;
+            for binding in &cfg.bindings {
+                let value = binding.resolve(state);
+                if value != 0.0 && value.abs() > resolved.abs() {
+                    resolved = value;
+                    threshold = binding.value().threshold_value();
+                }
+            }
+            cfg.current = resolved;
+            if resolved != 0.0 {
+                cfg.threshold = threshold;
+            }
+        }
+    }
+
+    fn resolve_axes1d(
+        &mut self,
+        state: &InputState,
+    ) {
+        for cfg in &mut self.axes1d {
             let mut resolved: f32 = 0.0;
             let mut threshold = cfg.threshold;
             for binding in &cfg.bindings {

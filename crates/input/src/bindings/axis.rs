@@ -1,0 +1,275 @@
+use std::ops::RangeInclusive;
+
+use crate::physical::{GamepadAxisKind, GamepadButton, GamepadStick, GamepadTrigger, KeyCode, MouseButton};
+use crate::state::InputState;
+
+use super::button::ButtonSource;
+use super::curve::AxisCurve;
+use super::trigger::TriggerSource;
+
+#[derive(Debug, Copy, Clone, Hash, Eq, PartialEq)]
+pub enum Axis {
+    X,
+    Y,
+}
+
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct AxisOptions1D {
+    dead_zone: f32,
+    outer_dead_zone: f32,
+    curve: AxisCurve,
+    sensitivity: f32,
+    invert: bool,
+    clamp: Option<(f32, f32)>,
+    threshold: f32,
+}
+impl Default for AxisOptions1D {
+    fn default() -> Self {
+        Self {
+            dead_zone: 0.0,
+            outer_dead_zone: 0.0,
+            curve: AxisCurve::Linear,
+            sensitivity: 1.0,
+            invert: false,
+            clamp: None,
+            threshold: 0.01,
+        }
+    }
+}
+impl AxisOptions1D {
+    pub fn dead_zone(
+        mut self,
+        value: f32,
+    ) -> Self {
+        validate_axis_dead_zones(value, self.outer_dead_zone);
+        self.dead_zone = value;
+        self
+    }
+    pub fn outer_dead_zone(
+        mut self,
+        value: f32,
+    ) -> Self {
+        validate_axis_dead_zones(self.dead_zone, value);
+        self.outer_dead_zone = value;
+        self
+    }
+    pub fn curve(
+        mut self,
+        curve: AxisCurve,
+    ) -> Self {
+        self.curve = curve;
+        self
+    }
+    pub fn sensitivity(
+        mut self,
+        sensitivity: f32,
+    ) -> Self {
+        assert!(sensitivity.is_finite());
+        self.sensitivity = sensitivity;
+        self
+    }
+    pub fn invert(
+        mut self,
+        invert: bool,
+    ) -> Self {
+        self.invert = invert;
+        self
+    }
+    pub fn clamp(
+        mut self,
+        range: RangeInclusive<f32>,
+    ) -> Self {
+        let start = *range.start();
+        let end = *range.end();
+        assert!(start.is_finite() && end.is_finite() && start <= end);
+        self.clamp = Some((start, end));
+        self
+    }
+    pub fn threshold(
+        mut self,
+        threshold: f32,
+    ) -> Self {
+        assert!(threshold.is_finite() && threshold >= 0.0);
+        self.threshold = threshold;
+        self
+    }
+    pub fn threshold_value(&self) -> f32 {
+        self.threshold
+    }
+    fn process(
+        &self,
+        value: f32,
+    ) -> f32 {
+        assert!(self.dead_zone + self.outer_dead_zone < 1.0);
+        let sign = value.signum();
+        let mut magnitude = value.abs().clamp(0.0, 1.0);
+        if magnitude <= self.dead_zone {
+            magnitude = 0.0;
+        } else if magnitude >= 1.0 - self.outer_dead_zone {
+            magnitude = 1.0;
+        } else {
+            magnitude = (magnitude - self.dead_zone) / (1.0 - self.dead_zone - self.outer_dead_zone);
+        }
+        let mut value = self.curve.apply(sign * magnitude);
+        value *= self.sensitivity;
+        if self.invert {
+            value = -value;
+        }
+        if let Some((start, end)) = self.clamp {
+            value = value.clamp(start, end);
+        }
+        value.clamp(-1.0, 1.0)
+    }
+}
+
+fn validate_axis_dead_zones(
+    dead_zone: f32,
+    outer_dead_zone: f32,
+) {
+    assert!(dead_zone.is_finite() && (0.0..=1.0).contains(&dead_zone));
+    assert!(outer_dead_zone.is_finite() && (0.0..=1.0).contains(&outer_dead_zone));
+    assert!(dead_zone + outer_dead_zone < 1.0);
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum AxisSource1D {
+    StickAxis { stick: GamepadStick, axis: Axis },
+    Axis { pos: TriggerSource, neg: TriggerSource },
+    Trigger(TriggerSource),
+}
+impl AxisSource1D {
+    pub fn stick_axis(
+        stick: GamepadStick,
+        axis: Axis,
+    ) -> Self {
+        Self::StickAxis { stick, axis }
+    }
+    pub fn axis(
+        pos: impl Into<TriggerSource>,
+        neg: impl Into<TriggerSource>,
+    ) -> Self {
+        Self::Axis {
+            pos: pos.into(),
+            neg: neg.into(),
+        }
+    }
+    pub(crate) fn value(
+        &self,
+        state: &InputState,
+    ) -> f32 {
+        match self {
+            Self::StickAxis { stick, axis } => state
+                .gamepad_axis_signed_any(stick_axis_kind(*stick, *axis))
+                .clamp(-1.0, 1.0),
+            Self::Axis { pos, neg } => (pos.value(state) - neg.value(state)).clamp(-1.0, 1.0),
+            Self::Trigger(source) => source.value(state),
+        }
+    }
+}
+impl From<TriggerSource> for AxisSource1D {
+    fn from(value: TriggerSource) -> Self {
+        Self::Trigger(value)
+    }
+}
+impl From<GamepadTrigger> for AxisSource1D {
+    fn from(value: GamepadTrigger) -> Self {
+        Self::Trigger(value.into())
+    }
+}
+impl From<ButtonSource> for AxisSource1D {
+    fn from(value: ButtonSource) -> Self {
+        Self::Trigger(value.into())
+    }
+}
+impl From<KeyCode> for AxisSource1D {
+    fn from(value: KeyCode) -> Self {
+        Self::from(ButtonSource::from(value))
+    }
+}
+impl From<MouseButton> for AxisSource1D {
+    fn from(value: MouseButton) -> Self {
+        Self::from(ButtonSource::from(value))
+    }
+}
+impl From<GamepadButton> for AxisSource1D {
+    fn from(value: GamepadButton) -> Self {
+        Self::from(ButtonSource::from(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AxisBinding1D {
+    source: AxisSource1D,
+    value: AxisOptions1D,
+}
+impl AxisBinding1D {
+    pub fn new(
+        source: impl Into<AxisSource1D>,
+        value: AxisOptions1D,
+    ) -> Self {
+        Self {
+            source: source.into(),
+            value,
+        }
+    }
+    pub fn source(&self) -> &AxisSource1D {
+        &self.source
+    }
+    pub fn value(&self) -> &AxisOptions1D {
+        &self.value
+    }
+    pub(crate) fn resolve(
+        &self,
+        state: &InputState,
+    ) -> f32 {
+        self.value.process(self.source.value(state))
+    }
+}
+impl From<AxisSource1D> for AxisBinding1D {
+    fn from(value: AxisSource1D) -> Self {
+        Self::new(value, AxisOptions1D::default())
+    }
+}
+impl From<TriggerSource> for AxisBinding1D {
+    fn from(value: TriggerSource) -> Self {
+        Self::from(AxisSource1D::from(value))
+    }
+}
+impl From<GamepadTrigger> for AxisBinding1D {
+    fn from(value: GamepadTrigger) -> Self {
+        Self::from(AxisSource1D::from(value))
+    }
+}
+impl From<ButtonSource> for AxisBinding1D {
+    fn from(value: ButtonSource) -> Self {
+        Self::from(AxisSource1D::from(value))
+    }
+}
+impl From<KeyCode> for AxisBinding1D {
+    fn from(value: KeyCode) -> Self {
+        Self::from(AxisSource1D::from(value))
+    }
+}
+impl From<MouseButton> for AxisBinding1D {
+    fn from(value: MouseButton) -> Self {
+        Self::from(AxisSource1D::from(value))
+    }
+}
+impl From<GamepadButton> for AxisBinding1D {
+    fn from(value: GamepadButton) -> Self {
+        Self::from(AxisSource1D::from(value))
+    }
+}
+
+fn stick_axis_kind(
+    stick: GamepadStick,
+    axis: Axis,
+) -> GamepadAxisKind {
+    match (stick, axis) {
+        (GamepadStick::Left, Axis::X) => GamepadAxisKind::LeftStickX,
+        (GamepadStick::Left, Axis::Y) => GamepadAxisKind::LeftStickY,
+        (GamepadStick::Right, Axis::X) => GamepadAxisKind::RightStickX,
+        (GamepadStick::Right, Axis::Y) => GamepadAxisKind::RightStickY,
+        (GamepadStick::Other(id), _) => GamepadAxisKind::Other(id),
+    }
+}

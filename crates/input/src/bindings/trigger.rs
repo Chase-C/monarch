@@ -3,6 +3,7 @@ use std::ops::RangeInclusive;
 use crate::physical::{GamepadAxisKind, GamepadButton, GamepadTrigger, KeyCode, MouseButton};
 use crate::state::InputState;
 
+use super::axis::AxisSource1D;
 use super::button::ButtonSource;
 use super::curve::AxisCurve;
 
@@ -111,21 +112,25 @@ fn validate_trigger_dead_zones(
     assert!(dead_zone + outer_dead_zone < 1.0);
 }
 
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum TriggerSource {
     GamepadTrigger(GamepadTrigger),
     Button(ButtonSource),
+    PositiveHalf(Box<AxisSource1D>),
 }
 impl TriggerSource {
     pub fn trigger(trigger: GamepadTrigger) -> Self {
         Self::GamepadTrigger(trigger)
     }
-    fn value(
-        self,
+    pub fn positive_half(axis: impl Into<AxisSource1D>) -> Self {
+        Self::PositiveHalf(Box::new(axis.into()))
+    }
+    pub(crate) fn value(
+        &self,
         state: &InputState,
     ) -> f32 {
         match self {
-            Self::GamepadTrigger(trigger) => state.gamepad_axis_any(trigger_axis_kind(trigger)).clamp(0.0, 1.0),
+            Self::GamepadTrigger(trigger) => state.gamepad_axis_any(trigger_axis_kind(*trigger)).clamp(0.0, 1.0),
             Self::Button(source) => {
                 if source.pressed(state) {
                     1.0
@@ -133,6 +138,7 @@ impl TriggerSource {
                     0.0
                 }
             },
+            Self::PositiveHalf(axis) => axis.value(state).max(0.0),
         }
     }
 }
@@ -162,7 +168,7 @@ impl From<GamepadButton> for TriggerSource {
     }
 }
 
-#[derive(Debug, Copy, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TriggerBinding {
     source: TriggerSource,
     value: TriggerOptions,

@@ -1,4 +1,4 @@
-error: InputActions variants must be annotated with #[discrete] or #[trigger]
+error: InputActions variants must be annotated with #[discrete], #[trigger], or #[axis(level)]
  --> tests/ui/missing_action_attribute.rs:3:23
   |
 3 | #[derive(Copy, Clone, InputActions)]

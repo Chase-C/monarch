@@ -98,6 +98,16 @@ impl InputState {
             .max_by(|left, right| left.total_cmp(right))
             .unwrap_or(0.0)
     }
+    pub(crate) fn gamepad_axis_signed_any(
+        &self,
+        axis: GamepadAxisKind,
+    ) -> f32 {
+        self.gamepad_axes
+            .iter()
+            .filter_map(|((_, stored_axis), value)| (*stored_axis == axis).then_some(value.clamp(-1.0, 1.0)))
+            .max_by(|left, right| left.abs().total_cmp(&right.abs()))
+            .unwrap_or(0.0)
+    }
     pub(crate) fn gamepad_connected(
         &self,
         gamepad: GamepadId,

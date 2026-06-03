@@ -27,27 +27,45 @@ pub(crate) fn parse_input(input: DeriveInput) -> Result<InputActionsModel, Token
 
         let mut kind = None;
         for attr in &variant.attrs {
-            if attr.path().is_ident("discrete") || attr.path().is_ident("trigger") {
+            let parsed_kind = if attr.path().is_ident("discrete") || attr.path().is_ident("trigger") {
                 if !matches!(attr.meta, Meta::Path(_)) {
                     return Err(quote!(compile_error!("InputActions action attributes do not accept arguments");));
                 }
-                if kind.is_some() {
-                    return Err(quote!(compile_error!(
-                        "InputActions variants must have exactly one action attribute"
-                    );));
-                }
-                kind = Some(if attr.path().is_ident("discrete") {
+                if attr.path().is_ident("discrete") {
                     ActionKind::Discrete
                 } else {
                     ActionKind::Trigger
-                });
+                }
+            } else if attr.path().is_ident("axis") {
+                match &attr.meta {
+                    Meta::List(list) if list.tokens.to_string() == "level" => ActionKind::AxisLevel,
+                    Meta::List(_) => {
+                        return Err(quote!(compile_error!("#[axis] requires a supported suffix: #[axis(level)]");));
+                    },
+                    Meta::Path(_) => {
+                        return Err(
+                            quote!(compile_error!("#[axis] requires a suffix: #[axis(level)] or #[axis(delta)]");),
+                        );
+                    },
+                    Meta::NameValue(_) => {
+                        return Err(
+                            quote!(compile_error!("#[axis] requires a suffix: #[axis(level)] or #[axis(delta)]");),
+                        );
+                    },
+                }
             } else {
                 return Err(quote!(compile_error!("unsupported InputActions action attribute");));
+            };
+            if kind.is_some() {
+                return Err(quote!(compile_error!(
+                    "InputActions variants must have exactly one action attribute"
+                );));
             }
+            kind = Some(parsed_kind);
         }
         let Some(kind) = kind else {
             return Err(quote!(compile_error!(
-                "InputActions variants must be annotated with #[discrete] or #[trigger]"
+                "InputActions variants must be annotated with #[discrete], #[trigger], or #[axis(level)]"
             );));
         };
 

@@ -4,6 +4,7 @@ use std::time::Duration;
 pub enum ActionKind {
     Discrete,
     Trigger,
+    AxisLevel,
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]

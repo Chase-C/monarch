@@ -6,7 +6,7 @@ mod model;
 mod names;
 mod parse;
 
-#[proc_macro_derive(InputActions, attributes(discrete, trigger))]
+#[proc_macro_derive(InputActions, attributes(discrete, trigger, axis))]
 pub fn input_actions(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     match parse::parse_input(input) {

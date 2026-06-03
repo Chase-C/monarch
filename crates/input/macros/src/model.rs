@@ -14,4 +14,5 @@ pub(crate) struct Action {
 pub(crate) enum ActionKind {
     Discrete,
     Trigger,
+    AxisLevel,
 }

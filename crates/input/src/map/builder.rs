@@ -1,5 +1,5 @@
 use crate::action::InputActions;
-use crate::bindings::{ButtonBinding, TriggerBinding};
+use crate::bindings::{AxisBinding1D, ButtonBinding, TriggerBinding};
 
 use super::{InputMap, same_action};
 
@@ -18,6 +18,12 @@ impl<'a, A: InputActions> MapBuilder<'a, A> {
         action: A,
     ) -> TriggerActionBuilder<'_, A> {
         TriggerActionBuilder { map: self.map, action }
+    }
+    pub fn axis1d(
+        &mut self,
+        action: A,
+    ) -> Axis1DActionBuilder<'_, A> {
+        Axis1DActionBuilder { map: self.map, action }
     }
 }
 
@@ -104,6 +110,52 @@ impl<'a, A: InputActions> TriggerActionBuilder<'a, A> {
         if let Some(cfg) = self
             .map
             .triggers
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.events = on;
+        }
+        self
+    }
+}
+
+pub struct Axis1DActionBuilder<'a, A: InputActions> {
+    map: &'a mut InputMap<A>,
+    action: A,
+}
+impl<'a, A: InputActions> Axis1DActionBuilder<'a, A> {
+    pub fn bind(
+        self,
+        binding: impl Into<AxisBinding1D>,
+    ) -> Self {
+        if let Some(cfg) = self
+            .map
+            .axes1d
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.bindings.push(binding.into());
+        }
+        self
+    }
+    pub fn clear(self) -> Self {
+        if let Some(cfg) = self
+            .map
+            .axes1d
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.bindings.clear();
+        }
+        self
+    }
+    pub fn events(
+        self,
+        on: bool,
+    ) -> Self {
+        if let Some(cfg) = self
+            .map
+            .axes1d
             .iter_mut()
             .find(|cfg| same_action(cfg.action, self.action))
         {
