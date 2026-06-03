@@ -2,15 +2,18 @@ use std::time::Duration;
 
 use crate::action::{ActionEvent, ActionKind, ActionStorage, InputActions, Phase};
 use crate::bindings::{
-    AxisBinding1D, AxisBinding2D, AxisOptions1D, AxisOptions2D, ButtonBinding, ButtonPattern, TriggerBinding,
-    TriggerOptions, magnitude,
+    AxisBinding1D, AxisBinding2D, AxisOptions1D, AxisOptions2D, ButtonBinding, ButtonPattern, DeltaBinding1D,
+    DeltaBinding2D, DeltaFrame, DeltaOptions1D, DeltaOptions2D, TriggerBinding, TriggerOptions, magnitude,
 };
 use crate::event::InputEvent;
 use crate::state::InputState;
 
 mod builder;
 
-pub use builder::{Axis1DActionBuilder, Axis2DActionBuilder, ButtonActionBuilder, MapBuilder, TriggerActionBuilder};
+pub use builder::{
+    Axis1DActionBuilder, Axis2DActionBuilder, ButtonActionBuilder, Delta1DActionBuilder, Delta2DActionBuilder,
+    MapBuilder, TriggerActionBuilder,
+};
 
 struct ButtonActionConfig<A> {
     action: A,
@@ -96,6 +99,44 @@ impl<A> Axis2DActionConfig<A> {
     }
 }
 
+struct Delta1DActionConfig<A> {
+    action: A,
+    bindings: Vec<DeltaBinding1D>,
+    events: bool,
+    current: f32,
+    threshold: f32,
+}
+impl<A> Delta1DActionConfig<A> {
+    fn new(action: A) -> Self {
+        Self {
+            action,
+            bindings: Vec::new(),
+            events: true,
+            current: 0.0,
+            threshold: DeltaOptions1D::default().threshold_value(),
+        }
+    }
+}
+
+struct Delta2DActionConfig<A> {
+    action: A,
+    bindings: Vec<DeltaBinding2D>,
+    events: bool,
+    current: [f32; 2],
+    threshold: f32,
+}
+impl<A> Delta2DActionConfig<A> {
+    fn new(action: A) -> Self {
+        Self {
+            action,
+            bindings: Vec::new(),
+            events: true,
+            current: [0.0, 0.0],
+            threshold: DeltaOptions2D::default().threshold_value(),
+        }
+    }
+}
+
 struct PendingTransition<A> {
     action: A,
     phase: Phase,
@@ -108,6 +149,9 @@ pub struct InputMap<A: InputActions> {
     triggers: Vec<TriggerActionConfig<A>>,
     axes1d: Vec<Axis1DActionConfig<A>>,
     axes2d: Vec<Axis2DActionConfig<A>>,
+    deltas1d: Vec<Delta1DActionConfig<A>>,
+    deltas2d: Vec<Delta2DActionConfig<A>>,
+    delta: DeltaFrame,
     pending: Vec<PendingTransition<A>>,
     public: Vec<A::Event>,
 }
@@ -142,6 +186,19 @@ impl<A: InputActions> InputMap<A> {
                 .filter(|a| a.kind() == ActionKind::VectorLevel)
                 .map(Axis2DActionConfig::new)
                 .collect(),
+            deltas1d: A::variants()
+                .iter()
+                .copied()
+                .filter(|a| a.kind() == ActionKind::AxisDelta)
+                .map(Delta1DActionConfig::new)
+                .collect(),
+            deltas2d: A::variants()
+                .iter()
+                .copied()
+                .filter(|a| a.kind() == ActionKind::VectorDelta)
+                .map(Delta2DActionConfig::new)
+                .collect(),
+            delta: DeltaFrame::default(),
             pending: Vec::new(),
             public: Vec::new(),
         };
@@ -154,6 +211,7 @@ impl<A: InputActions> InputMap<A> {
         event: &InputEvent,
         state: &InputState,
     ) {
+        self.delta.accumulate(event);
         self.queue_transitions(state, Some(event.timestamp));
         self.resolve_triggers(state);
         self.resolve_axes1d(state);
@@ -180,6 +238,8 @@ impl<A: InputActions> InputMap<A> {
         now: Duration,
         _dt: Duration,
     ) {
+        self.resolve_deltas1d();
+        self.resolve_deltas2d();
         self.public.clear();
         self.public.extend(
             self.pending
@@ -214,6 +274,21 @@ impl<A: InputActions> InputMap<A> {
             self.storage.set_vec2(cfg.action, cfg.current);
             cfg.previous = cfg.current;
         }
+        for cfg in &mut self.deltas1d {
+            if cfg.current.abs() > cfg.threshold && cfg.events {
+                self.public
+                    .push(A::Event::f32(cfg.action, Phase::Changed, cfg.current, now));
+            }
+            self.storage.set_f32(cfg.action, cfg.current);
+        }
+        for cfg in &mut self.deltas2d {
+            if magnitude(cfg.current) > cfg.threshold && cfg.events {
+                self.public
+                    .push(A::Event::vec2(cfg.action, Phase::Changed, cfg.current, now));
+            }
+            self.storage.set_vec2(cfg.action, cfg.current);
+        }
+        self.delta.reset();
         for cfg in &mut self.buttons {
             self.storage
                 .set_discrete(cfg.action, cfg.current, cfg.pressed, cfg.released);
@@ -309,6 +384,45 @@ impl<A: InputActions> InputMap<A> {
             let mut threshold = cfg.threshold;
             for binding in &cfg.bindings {
                 let value = binding.resolve(state);
+                let value_magnitude = magnitude(value);
+                if value_magnitude != 0.0 && value_magnitude > resolved_magnitude {
+                    resolved = value;
+                    resolved_magnitude = value_magnitude;
+                    threshold = binding.value().threshold_value();
+                }
+            }
+            cfg.current = resolved;
+            if resolved_magnitude != 0.0 {
+                cfg.threshold = threshold;
+            }
+        }
+    }
+
+    fn resolve_deltas1d(&mut self) {
+        for cfg in &mut self.deltas1d {
+            let mut resolved: f32 = 0.0;
+            let mut threshold = cfg.threshold;
+            for binding in &cfg.bindings {
+                let value = binding.resolve(&self.delta);
+                if value != 0.0 && value.abs() > resolved.abs() {
+                    resolved = value;
+                    threshold = binding.value().threshold_value();
+                }
+            }
+            cfg.current = resolved;
+            if resolved != 0.0 {
+                cfg.threshold = threshold;
+            }
+        }
+    }
+
+    fn resolve_deltas2d(&mut self) {
+        for cfg in &mut self.deltas2d {
+            let mut resolved = [0.0, 0.0];
+            let mut resolved_magnitude = 0.0;
+            let mut threshold = cfg.threshold;
+            for binding in &cfg.bindings {
+                let value = binding.resolve(&self.delta);
                 let value_magnitude = magnitude(value);
                 if value_magnitude != 0.0 && value_magnitude > resolved_magnitude {
                     resolved = value;

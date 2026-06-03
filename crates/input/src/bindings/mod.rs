@@ -1,6 +1,7 @@
 mod axis;
 mod button;
 mod curve;
+mod delta;
 mod trigger;
 
 pub(crate) use axis::magnitude;
@@ -11,4 +12,6 @@ pub use axis::{
 pub use button::ButtonSource::{Gamepad, Key, Mouse};
 pub use button::{ButtonBinding, ButtonPattern, ButtonSource};
 pub use curve::AxisCurve;
+pub(crate) use delta::DeltaFrame;
+pub use delta::{DeltaBinding1D, DeltaBinding2D, DeltaOptions1D, DeltaOptions2D, DeltaSource1D, DeltaSource2D};
 pub use trigger::{TriggerBinding, TriggerOptions, TriggerSource};

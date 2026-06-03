@@ -39,8 +39,11 @@ pub(crate) fn parse_input(input: DeriveInput) -> Result<InputActionsModel, Token
             } else if attr.path().is_ident("axis") {
                 match &attr.meta {
                     Meta::List(list) if list.tokens.to_string() == "level" => ActionKind::AxisLevel,
+                    Meta::List(list) if list.tokens.to_string() == "delta" => ActionKind::AxisDelta,
                     Meta::List(_) => {
-                        return Err(quote!(compile_error!("#[axis] requires a supported suffix: #[axis(level)]");));
+                        return Err(quote!(compile_error!(
+                            "#[axis] requires a supported suffix: #[axis(level)] or #[axis(delta)]"
+                        );));
                     },
                     Meta::Path(_) => {
                         return Err(
@@ -56,8 +59,11 @@ pub(crate) fn parse_input(input: DeriveInput) -> Result<InputActionsModel, Token
             } else if attr.path().is_ident("vector") {
                 match &attr.meta {
                     Meta::List(list) if list.tokens.to_string() == "level" => ActionKind::VectorLevel,
+                    Meta::List(list) if list.tokens.to_string() == "delta" => ActionKind::VectorDelta,
                     Meta::List(_) => {
-                        return Err(quote!(compile_error!("#[vector] requires a supported suffix: #[vector(level)]");));
+                        return Err(quote!(compile_error!(
+                            "#[vector] requires a supported suffix: #[vector(level)] or #[vector(delta)]"
+                        );));
                     },
                     Meta::Path(_) | Meta::NameValue(_) => {
                         return Err(
@@ -77,7 +83,7 @@ pub(crate) fn parse_input(input: DeriveInput) -> Result<InputActionsModel, Token
         }
         let Some(kind) = kind else {
             return Err(quote!(compile_error!(
-                "InputActions variants must be annotated with #[discrete], #[trigger], #[axis(level)], or #[vector(level)]"
+                "InputActions variants must be annotated with #[discrete], #[trigger], #[axis(level)], #[axis(delta)], #[vector(level)], or #[vector(delta)]"
             );));
         };
 
@@ -96,7 +102,7 @@ pub(crate) fn parse_input(input: DeriveInput) -> Result<InputActionsModel, Token
         if kind == ActionKind::Discrete {
             generated_names.push(format!("{method_name}_pressed"));
             generated_names.push(format!("{method_name}_released"));
-        } else if kind == ActionKind::VectorLevel {
+        } else if matches!(kind, ActionKind::VectorLevel | ActionKind::VectorDelta) {
             generated_names.push(format!("{method_name}_x"));
             generated_names.push(format!("{method_name}_y"));
             generated_names.push(format!("{method_name}_magnitude"));

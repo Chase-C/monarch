@@ -15,5 +15,7 @@ pub(crate) enum ActionKind {
     Discrete,
     Trigger,
     AxisLevel,
+    AxisDelta,
     VectorLevel,
+    VectorDelta,
 }

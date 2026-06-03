@@ -1,0 +1,316 @@
+use crate::bindings::axis::{Axis, magnitude};
+use crate::bindings::curve::AxisCurve;
+use crate::event::{InputEvent, InputEventKind};
+
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct DeltaOptions1D {
+    min_filter: f32,
+    curve: AxisCurve,
+    sensitivity: f32,
+    invert: bool,
+    threshold: f32,
+}
+impl Default for DeltaOptions1D {
+    fn default() -> Self {
+        Self {
+            min_filter: 0.0,
+            curve: AxisCurve::Linear,
+            sensitivity: 1.0,
+            invert: false,
+            threshold: 0.0,
+        }
+    }
+}
+impl DeltaOptions1D {
+    pub fn min_filter(
+        mut self,
+        value: f32,
+    ) -> Self {
+        assert!(value.is_finite() && value >= 0.0);
+        self.min_filter = value;
+        self
+    }
+    pub fn curve(
+        mut self,
+        curve: AxisCurve,
+    ) -> Self {
+        self.curve = curve;
+        self
+    }
+    pub fn sensitivity(
+        mut self,
+        sensitivity: f32,
+    ) -> Self {
+        assert!(sensitivity.is_finite());
+        self.sensitivity = sensitivity;
+        self
+    }
+    pub fn invert(
+        mut self,
+        invert: bool,
+    ) -> Self {
+        self.invert = invert;
+        self
+    }
+    pub fn threshold(
+        mut self,
+        threshold: f32,
+    ) -> Self {
+        assert!(threshold.is_finite() && threshold >= 0.0);
+        self.threshold = threshold;
+        self
+    }
+    pub fn threshold_value(&self) -> f32 {
+        self.threshold
+    }
+    fn process(
+        &self,
+        mut value: f32,
+    ) -> f32 {
+        if value.abs() <= self.min_filter {
+            value = 0.0;
+        }
+        value = self.curve.apply(value);
+        value *= self.sensitivity;
+        if self.invert {
+            value = -value;
+        }
+        value
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct DeltaOptions2D {
+    min_filter: f32,
+    curve: AxisCurve,
+    sensitivity: f32,
+    invert_x: bool,
+    invert_y: bool,
+    threshold: f32,
+}
+impl Default for DeltaOptions2D {
+    fn default() -> Self {
+        Self {
+            min_filter: 0.0,
+            curve: AxisCurve::Linear,
+            sensitivity: 1.0,
+            invert_x: false,
+            invert_y: false,
+            threshold: 0.0,
+        }
+    }
+}
+impl DeltaOptions2D {
+    pub fn min_filter(
+        mut self,
+        value: f32,
+    ) -> Self {
+        assert!(value.is_finite() && value >= 0.0);
+        self.min_filter = value;
+        self
+    }
+    pub fn curve(
+        mut self,
+        curve: AxisCurve,
+    ) -> Self {
+        self.curve = curve;
+        self
+    }
+    pub fn sensitivity(
+        mut self,
+        sensitivity: f32,
+    ) -> Self {
+        assert!(sensitivity.is_finite());
+        self.sensitivity = sensitivity;
+        self
+    }
+    pub fn invert_x(
+        mut self,
+        invert: bool,
+    ) -> Self {
+        self.invert_x = invert;
+        self
+    }
+    pub fn invert_y(
+        mut self,
+        invert: bool,
+    ) -> Self {
+        self.invert_y = invert;
+        self
+    }
+    pub fn threshold(
+        mut self,
+        threshold: f32,
+    ) -> Self {
+        assert!(threshold.is_finite() && threshold >= 0.0);
+        self.threshold = threshold;
+        self
+    }
+    pub fn threshold_value(&self) -> f32 {
+        self.threshold
+    }
+    fn process(
+        &self,
+        mut value: [f32; 2],
+    ) -> [f32; 2] {
+        if magnitude(value) <= self.min_filter {
+            value = [0.0, 0.0];
+        }
+        value = scale_to_magnitude(value, self.curve.apply(magnitude(value)));
+        value[0] *= self.sensitivity;
+        value[1] *= self.sensitivity;
+        if self.invert_x {
+            value[0] = -value[0];
+        }
+        if self.invert_y {
+            value[1] = -value[1];
+        }
+        value
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub enum DeltaSource1D {
+    MouseAxis(Axis),
+    ScrollAxis(Axis),
+}
+impl DeltaSource1D {
+    pub(crate) fn value(
+        self,
+        delta: &DeltaFrame,
+    ) -> f32 {
+        match self {
+            Self::MouseAxis(Axis::X) => delta.mouse[0],
+            Self::MouseAxis(Axis::Y) => delta.mouse[1],
+            Self::ScrollAxis(Axis::X) => delta.scroll[0],
+            Self::ScrollAxis(Axis::Y) => delta.scroll[1],
+        }
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub enum DeltaSource2D {
+    MouseDelta,
+    Scroll,
+    Vector { x: DeltaSource1D, y: DeltaSource1D },
+}
+impl DeltaSource2D {
+    pub fn vector(
+        x: DeltaSource1D,
+        y: DeltaSource1D,
+    ) -> Self {
+        Self::Vector { x, y }
+    }
+    pub(crate) fn value(
+        self,
+        delta: &DeltaFrame,
+    ) -> [f32; 2] {
+        match self {
+            Self::MouseDelta => delta.mouse,
+            Self::Scroll => delta.scroll,
+            Self::Vector { x, y } => [x.value(delta), y.value(delta)],
+        }
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct DeltaBinding1D {
+    source: DeltaSource1D,
+    value: DeltaOptions1D,
+}
+impl DeltaBinding1D {
+    pub fn new(
+        source: DeltaSource1D,
+        value: DeltaOptions1D,
+    ) -> Self {
+        Self { source, value }
+    }
+    pub fn source(&self) -> DeltaSource1D {
+        self.source
+    }
+    pub fn value(&self) -> &DeltaOptions1D {
+        &self.value
+    }
+    pub(crate) fn resolve(
+        &self,
+        delta: &DeltaFrame,
+    ) -> f32 {
+        self.value.process(self.source.value(delta))
+    }
+}
+impl From<DeltaSource1D> for DeltaBinding1D {
+    fn from(value: DeltaSource1D) -> Self {
+        Self::new(value, DeltaOptions1D::default())
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct DeltaBinding2D {
+    source: DeltaSource2D,
+    value: DeltaOptions2D,
+}
+impl DeltaBinding2D {
+    pub fn new(
+        source: DeltaSource2D,
+        value: DeltaOptions2D,
+    ) -> Self {
+        Self { source, value }
+    }
+    pub fn source(&self) -> DeltaSource2D {
+        self.source
+    }
+    pub fn value(&self) -> &DeltaOptions2D {
+        &self.value
+    }
+    pub(crate) fn resolve(
+        &self,
+        delta: &DeltaFrame,
+    ) -> [f32; 2] {
+        self.value.process(self.source.value(delta))
+    }
+}
+impl From<DeltaSource2D> for DeltaBinding2D {
+    fn from(value: DeltaSource2D) -> Self {
+        Self::new(value, DeltaOptions2D::default())
+    }
+}
+
+#[derive(Debug, Default, Copy, Clone, PartialEq)]
+pub(crate) struct DeltaFrame {
+    mouse: [f32; 2],
+    scroll: [f32; 2],
+}
+impl DeltaFrame {
+    pub(crate) fn accumulate(
+        &mut self,
+        event: &InputEvent,
+    ) {
+        match event.kind {
+            InputEventKind::MouseMotion { dx, dy } => {
+                self.mouse[0] += dx;
+                self.mouse[1] += dy;
+            },
+            InputEventKind::Scroll { dx, dy } => {
+                self.scroll[0] += dx;
+                self.scroll[1] += dy;
+            },
+            _ => {},
+        }
+    }
+    pub(crate) fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+fn scale_to_magnitude(
+    value: [f32; 2],
+    new_magnitude: f32,
+) -> [f32; 2] {
+    let old_magnitude = magnitude(value);
+    if old_magnitude == 0.0 {
+        [0.0, 0.0]
+    } else {
+        let scale = new_magnitude / old_magnitude;
+        [value[0] * scale, value[1] * scale]
+    }
+}

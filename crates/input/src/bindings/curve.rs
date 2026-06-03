@@ -5,7 +5,7 @@ pub enum AxisCurve {
     Logarithmic,
 }
 impl AxisCurve {
-    pub(super) fn apply(
+    pub(crate) fn apply(
         self,
         value: f32,
     ) -> f32 {

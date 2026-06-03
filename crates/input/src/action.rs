@@ -5,7 +5,9 @@ pub enum ActionKind {
     Discrete,
     Trigger,
     AxisLevel,
+    AxisDelta,
     VectorLevel,
+    VectorDelta,
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]

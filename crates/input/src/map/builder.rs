@@ -1,5 +1,5 @@
 use crate::action::InputActions;
-use crate::bindings::{AxisBinding1D, AxisBinding2D, ButtonBinding, TriggerBinding};
+use crate::bindings::{AxisBinding1D, AxisBinding2D, ButtonBinding, DeltaBinding1D, DeltaBinding2D, TriggerBinding};
 
 use super::{InputMap, same_action};
 
@@ -30,6 +30,18 @@ impl<'a, A: InputActions> MapBuilder<'a, A> {
         action: A,
     ) -> Axis2DActionBuilder<'_, A> {
         Axis2DActionBuilder { map: self.map, action }
+    }
+    pub fn delta1d(
+        &mut self,
+        action: A,
+    ) -> Delta1DActionBuilder<'_, A> {
+        Delta1DActionBuilder { map: self.map, action }
+    }
+    pub fn delta2d(
+        &mut self,
+        action: A,
+    ) -> Delta2DActionBuilder<'_, A> {
+        Delta2DActionBuilder { map: self.map, action }
     }
 }
 
@@ -208,6 +220,98 @@ impl<'a, A: InputActions> Axis2DActionBuilder<'a, A> {
         if let Some(cfg) = self
             .map
             .axes2d
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.events = on;
+        }
+        self
+    }
+}
+
+pub struct Delta1DActionBuilder<'a, A: InputActions> {
+    map: &'a mut InputMap<A>,
+    action: A,
+}
+impl<'a, A: InputActions> Delta1DActionBuilder<'a, A> {
+    pub fn bind(
+        self,
+        binding: impl Into<DeltaBinding1D>,
+    ) -> Self {
+        if let Some(cfg) = self
+            .map
+            .deltas1d
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.bindings.push(binding.into());
+        }
+        self
+    }
+    pub fn clear(self) -> Self {
+        if let Some(cfg) = self
+            .map
+            .deltas1d
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.bindings.clear();
+        }
+        self
+    }
+    pub fn events(
+        self,
+        on: bool,
+    ) -> Self {
+        if let Some(cfg) = self
+            .map
+            .deltas1d
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.events = on;
+        }
+        self
+    }
+}
+
+pub struct Delta2DActionBuilder<'a, A: InputActions> {
+    map: &'a mut InputMap<A>,
+    action: A,
+}
+impl<'a, A: InputActions> Delta2DActionBuilder<'a, A> {
+    pub fn bind(
+        self,
+        binding: impl Into<DeltaBinding2D>,
+    ) -> Self {
+        if let Some(cfg) = self
+            .map
+            .deltas2d
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.bindings.push(binding.into());
+        }
+        self
+    }
+    pub fn clear(self) -> Self {
+        if let Some(cfg) = self
+            .map
+            .deltas2d
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.bindings.clear();
+        }
+        self
+    }
+    pub fn events(
+        self,
+        on: bool,
+    ) -> Self {
+        if let Some(cfg) = self
+            .map
+            .deltas2d
             .iter_mut()
             .find(|cfg| same_action(cfg.action, self.action))
         {
