@@ -1,0 +1,163 @@
+use quote::{format_ident, quote};
+
+use crate::model::{ActionKind, InputActionsModel};
+
+pub(crate) fn expand(input: InputActionsModel) -> proc_macro2::TokenStream {
+    let InputActionsModel {
+        enum_ident,
+        enum_vis,
+        actions,
+    } = input;
+
+    let storage_ident = format_ident!("{}InputStorage", enum_ident);
+    let event_ident = format_ident!("{}Event", enum_ident);
+    let accessors_ident = format_ident!("{}Accessors", enum_ident);
+    let builder_ident = format_ident!("{}BuilderExt", enum_ident);
+
+    let variants: Vec<_> = actions.iter().map(|action| &action.ident).collect();
+    let kind_arms = actions.iter().map(|action| {
+        let variant = &action.ident;
+        let kind = match action.kind {
+            ActionKind::Discrete => quote!(::monarch_input::ActionKind::Discrete),
+            ActionKind::Trigger => quote!(::monarch_input::ActionKind::Trigger),
+        };
+        quote!(Self::#variant => #kind)
+    });
+
+    let discrete: Vec<_> = actions
+        .iter()
+        .filter(|action| action.kind == ActionKind::Discrete)
+        .collect();
+    let triggers: Vec<_> = actions
+        .iter()
+        .filter(|action| action.kind == ActionKind::Trigger)
+        .collect();
+
+    let discrete_methods: Vec<_> = discrete.iter().map(|action| &action.method).collect();
+    let discrete_variants: Vec<_> = discrete.iter().map(|action| &action.ident).collect();
+    let pressed_methods: Vec<_> = discrete
+        .iter()
+        .map(|action| format_ident!("{}_pressed", action.method))
+        .collect();
+    let released_methods: Vec<_> = discrete
+        .iter()
+        .map(|action| format_ident!("{}_released", action.method))
+        .collect();
+    let current_fields: Vec<_> = discrete
+        .iter()
+        .map(|action| format_ident!("{}", action.method))
+        .collect();
+    let pressed_fields: Vec<_> = discrete
+        .iter()
+        .map(|action| format_ident!("{}_pressed", action.method))
+        .collect();
+    let released_fields: Vec<_> = discrete
+        .iter()
+        .map(|action| format_ident!("{}_released", action.method))
+        .collect();
+
+    let trigger_methods: Vec<_> = triggers.iter().map(|action| &action.method).collect();
+    let trigger_variants: Vec<_> = triggers.iter().map(|action| &action.ident).collect();
+    let trigger_fields: Vec<_> = triggers
+        .iter()
+        .map(|action| format_ident!("{}", action.method))
+        .collect();
+
+    let storage_fields = quote! {
+        #( #current_fields: bool, #pressed_fields: bool, #released_fields: bool, )*
+        #( #trigger_fields: f32, )*
+    };
+
+    let event_variants = actions.iter().map(|action| {
+        let variant = &action.ident;
+        match action.kind {
+            ActionKind::Discrete => {
+                quote!(#variant { phase: ::monarch_input::Phase, timestamp: ::std::time::Duration })
+            },
+            ActionKind::Trigger => {
+                quote!(#variant { phase: ::monarch_input::Phase, value: f32, timestamp: ::std::time::Duration })
+            },
+        }
+    });
+
+    quote! {
+        #[derive(Default)]
+        #enum_vis struct #storage_ident { #storage_fields }
+
+        #[derive(Debug, Clone, PartialEq)]
+        #enum_vis enum #event_ident { #( #event_variants, )* }
+
+        impl ::monarch_input::ActionStorage<#enum_ident> for #storage_ident {
+            fn set_discrete(
+                &mut self,
+                action: #enum_ident,
+                current: bool,
+                pressed: bool,
+                released: bool,
+            ) {
+                match action {
+                    #( #enum_ident::#discrete_variants => {
+                        self.#current_fields = current;
+                        self.#pressed_fields = pressed;
+                        self.#released_fields = released;
+                    }, )*
+                    _ => {}
+                }
+            }
+
+            fn set_f32(
+                &mut self,
+                action: #enum_ident,
+                value: f32,
+            ) {
+                match action {
+                    #( #enum_ident::#trigger_variants => { self.#trigger_fields = value; }, )*
+                    _ => {}
+                }
+            }
+        }
+
+        impl ::monarch_input::ActionEvent<#enum_ident> for #event_ident {
+            fn discrete(action: #enum_ident, phase: ::monarch_input::Phase, timestamp: ::std::time::Duration) -> Self {
+                match action {
+                    #( #enum_ident::#discrete_variants => Self::#discrete_variants { phase, timestamp }, )*
+                    _ => panic!("discrete event requested for non-discrete action"),
+                }
+            }
+
+            fn f32(action: #enum_ident, phase: ::monarch_input::Phase, value: f32, timestamp: ::std::time::Duration) -> Self {
+                match action {
+                    #( #enum_ident::#trigger_variants => Self::#trigger_variants { phase, value, timestamp }, )*
+                    _ => panic!("f32 event requested for non-f32 action"),
+                }
+            }
+        }
+
+        impl ::monarch_input::InputActions for #enum_ident {
+            type Storage = #storage_ident;
+            type Event = #event_ident;
+            fn kind(self) -> ::monarch_input::ActionKind { match self { #( #kind_arms, )* } }
+            fn variants() -> &'static [Self] { &[ #( Self::#variants, )* ] }
+        }
+
+        #enum_vis trait #accessors_ident {
+            #( fn #discrete_methods(&self) -> bool; fn #pressed_methods(&self) -> bool; fn #released_methods(&self) -> bool; )*
+            #( fn #trigger_methods(&self) -> f32; )*
+        }
+        impl #accessors_ident for ::monarch_input::InputMap<#enum_ident> {
+            #( fn #discrete_methods(&self) -> bool { self.storage().#current_fields }
+               fn #pressed_methods(&self) -> bool { self.storage().#pressed_fields }
+               fn #released_methods(&self) -> bool { self.storage().#released_fields } )*
+            #( fn #trigger_methods(&self) -> f32 { self.storage().#trigger_fields } )*
+        }
+
+        #enum_vis trait #builder_ident {
+            #( fn #discrete_methods(&mut self) -> ::monarch_input::ButtonActionBuilder<'_, #enum_ident>; )*
+            #( fn #trigger_methods(&mut self) -> ::monarch_input::TriggerActionBuilder<'_, #enum_ident>; )*
+        }
+        impl<'a> #builder_ident for ::monarch_input::MapBuilder<'a, #enum_ident> {
+            #( fn #discrete_methods(&mut self) -> ::monarch_input::ButtonActionBuilder<'_, #enum_ident> { self.button(#enum_ident::#discrete_variants) } )*
+            #( fn #trigger_methods(&mut self) -> ::monarch_input::TriggerActionBuilder<'_, #enum_ident> { self.trigger(#enum_ident::#trigger_variants) } )*
+        }
+    }
+}

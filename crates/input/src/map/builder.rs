@@ -1,0 +1,114 @@
+use crate::action::InputActions;
+use crate::bindings::{ButtonBinding, TriggerBinding};
+
+use super::{InputMap, same_action};
+
+pub struct MapBuilder<'a, A: InputActions> {
+    pub(super) map: &'a mut InputMap<A>,
+}
+impl<'a, A: InputActions> MapBuilder<'a, A> {
+    pub fn button(
+        &mut self,
+        action: A,
+    ) -> ButtonActionBuilder<'_, A> {
+        ButtonActionBuilder { map: self.map, action }
+    }
+    pub fn trigger(
+        &mut self,
+        action: A,
+    ) -> TriggerActionBuilder<'_, A> {
+        TriggerActionBuilder { map: self.map, action }
+    }
+}
+
+pub struct ButtonActionBuilder<'a, A: InputActions> {
+    map: &'a mut InputMap<A>,
+    action: A,
+}
+impl<'a, A: InputActions> ButtonActionBuilder<'a, A> {
+    pub fn bind(
+        self,
+        binding: impl Into<ButtonBinding>,
+    ) -> Self {
+        if let Some(cfg) = self
+            .map
+            .buttons
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.bindings.push(binding.into());
+        }
+        self
+    }
+    pub fn clear(self) -> Self {
+        if let Some(cfg) = self
+            .map
+            .buttons
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.bindings.clear();
+        }
+        self
+    }
+    pub fn events(
+        self,
+        on: bool,
+    ) -> Self {
+        if let Some(cfg) = self
+            .map
+            .buttons
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.events = on;
+        }
+        self
+    }
+}
+
+pub struct TriggerActionBuilder<'a, A: InputActions> {
+    map: &'a mut InputMap<A>,
+    action: A,
+}
+impl<'a, A: InputActions> TriggerActionBuilder<'a, A> {
+    pub fn bind(
+        self,
+        binding: impl Into<TriggerBinding>,
+    ) -> Self {
+        if let Some(cfg) = self
+            .map
+            .triggers
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.bindings.push(binding.into());
+        }
+        self
+    }
+    pub fn clear(self) -> Self {
+        if let Some(cfg) = self
+            .map
+            .triggers
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.bindings.clear();
+        }
+        self
+    }
+    pub fn events(
+        self,
+        on: bool,
+    ) -> Self {
+        if let Some(cfg) = self
+            .map
+            .triggers
+            .iter_mut()
+            .find(|cfg| same_action(cfg.action, self.action))
+        {
+            cfg.events = on;
+        }
+        self
+    }
+}
