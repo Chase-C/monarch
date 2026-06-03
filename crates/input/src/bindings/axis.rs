@@ -1,11 +1,5 @@
 use crate::physical::{GamepadAxisKind, GamepadStick};
 
-mod one_d;
-mod two_d;
-
-pub use one_d::{AxisBinding1D, AxisOptions1D, AxisSource1D};
-pub use two_d::{AxisBinding2D, AxisClamp2D, AxisOptions2D, AxisSource2D, DeadZone2D};
-
 #[derive(Debug, Copy, Clone, Hash, Eq, PartialEq)]
 pub enum Axis {
     X,

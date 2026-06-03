@@ -1,14 +1,15 @@
 mod axis;
+mod axis1d;
+mod axis2d;
 mod button;
 mod curve;
 mod delta;
 mod trigger;
 
+pub use axis::Axis;
 pub(crate) use axis::magnitude;
-pub use axis::{
-    Axis, AxisBinding1D, AxisBinding2D, AxisClamp2D, AxisOptions1D, AxisOptions2D, AxisSource1D, AxisSource2D,
-    DeadZone2D,
-};
+pub use axis1d::{AxisBinding1D, AxisOptions1D, AxisSource1D};
+pub use axis2d::{AxisBinding2D, AxisClamp2D, AxisOptions2D, AxisSource2D, DeadZone2D};
 pub use button::ButtonSource::{Gamepad, Key, Mouse};
 pub use button::{ButtonBinding, ButtonPattern, ButtonSource};
 pub use curve::AxisCurve;

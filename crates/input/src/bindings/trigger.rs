@@ -3,7 +3,7 @@ use std::ops::RangeInclusive;
 use crate::physical::{GamepadAxisKind, GamepadButton, GamepadTrigger, KeyCode, MouseButton};
 use crate::state::InputState;
 
-use super::axis::AxisSource1D;
+use super::axis1d::AxisSource1D;
 use super::button::ButtonSource;
 use super::curve::AxisCurve;
 

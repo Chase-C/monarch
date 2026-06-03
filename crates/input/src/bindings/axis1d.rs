@@ -6,7 +6,7 @@ use crate::bindings::trigger::TriggerSource;
 use crate::physical::{GamepadButton, GamepadStick, GamepadTrigger, KeyCode, MouseButton};
 use crate::state::InputState;
 
-use super::{Axis, stick_axis_kind, validate_axis_dead_zones};
+use super::axis::{Axis, stick_axis_kind, validate_axis_dead_zones};
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct AxisOptions1D {

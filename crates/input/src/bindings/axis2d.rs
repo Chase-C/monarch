@@ -4,7 +4,8 @@ use crate::bindings::curve::AxisCurve;
 use crate::physical::{GamepadStick, KeyCode};
 use crate::state::InputState;
 
-use super::{Axis, AxisSource1D, assert_dead_zone, magnitude, stick_axis_kind, validate_axis_dead_zones};
+use super::axis::{Axis, assert_dead_zone, magnitude, stick_axis_kind, validate_axis_dead_zones};
+use super::axis1d::AxisSource1D;
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub enum DeadZone2D {

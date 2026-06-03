@@ -1,4 +1,4 @@
-use crate::bindings::axis::{Axis, magnitude};
+use super::axis::{Axis, magnitude};
 use crate::bindings::curve::AxisCurve;
 use crate::event::{InputEvent, InputEventKind};
 
