@@ -152,6 +152,7 @@ pub struct InputMap<A: InputActions> {
     deltas1d: Vec<Delta1DActionConfig<A>>,
     deltas2d: Vec<Delta2DActionConfig<A>>,
     delta: DeltaFrame,
+    state: InputState,
     pending: Vec<PendingTransition<A>>,
     public: Vec<A::Event>,
 }
@@ -199,6 +200,7 @@ impl<A: InputActions> InputMap<A> {
                 .map(Delta2DActionConfig::new)
                 .collect(),
             delta: DeltaFrame::default(),
+            state: InputState::default(),
             pending: Vec::new(),
             public: Vec::new(),
         };
@@ -212,19 +214,21 @@ impl<A: InputActions> InputMap<A> {
         state: &InputState,
     ) {
         self.delta.accumulate(event);
+        self.state = state.clone();
         self.queue_transitions(state, Some(event.timestamp));
         self.resolve_triggers(state);
-        self.resolve_axes1d(state);
-        self.resolve_axes2d(state);
+        self.resolve_axes1d(state, Duration::ZERO);
+        self.resolve_axes2d(state, Duration::ZERO);
     }
     pub fn sync(
         &mut self,
         state: &InputState,
     ) {
+        self.state = state.clone();
         self.queue_transitions(state, None);
         self.resolve_triggers(state);
-        self.resolve_axes1d(state);
-        self.resolve_axes2d(state);
+        self.resolve_axes1d(state, Duration::ZERO);
+        self.resolve_axes2d(state, Duration::ZERO);
     }
     pub fn clear_pending(&mut self) {
         self.pending.clear();
@@ -236,10 +240,13 @@ impl<A: InputActions> InputMap<A> {
     pub fn tick(
         &mut self,
         now: Duration,
-        _dt: Duration,
+        dt: Duration,
     ) {
-        self.resolve_deltas1d();
-        self.resolve_deltas2d();
+        let state = self.state.clone();
+        self.resolve_axes1d(&state, dt);
+        self.resolve_axes2d(&state, dt);
+        self.resolve_deltas1d(dt);
+        self.resolve_deltas2d(dt);
         self.public.clear();
         self.public.extend(
             self.pending
@@ -257,7 +264,8 @@ impl<A: InputActions> InputMap<A> {
         }
         for cfg in &mut self.axes1d {
             let threshold = cfg.threshold.max(f32::EPSILON);
-            if (cfg.current - cfg.previous).abs() >= threshold && cfg.events {
+            let suppress_changed = dt == Duration::ZERO && cfg.bindings.iter().any(AxisBinding1D::is_differentiated);
+            if !suppress_changed && (cfg.current - cfg.previous).abs() >= threshold && cfg.events {
                 self.public
                     .push(A::Event::f32(cfg.action, Phase::Changed, cfg.current, now));
             }
@@ -267,7 +275,8 @@ impl<A: InputActions> InputMap<A> {
         for cfg in &mut self.axes2d {
             let threshold = cfg.threshold.max(f32::EPSILON);
             let delta = [cfg.current[0] - cfg.previous[0], cfg.current[1] - cfg.previous[1]];
-            if magnitude(delta) >= threshold && cfg.events {
+            let suppress_changed = dt == Duration::ZERO && cfg.bindings.iter().any(AxisBinding2D::is_differentiated);
+            if !suppress_changed && magnitude(delta) >= threshold && cfg.events {
                 self.public
                     .push(A::Event::vec2(cfg.action, Phase::Changed, cfg.current, now));
             }
@@ -356,12 +365,13 @@ impl<A: InputActions> InputMap<A> {
     fn resolve_axes1d(
         &mut self,
         state: &InputState,
+        dt: Duration,
     ) {
         for cfg in &mut self.axes1d {
             let mut resolved: f32 = 0.0;
             let mut threshold = cfg.threshold;
             for binding in &cfg.bindings {
-                let value = binding.resolve(state);
+                let value = binding.resolve(state, &self.delta, dt);
                 if value != 0.0 && value.abs() > resolved.abs() {
                     resolved = value;
                     threshold = binding.value().threshold_value();
@@ -377,13 +387,14 @@ impl<A: InputActions> InputMap<A> {
     fn resolve_axes2d(
         &mut self,
         state: &InputState,
+        dt: Duration,
     ) {
         for cfg in &mut self.axes2d {
             let mut resolved = [0.0, 0.0];
             let mut resolved_magnitude = 0.0;
             let mut threshold = cfg.threshold;
             for binding in &cfg.bindings {
-                let value = binding.resolve(state);
+                let value = binding.resolve(state, &self.delta, dt);
                 let value_magnitude = magnitude(value);
                 if value_magnitude != 0.0 && value_magnitude > resolved_magnitude {
                     resolved = value;
@@ -398,12 +409,15 @@ impl<A: InputActions> InputMap<A> {
         }
     }
 
-    fn resolve_deltas1d(&mut self) {
+    fn resolve_deltas1d(
+        &mut self,
+        dt: Duration,
+    ) {
         for cfg in &mut self.deltas1d {
             let mut resolved: f32 = 0.0;
             let mut threshold = cfg.threshold;
             for binding in &cfg.bindings {
-                let value = binding.resolve(&self.delta);
+                let value = binding.resolve(&self.delta, &self.state, dt);
                 if value != 0.0 && value.abs() > resolved.abs() {
                     resolved = value;
                     threshold = binding.value().threshold_value();
@@ -416,13 +430,16 @@ impl<A: InputActions> InputMap<A> {
         }
     }
 
-    fn resolve_deltas2d(&mut self) {
+    fn resolve_deltas2d(
+        &mut self,
+        dt: Duration,
+    ) {
         for cfg in &mut self.deltas2d {
             let mut resolved = [0.0, 0.0];
             let mut resolved_magnitude = 0.0;
             let mut threshold = cfg.threshold;
             for binding in &cfg.bindings {
-                let value = binding.resolve(&self.delta);
+                let value = binding.resolve(&self.delta, &self.state, dt);
                 let value_magnitude = magnitude(value);
                 if value_magnitude != 0.0 && value_magnitude > resolved_magnitude {
                     resolved = value;
