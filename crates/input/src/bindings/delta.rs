@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use super::axis::{Axis, magnitude};
-use super::axis1d::AxisBinding1D;
-use super::axis2d::AxisBinding2D;
+use super::axis1d::{AxisBinding1D, AxisBindingRuntime1D};
+use super::axis2d::{AxisBinding2D, AxisBindingRuntime2D};
 use crate::bindings::curve::AxisCurve;
 use crate::event::{InputEvent, InputEventKind};
 use crate::state::InputState;
@@ -257,28 +257,69 @@ impl DeltaBinding1D {
     pub fn value(&self) -> &DeltaOptions1D {
         &self.value
     }
-    pub(crate) fn resolve(
-        &self,
-        delta: &DeltaFrame,
-        state: &InputState,
-        dt: Duration,
-    ) -> f32 {
-        let value = match &self.kind {
-            DeltaBindingKind1D::Source(source) => source.value(delta),
-            DeltaBindingKind1D::Integrated(binding) => {
-                if dt == Duration::ZERO {
-                    0.0
-                } else {
-                    binding.resolve(state, delta, dt) * dt.as_secs_f32()
-                }
-            },
-        };
-        self.value.process(value)
-    }
 }
 impl From<DeltaSource1D> for DeltaBinding1D {
     fn from(value: DeltaSource1D) -> Self {
         Self::new(value, DeltaOptions1D::default())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DeltaBindingRuntime1D {
+    kind: DeltaBindingRuntimeKind1D,
+    value: DeltaOptions1D,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum DeltaBindingRuntimeKind1D {
+    Source(DeltaSource1D),
+    Integrated(Box<AxisBindingRuntime1D>),
+}
+
+impl From<DeltaBinding1D> for DeltaBindingRuntime1D {
+    fn from(binding: DeltaBinding1D) -> Self {
+        let kind = match binding.kind {
+            DeltaBindingKind1D::Source(source) => DeltaBindingRuntimeKind1D::Source(source),
+            DeltaBindingKind1D::Integrated(binding) => {
+                DeltaBindingRuntimeKind1D::Integrated(Box::new(AxisBindingRuntime1D::from(*binding)))
+            },
+        };
+        Self {
+            kind,
+            value: binding.value,
+        }
+    }
+}
+
+impl DeltaBindingRuntime1D {
+    pub(crate) fn sample(
+        &mut self,
+        state: &InputState,
+    ) {
+        match &mut self.kind {
+            DeltaBindingRuntimeKind1D::Source(_) => {},
+            DeltaBindingRuntimeKind1D::Integrated(binding) => binding.sample(state),
+        }
+    }
+    pub(crate) fn value(&self) -> &DeltaOptions1D {
+        &self.value
+    }
+    pub(crate) fn resolve(
+        &self,
+        delta: &DeltaFrame,
+        dt: Duration,
+    ) -> f32 {
+        let value = match &self.kind {
+            DeltaBindingRuntimeKind1D::Source(source) => source.value(delta),
+            DeltaBindingRuntimeKind1D::Integrated(binding) => {
+                if dt == Duration::ZERO {
+                    0.0
+                } else {
+                    binding.resolve(delta, dt) * dt.as_secs_f32()
+                }
+            },
+        };
+        self.value.process(value)
     }
 }
 
@@ -321,30 +362,71 @@ impl DeltaBinding2D {
     pub fn value(&self) -> &DeltaOptions2D {
         &self.value
     }
+}
+impl From<DeltaSource2D> for DeltaBinding2D {
+    fn from(value: DeltaSource2D) -> Self {
+        Self::new(value, DeltaOptions2D::default())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DeltaBindingRuntime2D {
+    kind: DeltaBindingRuntimeKind2D,
+    value: DeltaOptions2D,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum DeltaBindingRuntimeKind2D {
+    Source(DeltaSource2D),
+    Integrated(Box<AxisBindingRuntime2D>),
+}
+
+impl From<DeltaBinding2D> for DeltaBindingRuntime2D {
+    fn from(binding: DeltaBinding2D) -> Self {
+        let kind = match binding.kind {
+            DeltaBindingKind2D::Source(source) => DeltaBindingRuntimeKind2D::Source(source),
+            DeltaBindingKind2D::Integrated(binding) => {
+                DeltaBindingRuntimeKind2D::Integrated(Box::new(AxisBindingRuntime2D::from(*binding)))
+            },
+        };
+        Self {
+            kind,
+            value: binding.value,
+        }
+    }
+}
+
+impl DeltaBindingRuntime2D {
+    pub(crate) fn sample(
+        &mut self,
+        state: &InputState,
+    ) {
+        match &mut self.kind {
+            DeltaBindingRuntimeKind2D::Source(_) => {},
+            DeltaBindingRuntimeKind2D::Integrated(binding) => binding.sample(state),
+        }
+    }
+    pub(crate) fn value(&self) -> &DeltaOptions2D {
+        &self.value
+    }
     pub(crate) fn resolve(
         &self,
         delta: &DeltaFrame,
-        state: &InputState,
         dt: Duration,
     ) -> [f32; 2] {
         let value = match &self.kind {
-            DeltaBindingKind2D::Source(source) => source.value(delta),
-            DeltaBindingKind2D::Integrated(binding) => {
+            DeltaBindingRuntimeKind2D::Source(source) => source.value(delta),
+            DeltaBindingRuntimeKind2D::Integrated(binding) => {
                 if dt == Duration::ZERO {
                     [0.0, 0.0]
                 } else {
                     let seconds = dt.as_secs_f32();
-                    let value = binding.resolve(state, delta, dt);
+                    let value = binding.resolve(delta, dt);
                     [value[0] * seconds, value[1] * seconds]
                 }
             },
         };
         self.value.process(value)
-    }
-}
-impl From<DeltaSource2D> for DeltaBinding2D {
-    fn from(value: DeltaSource2D) -> Self {
-        Self::new(value, DeltaOptions2D::default())
     }
 }
 

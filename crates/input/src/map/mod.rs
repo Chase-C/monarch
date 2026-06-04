@@ -2,8 +2,9 @@ use std::time::Duration;
 
 use crate::action::{ActionEvent, ActionKind, ActionStorage, InputActions, Phase};
 use crate::bindings::{
-    AxisBinding1D, AxisBinding2D, AxisOptions1D, AxisOptions2D, ButtonBinding, ButtonPattern, DeltaBinding1D,
-    DeltaBinding2D, DeltaFrame, DeltaOptions1D, DeltaOptions2D, TriggerBinding, TriggerOptions, magnitude,
+    AxisBindingRuntime1D, AxisBindingRuntime2D, AxisOptions1D, AxisOptions2D, ButtonBinding, ButtonPattern,
+    DeltaBindingRuntime1D, DeltaBindingRuntime2D, DeltaFrame, DeltaOptions1D, DeltaOptions2D, TriggerBinding,
+    TriggerOptions, magnitude,
 };
 use crate::event::InputEvent;
 use crate::state::InputState;
@@ -59,10 +60,12 @@ impl<A> TriggerActionConfig<A> {
 
 struct Axis1DActionConfig<A> {
     action: A,
-    bindings: Vec<AxisBinding1D>,
+    bindings: Vec<AxisBindingRuntime1D>,
     events: bool,
     current: f32,
     previous: f32,
+    current_from_differentiated: bool,
+    previous_from_differentiated: bool,
     threshold: f32,
 }
 impl<A> Axis1DActionConfig<A> {
@@ -73,6 +76,8 @@ impl<A> Axis1DActionConfig<A> {
             events: true,
             current: 0.0,
             previous: 0.0,
+            current_from_differentiated: false,
+            previous_from_differentiated: false,
             threshold: AxisOptions1D::default().threshold_value(),
         }
     }
@@ -80,10 +85,12 @@ impl<A> Axis1DActionConfig<A> {
 
 struct Axis2DActionConfig<A> {
     action: A,
-    bindings: Vec<AxisBinding2D>,
+    bindings: Vec<AxisBindingRuntime2D>,
     events: bool,
     current: [f32; 2],
     previous: [f32; 2],
+    current_from_differentiated: bool,
+    previous_from_differentiated: bool,
     threshold: f32,
 }
 impl<A> Axis2DActionConfig<A> {
@@ -94,6 +101,8 @@ impl<A> Axis2DActionConfig<A> {
             events: true,
             current: [0.0, 0.0],
             previous: [0.0, 0.0],
+            current_from_differentiated: false,
+            previous_from_differentiated: false,
             threshold: AxisOptions2D::default().threshold_value(),
         }
     }
@@ -101,7 +110,7 @@ impl<A> Axis2DActionConfig<A> {
 
 struct Delta1DActionConfig<A> {
     action: A,
-    bindings: Vec<DeltaBinding1D>,
+    bindings: Vec<DeltaBindingRuntime1D>,
     events: bool,
     current: f32,
     threshold: f32,
@@ -120,7 +129,7 @@ impl<A> Delta1DActionConfig<A> {
 
 struct Delta2DActionConfig<A> {
     action: A,
-    bindings: Vec<DeltaBinding2D>,
+    bindings: Vec<DeltaBindingRuntime2D>,
     events: bool,
     current: [f32; 2],
     threshold: f32,
@@ -152,7 +161,6 @@ pub struct InputMap<A: InputActions> {
     deltas1d: Vec<Delta1DActionConfig<A>>,
     deltas2d: Vec<Delta2DActionConfig<A>>,
     delta: DeltaFrame,
-    state: InputState,
     pending: Vec<PendingTransition<A>>,
     public: Vec<A::Event>,
 }
@@ -200,7 +208,6 @@ impl<A: InputActions> InputMap<A> {
                 .map(Delta2DActionConfig::new)
                 .collect(),
             delta: DeltaFrame::default(),
-            state: InputState::default(),
             pending: Vec::new(),
             public: Vec::new(),
         };
@@ -214,21 +221,21 @@ impl<A: InputActions> InputMap<A> {
         state: &InputState,
     ) {
         self.delta.accumulate(event);
-        self.state = state.clone();
+        self.sample_continuous_bindings(state);
         self.queue_transitions(state, Some(event.timestamp));
         self.resolve_triggers(state);
-        self.resolve_axes1d(state, Duration::ZERO);
-        self.resolve_axes2d(state, Duration::ZERO);
+        self.resolve_axes1d(Duration::ZERO);
+        self.resolve_axes2d(Duration::ZERO);
     }
     pub fn sync(
         &mut self,
         state: &InputState,
     ) {
-        self.state = state.clone();
+        self.sample_continuous_bindings(state);
         self.queue_transitions(state, None);
         self.resolve_triggers(state);
-        self.resolve_axes1d(state, Duration::ZERO);
-        self.resolve_axes2d(state, Duration::ZERO);
+        self.resolve_axes1d(Duration::ZERO);
+        self.resolve_axes2d(Duration::ZERO);
     }
     pub fn clear_pending(&mut self) {
         self.pending.clear();
@@ -242,9 +249,8 @@ impl<A: InputActions> InputMap<A> {
         now: Duration,
         dt: Duration,
     ) {
-        let state = self.state.clone();
-        self.resolve_axes1d(&state, dt);
-        self.resolve_axes2d(&state, dt);
+        self.resolve_axes1d(dt);
+        self.resolve_axes2d(dt);
         self.resolve_deltas1d(dt);
         self.resolve_deltas2d(dt);
         self.public.clear();
@@ -264,24 +270,27 @@ impl<A: InputActions> InputMap<A> {
         }
         for cfg in &mut self.axes1d {
             let threshold = cfg.threshold.max(f32::EPSILON);
-            let suppress_changed = dt == Duration::ZERO && cfg.bindings.iter().any(AxisBinding1D::is_differentiated);
+            let suppress_changed = dt == Duration::ZERO && cfg.current == 0.0 && cfg.previous_from_differentiated;
             if !suppress_changed && (cfg.current - cfg.previous).abs() >= threshold && cfg.events {
                 self.public
                     .push(A::Event::f32(cfg.action, Phase::Changed, cfg.current, now));
             }
             self.storage.set_f32(cfg.action, cfg.current);
             cfg.previous = cfg.current;
+            cfg.previous_from_differentiated = cfg.current_from_differentiated;
         }
         for cfg in &mut self.axes2d {
             let threshold = cfg.threshold.max(f32::EPSILON);
             let delta = [cfg.current[0] - cfg.previous[0], cfg.current[1] - cfg.previous[1]];
-            let suppress_changed = dt == Duration::ZERO && cfg.bindings.iter().any(AxisBinding2D::is_differentiated);
+            let suppress_changed =
+                dt == Duration::ZERO && magnitude(cfg.current) == 0.0 && cfg.previous_from_differentiated;
             if !suppress_changed && magnitude(delta) >= threshold && cfg.events {
                 self.public
                     .push(A::Event::vec2(cfg.action, Phase::Changed, cfg.current, now));
             }
             self.storage.set_vec2(cfg.action, cfg.current);
             cfg.previous = cfg.current;
+            cfg.previous_from_differentiated = cfg.current_from_differentiated;
         }
         for cfg in &mut self.deltas1d {
             if cfg.current.abs() > cfg.threshold && cfg.events {
@@ -362,22 +371,50 @@ impl<A: InputActions> InputMap<A> {
         }
     }
 
-    fn resolve_axes1d(
+    fn sample_continuous_bindings(
         &mut self,
         state: &InputState,
+    ) {
+        for cfg in &mut self.axes1d {
+            for binding in &mut cfg.bindings {
+                binding.sample(state);
+            }
+        }
+        for cfg in &mut self.axes2d {
+            for binding in &mut cfg.bindings {
+                binding.sample(state);
+            }
+        }
+        for cfg in &mut self.deltas1d {
+            for binding in &mut cfg.bindings {
+                binding.sample(state);
+            }
+        }
+        for cfg in &mut self.deltas2d {
+            for binding in &mut cfg.bindings {
+                binding.sample(state);
+            }
+        }
+    }
+
+    fn resolve_axes1d(
+        &mut self,
         dt: Duration,
     ) {
         for cfg in &mut self.axes1d {
             let mut resolved: f32 = 0.0;
             let mut threshold = cfg.threshold;
+            let mut from_differentiated = false;
             for binding in &cfg.bindings {
-                let value = binding.resolve(state, &self.delta, dt);
+                let value = binding.resolve(&self.delta, dt);
                 if value != 0.0 && value.abs() > resolved.abs() {
                     resolved = value;
                     threshold = binding.value().threshold_value();
+                    from_differentiated = binding.is_differentiated();
                 }
             }
             cfg.current = resolved;
+            cfg.current_from_differentiated = from_differentiated;
             if resolved != 0.0 {
                 cfg.threshold = threshold;
             }
@@ -386,23 +423,25 @@ impl<A: InputActions> InputMap<A> {
 
     fn resolve_axes2d(
         &mut self,
-        state: &InputState,
         dt: Duration,
     ) {
         for cfg in &mut self.axes2d {
             let mut resolved = [0.0, 0.0];
             let mut resolved_magnitude = 0.0;
             let mut threshold = cfg.threshold;
+            let mut from_differentiated = false;
             for binding in &cfg.bindings {
-                let value = binding.resolve(state, &self.delta, dt);
+                let value = binding.resolve(&self.delta, dt);
                 let value_magnitude = magnitude(value);
                 if value_magnitude != 0.0 && value_magnitude > resolved_magnitude {
                     resolved = value;
                     resolved_magnitude = value_magnitude;
                     threshold = binding.value().threshold_value();
+                    from_differentiated = binding.is_differentiated();
                 }
             }
             cfg.current = resolved;
+            cfg.current_from_differentiated = from_differentiated;
             if resolved_magnitude != 0.0 {
                 cfg.threshold = threshold;
             }
@@ -417,7 +456,7 @@ impl<A: InputActions> InputMap<A> {
             let mut resolved: f32 = 0.0;
             let mut threshold = cfg.threshold;
             for binding in &cfg.bindings {
-                let value = binding.resolve(&self.delta, &self.state, dt);
+                let value = binding.resolve(&self.delta, dt);
                 if value != 0.0 && value.abs() > resolved.abs() {
                     resolved = value;
                     threshold = binding.value().threshold_value();
@@ -439,7 +478,7 @@ impl<A: InputActions> InputMap<A> {
             let mut resolved_magnitude = 0.0;
             let mut threshold = cfg.threshold;
             for binding in &cfg.bindings {
-                let value = binding.resolve(&self.delta, &self.state, dt);
+                let value = binding.resolve(&self.delta, dt);
                 let value_magnitude = magnitude(value);
                 if value_magnitude != 0.0 && value_magnitude > resolved_magnitude {
                     resolved = value;

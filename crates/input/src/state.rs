@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::event::{InputEvent, InputEventKind};
 use crate::physical::{GamepadAxisKind, GamepadButton, GamepadId, KeyCode, MouseButton};
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default)]
 pub struct InputState {
     held_keys: HashSet<KeyCode>,
     held_mouse_buttons: HashSet<MouseButton>,

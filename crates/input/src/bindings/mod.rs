@@ -8,11 +8,13 @@ mod trigger;
 
 pub use axis::Axis;
 pub(crate) use axis::magnitude;
+pub(crate) use axis1d::AxisBindingRuntime1D;
 pub use axis1d::{AxisBinding1D, AxisOptions1D, AxisSource1D};
+pub(crate) use axis2d::AxisBindingRuntime2D;
 pub use axis2d::{AxisBinding2D, AxisClamp2D, AxisOptions2D, AxisSource2D, DeadZone2D};
 pub use button::ButtonSource::{Gamepad, Key, Mouse};
 pub use button::{ButtonBinding, ButtonPattern, ButtonSource};
 pub use curve::AxisCurve;
-pub(crate) use delta::DeltaFrame;
 pub use delta::{DeltaBinding1D, DeltaBinding2D, DeltaOptions1D, DeltaOptions2D, DeltaSource1D, DeltaSource2D};
+pub(crate) use delta::{DeltaBindingRuntime1D, DeltaBindingRuntime2D, DeltaFrame};
 pub use trigger::{TriggerBinding, TriggerOptions, TriggerSource};

@@ -1,5 +1,8 @@
 use crate::action::InputActions;
-use crate::bindings::{AxisBinding1D, AxisBinding2D, ButtonBinding, DeltaBinding1D, DeltaBinding2D, TriggerBinding};
+use crate::bindings::{
+    AxisBinding1D, AxisBinding2D, AxisBindingRuntime1D, AxisBindingRuntime2D, ButtonBinding, DeltaBinding1D,
+    DeltaBinding2D, DeltaBindingRuntime1D, DeltaBindingRuntime2D, TriggerBinding,
+};
 
 use super::{InputMap, same_action};
 
@@ -152,7 +155,7 @@ impl<'a, A: InputActions> Axis1DActionBuilder<'a, A> {
             .iter_mut()
             .find(|cfg| same_action(cfg.action, self.action))
         {
-            cfg.bindings.push(binding.into());
+            cfg.bindings.push(AxisBindingRuntime1D::from(binding.into()));
         }
         self
     }
@@ -198,7 +201,7 @@ impl<'a, A: InputActions> Axis2DActionBuilder<'a, A> {
             .iter_mut()
             .find(|cfg| same_action(cfg.action, self.action))
         {
-            cfg.bindings.push(binding.into());
+            cfg.bindings.push(AxisBindingRuntime2D::from(binding.into()));
         }
         self
     }
@@ -244,7 +247,7 @@ impl<'a, A: InputActions> Delta1DActionBuilder<'a, A> {
             .iter_mut()
             .find(|cfg| same_action(cfg.action, self.action))
         {
-            cfg.bindings.push(binding.into());
+            cfg.bindings.push(DeltaBindingRuntime1D::from(binding.into()));
         }
         self
     }
@@ -290,7 +293,7 @@ impl<'a, A: InputActions> Delta2DActionBuilder<'a, A> {
             .iter_mut()
             .find(|cfg| same_action(cfg.action, self.action))
         {
-            cfg.bindings.push(binding.into());
+            cfg.bindings.push(DeltaBindingRuntime2D::from(binding.into()));
         }
         self
     }
