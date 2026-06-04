@@ -174,14 +174,22 @@ impl DeltaOptions2D {
     }
 }
 
-#[derive(Debug, Copy, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum DeltaSource1D {
     MouseAxis(Axis),
     ScrollAxis(Axis),
+    PositiveHalf(Box<DeltaSource1D>),
+    NegativeHalf(Box<DeltaSource1D>),
 }
 impl DeltaSource1D {
+    pub fn positive_half(source: DeltaSource1D) -> Self {
+        Self::PositiveHalf(Box::new(source))
+    }
+    pub fn negative_half(source: DeltaSource1D) -> Self {
+        Self::NegativeHalf(Box::new(source))
+    }
     pub(crate) fn value(
-        self,
+        &self,
         delta: &DeltaFrame,
     ) -> f32 {
         match self {
@@ -189,11 +197,13 @@ impl DeltaSource1D {
             Self::MouseAxis(Axis::Y) => delta.mouse[1],
             Self::ScrollAxis(Axis::X) => delta.scroll[0],
             Self::ScrollAxis(Axis::Y) => delta.scroll[1],
+            Self::PositiveHalf(source) => source.value(delta).max(0.0),
+            Self::NegativeHalf(source) => (-source.value(delta)).max(0.0),
         }
     }
 }
 
-#[derive(Debug, Copy, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum DeltaSource2D {
     MouseDelta,
     Scroll,
@@ -207,7 +217,7 @@ impl DeltaSource2D {
         Self::Vector { x, y }
     }
     pub(crate) fn value(
-        self,
+        &self,
         delta: &DeltaFrame,
     ) -> [f32; 2] {
         match self {
@@ -250,7 +260,7 @@ impl DeltaBinding1D {
     }
     pub fn source(&self) -> DeltaSource1D {
         match &self.kind {
-            DeltaBindingKind1D::Source(source) => *source,
+            DeltaBindingKind1D::Source(source) => source.clone(),
             DeltaBindingKind1D::Integrated(_) => panic!("integrated delta binding has no delta source"),
         }
     }
@@ -355,7 +365,7 @@ impl DeltaBinding2D {
     }
     pub fn source(&self) -> DeltaSource2D {
         match &self.kind {
-            DeltaBindingKind2D::Source(source) => *source,
+            DeltaBindingKind2D::Source(source) => source.clone(),
             DeltaBindingKind2D::Integrated(_) => panic!("integrated delta binding has no delta source"),
         }
     }
@@ -454,6 +464,11 @@ impl DeltaFrame {
     }
     pub(crate) fn reset(&mut self) {
         *self = Self::default();
+    }
+    pub(crate) fn from_event(event: &InputEvent) -> Self {
+        let mut frame = Self::default();
+        frame.accumulate(event);
+        frame
     }
 }
 

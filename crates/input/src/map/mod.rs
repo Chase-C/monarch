@@ -221,8 +221,9 @@ impl<A: InputActions> InputMap<A> {
         state: &InputState,
     ) {
         self.delta.accumulate(event);
+        let event_delta = DeltaFrame::from_event(event);
         self.sample_continuous_bindings(state);
-        self.queue_transitions(state, Some(event.timestamp));
+        self.queue_transitions(state, Some(event.timestamp), Some(&event_delta));
         self.resolve_triggers(state);
         self.resolve_axes1d(Duration::ZERO);
         self.resolve_axes2d(Duration::ZERO);
@@ -232,7 +233,7 @@ impl<A: InputActions> InputMap<A> {
         state: &InputState,
     ) {
         self.sample_continuous_bindings(state);
-        self.queue_transitions(state, None);
+        self.queue_transitions(state, None, None);
         self.resolve_triggers(state);
         self.resolve_axes1d(Duration::ZERO);
         self.resolve_axes2d(Duration::ZERO);
@@ -242,6 +243,11 @@ impl<A: InputActions> InputMap<A> {
         for cfg in &mut self.buttons {
             cfg.pressed = false;
             cfg.released = false;
+            for binding in &mut cfg.bindings {
+                match &mut binding.pattern {
+                    ButtonPatternRuntime::Press(source) => source.clear_pending(),
+                }
+            }
         }
     }
     pub fn tick(
@@ -325,13 +331,33 @@ impl<A: InputActions> InputMap<A> {
         &mut self,
         state: &InputState,
         timestamp: Option<Duration>,
+        event_delta: Option<&DeltaFrame>,
     ) {
         for cfg in &mut self.buttons {
             let mut current = false;
             for binding in &mut cfg.bindings {
-                current |= match &mut binding.pattern {
-                    ButtonPatternRuntime::Press(source) => source.pressed(state),
+                let source = match &mut binding.pattern {
+                    ButtonPatternRuntime::Press(source) => source,
                 };
+                current |= source.pressed(state);
+                if let Some(delta) = event_delta {
+                    for _ in 0..source.steps(delta) {
+                        cfg.pressed = true;
+                        cfg.released = true;
+                        if cfg.events {
+                            self.pending.push(PendingTransition {
+                                action: cfg.action,
+                                phase: Phase::Activated,
+                                timestamp,
+                            });
+                            self.pending.push(PendingTransition {
+                                action: cfg.action,
+                                phase: Phase::Deactivated,
+                                timestamp,
+                            });
+                        }
+                    }
+                }
             }
             if current != cfg.current {
                 cfg.current = current;

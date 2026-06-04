@@ -1,6 +1,7 @@
 use crate::bindings::axis::magnitude;
 use crate::bindings::axis1d::{AxisSource1D, AxisSourceState1D};
 use crate::bindings::axis2d::{AxisSource2D, AxisSourceState2D};
+use crate::bindings::delta::{DeltaFrame, DeltaSource1D, DeltaSource2D};
 use crate::bindings::trigger::{TriggerSource, TriggerSourceState};
 use crate::physical::{GamepadButton, GamepadTrigger, KeyCode, MouseButton};
 use crate::state::InputState;
@@ -63,6 +64,57 @@ impl From<AxisSource2D> for ThresholdSource {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum StepSource {
+    Delta1D(DeltaSource1D),
+    Delta2D(DeltaSource2D),
+}
+impl From<DeltaSource1D> for StepSource {
+    fn from(value: DeltaSource1D) -> Self {
+        Self::Delta1D(value)
+    }
+}
+impl From<DeltaSource2D> for StepSource {
+    fn from(value: DeltaSource2D) -> Self {
+        Self::Delta2D(value)
+    }
+}
+impl StepSource {
+    pub(crate) fn value(
+        &self,
+        delta: &DeltaFrame,
+    ) -> f32 {
+        match self {
+            Self::Delta1D(source) => source.value(delta),
+            Self::Delta2D(source) => magnitude(source.value(delta)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PerStepSource {
+    source: Box<StepSource>,
+    threshold: f32,
+}
+impl PerStepSource {
+    pub fn new(
+        source: impl Into<StepSource>,
+        threshold: f32,
+    ) -> Self {
+        assert!(threshold.is_finite() && threshold > 0.0);
+        Self {
+            source: Box::new(source.into()),
+            threshold,
+        }
+    }
+    pub fn source(&self) -> &StepSource {
+        &self.source
+    }
+    pub fn threshold(&self) -> f32 {
+        self.threshold
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum ButtonSource {
     Key(KeyCode),
     Mouse(MouseButton),
@@ -71,6 +123,7 @@ pub enum ButtonSource {
         source: Box<ThresholdSource>,
         hysteresis: Hysteresis,
     },
+    PerStep(PerStepSource),
 }
 
 impl ButtonSource {
@@ -82,6 +135,12 @@ impl ButtonSource {
             source: Box::new(source.into()),
             hysteresis,
         }
+    }
+    pub fn per_step(
+        source: impl Into<StepSource>,
+        threshold: f32,
+    ) -> Self {
+        Self::PerStep(PerStepSource::new(source, threshold))
     }
 }
 impl From<KeyCode> for ButtonSource {
@@ -110,6 +169,11 @@ pub(crate) enum ButtonSourceState {
         hysteresis: Hysteresis,
         active: bool,
     },
+    PerStep {
+        source: Box<StepSource>,
+        threshold: f32,
+        accumulator: f32,
+    },
 }
 impl ButtonSourceState {
     pub(crate) fn pressed(
@@ -135,6 +199,33 @@ impl ButtonSourceState {
                 }
                 *active
             },
+            Self::PerStep { .. } => false,
+        }
+    }
+    pub(crate) fn steps(
+        &mut self,
+        delta: &DeltaFrame,
+    ) -> usize {
+        match self {
+            Self::PerStep {
+                source,
+                threshold,
+                accumulator,
+            } => {
+                *accumulator += source.value(delta);
+                let mut steps = 0;
+                while accumulator.abs() >= *threshold {
+                    steps += 1;
+                    *accumulator -= (*threshold).copysign(*accumulator);
+                }
+                steps
+            },
+            _ => 0,
+        }
+    }
+    pub(crate) fn clear_pending(&mut self) {
+        if let Self::PerStep { accumulator, .. } = self {
+            *accumulator = 0.0;
         }
     }
 }
@@ -148,6 +239,11 @@ impl From<ButtonSource> for ButtonSourceState {
                 source: Box::new(ThresholdSourceState::from(*source)),
                 hysteresis,
                 active: false,
+            },
+            ButtonSource::PerStep(per_step) => Self::PerStep {
+                source: per_step.source,
+                threshold: per_step.threshold,
+                accumulator: 0.0,
             },
         }
     }
