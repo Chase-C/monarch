@@ -1,7 +1,8 @@
 use crate::action::InputActions;
 use crate::bindings::{
-    AxisBinding1D, AxisBinding2D, AxisBindingRuntime1D, AxisBindingRuntime2D, ButtonBinding, DeltaBinding1D,
-    DeltaBinding2D, DeltaBindingRuntime1D, DeltaBindingRuntime2D, TriggerBinding,
+    AxisBinding1D, AxisBinding2D, AxisBindingRuntime1D, AxisBindingRuntime2D, ButtonBinding, ButtonBindingRuntime,
+    DeltaBinding1D, DeltaBinding2D, DeltaBindingRuntime1D, DeltaBindingRuntime2D, TriggerBinding,
+    TriggerBindingRuntime,
 };
 
 use super::{InputMap, same_action};
@@ -63,7 +64,7 @@ impl<'a, A: InputActions> ButtonActionBuilder<'a, A> {
             .iter_mut()
             .find(|cfg| same_action(cfg.action, self.action))
         {
-            cfg.bindings.push(binding.into());
+            cfg.bindings.push(ButtonBindingRuntime::from(binding.into()));
         }
         self
     }
@@ -109,7 +110,7 @@ impl<'a, A: InputActions> TriggerActionBuilder<'a, A> {
             .iter_mut()
             .find(|cfg| same_action(cfg.action, self.action))
         {
-            cfg.bindings.push(binding.into());
+            cfg.bindings.push(TriggerBindingRuntime::from(binding.into()));
         }
         self
     }

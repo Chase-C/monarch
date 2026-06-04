@@ -2,9 +2,9 @@ use std::time::Duration;
 
 use crate::action::{ActionEvent, ActionKind, ActionStorage, InputActions, Phase};
 use crate::bindings::{
-    AxisBindingRuntime1D, AxisBindingRuntime2D, AxisOptions1D, AxisOptions2D, ButtonBinding, ButtonPattern,
-    DeltaBindingRuntime1D, DeltaBindingRuntime2D, DeltaFrame, DeltaOptions1D, DeltaOptions2D, TriggerBinding,
-    TriggerOptions, magnitude,
+    AxisBindingRuntime1D, AxisBindingRuntime2D, AxisOptions1D, AxisOptions2D, ButtonBindingRuntime,
+    ButtonPatternRuntime, DeltaBindingRuntime1D, DeltaBindingRuntime2D, DeltaFrame, DeltaOptions1D, DeltaOptions2D,
+    TriggerBindingRuntime, TriggerOptions, magnitude,
 };
 use crate::event::InputEvent;
 use crate::state::InputState;
@@ -18,7 +18,7 @@ pub use builder::{
 
 struct ButtonActionConfig<A> {
     action: A,
-    bindings: Vec<ButtonBinding>,
+    bindings: Vec<ButtonBindingRuntime>,
     events: bool,
     current: bool,
     pressed: bool,
@@ -39,7 +39,7 @@ impl<A> ButtonActionConfig<A> {
 
 struct TriggerActionConfig<A> {
     action: A,
-    bindings: Vec<TriggerBinding>,
+    bindings: Vec<TriggerBindingRuntime>,
     events: bool,
     current: f32,
     previous: f32,
@@ -327,9 +327,12 @@ impl<A: InputActions> InputMap<A> {
         timestamp: Option<Duration>,
     ) {
         for cfg in &mut self.buttons {
-            let current = cfg.bindings.iter().any(|b| match b.pattern {
-                ButtonPattern::Press(source) => source.pressed(state),
-            });
+            let mut current = false;
+            for binding in &mut cfg.bindings {
+                current |= match &mut binding.pattern {
+                    ButtonPatternRuntime::Press(source) => source.pressed(state),
+                };
+            }
             if current != cfg.current {
                 cfg.current = current;
                 let phase = if current {
@@ -357,7 +360,7 @@ impl<A: InputActions> InputMap<A> {
         for cfg in &mut self.triggers {
             let mut resolved: f32 = 0.0;
             let mut threshold = cfg.threshold;
-            for binding in &cfg.bindings {
+            for binding in &mut cfg.bindings {
                 let value = binding.resolve(state);
                 if value != 0.0 && value.abs() > resolved.abs() {
                     resolved = value;

@@ -3,8 +3,8 @@ use std::ops::RangeInclusive;
 use crate::physical::{GamepadAxisKind, GamepadButton, GamepadTrigger, KeyCode, MouseButton};
 use crate::state::InputState;
 
-use super::axis1d::AxisSource1D;
-use super::button::ButtonSource;
+use super::axis1d::{AxisSource1D, AxisSourceState1D};
+use super::button::{ButtonSource, ButtonSourceState};
 use super::curve::AxisCurve;
 
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -125,22 +125,6 @@ impl TriggerSource {
     pub fn positive_half(axis: impl Into<AxisSource1D>) -> Self {
         Self::PositiveHalf(Box::new(axis.into()))
     }
-    pub(crate) fn value(
-        &self,
-        state: &InputState,
-    ) -> f32 {
-        match self {
-            Self::GamepadTrigger(trigger) => state.gamepad_axis_any(trigger_axis_kind(*trigger)).clamp(0.0, 1.0),
-            Self::Button(source) => {
-                if source.pressed(state) {
-                    1.0
-                } else {
-                    0.0
-                }
-            },
-            Self::PositiveHalf(axis) => axis.value(state).max(0.0),
-        }
-    }
 }
 impl From<GamepadTrigger> for TriggerSource {
     fn from(value: GamepadTrigger) -> Self {
@@ -169,6 +153,40 @@ impl From<GamepadButton> for TriggerSource {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub(crate) enum TriggerSourceState {
+    GamepadTrigger(GamepadTrigger),
+    Button(ButtonSourceState),
+    PositiveHalf(Box<AxisSourceState1D>),
+}
+impl TriggerSourceState {
+    pub(crate) fn value(
+        &mut self,
+        state: &InputState,
+    ) -> f32 {
+        match self {
+            Self::GamepadTrigger(trigger) => state.gamepad_axis_any(trigger_axis_kind(*trigger)).clamp(0.0, 1.0),
+            Self::Button(source) => {
+                if source.pressed(state) {
+                    1.0
+                } else {
+                    0.0
+                }
+            },
+            Self::PositiveHalf(axis) => axis.value(state).max(0.0),
+        }
+    }
+}
+impl From<TriggerSource> for TriggerSourceState {
+    fn from(value: TriggerSource) -> Self {
+        match value {
+            TriggerSource::GamepadTrigger(trigger) => Self::GamepadTrigger(trigger),
+            TriggerSource::Button(source) => Self::Button(ButtonSourceState::from(source)),
+            TriggerSource::PositiveHalf(axis) => Self::PositiveHalf(Box::new(AxisSourceState1D::from(*axis))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct TriggerBinding {
     source: TriggerSource,
     value: TriggerOptions,
@@ -188,12 +206,6 @@ impl TriggerBinding {
     }
     pub fn value(&self) -> &TriggerOptions {
         &self.value
-    }
-    pub(crate) fn resolve(
-        &self,
-        state: &InputState,
-    ) -> f32 {
-        self.value.process(self.source.value(state))
     }
 }
 impl From<TriggerSource> for TriggerBinding {
@@ -224,6 +236,32 @@ impl From<MouseButton> for TriggerBinding {
 impl From<GamepadButton> for TriggerBinding {
     fn from(value: GamepadButton) -> Self {
         Self::from(TriggerSource::from(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TriggerBindingRuntime {
+    source: TriggerSourceState,
+    value: TriggerOptions,
+}
+impl TriggerBindingRuntime {
+    pub(crate) fn value(&self) -> &TriggerOptions {
+        &self.value
+    }
+    pub(crate) fn resolve(
+        &mut self,
+        state: &InputState,
+    ) -> f32 {
+        let value = self.source.value(state);
+        self.value.process(value)
+    }
+}
+impl From<TriggerBinding> for TriggerBindingRuntime {
+    fn from(value: TriggerBinding) -> Self {
+        Self {
+            source: TriggerSourceState::from(value.source),
+            value: value.value,
+        }
     }
 }
 

@@ -6,7 +6,7 @@ use crate::physical::{GamepadStick, KeyCode};
 use crate::state::InputState;
 
 use super::axis::{Axis, assert_dead_zone, magnitude, stick_axis_kind, validate_axis_dead_zones};
-use super::axis1d::AxisSource1D;
+use super::axis1d::{AxisSource1D, AxisSourceState1D};
 use super::delta::{DeltaBinding2D, DeltaBindingRuntime2D, DeltaFrame};
 
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -213,8 +213,16 @@ impl AxisSource2D {
             AxisSource1D::axis(KeyCode::ArrowUp, KeyCode::ArrowDown),
         )
     }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum AxisSourceState2D {
+    Stick(GamepadStick),
+    Vector { x: AxisSourceState1D, y: AxisSourceState1D },
+}
+impl AxisSourceState2D {
     pub(crate) fn value(
-        &self,
+        &mut self,
         state: &InputState,
     ) -> [f32; 2] {
         match self {
@@ -227,6 +235,17 @@ impl AxisSource2D {
                     .clamp(-1.0, 1.0),
             ],
             Self::Vector { x, y } => [x.value(state), y.value(state)],
+        }
+    }
+}
+impl From<AxisSource2D> for AxisSourceState2D {
+    fn from(value: AxisSource2D) -> Self {
+        match value {
+            AxisSource2D::Stick(stick) => Self::Stick(stick),
+            AxisSource2D::Vector { x, y } => Self::Vector {
+                x: AxisSourceState1D::from(x),
+                y: AxisSourceState1D::from(y),
+            },
         }
     }
 }
@@ -279,7 +298,10 @@ pub(crate) struct AxisBindingRuntime2D {
 
 #[derive(Debug, Clone, PartialEq)]
 enum AxisBindingRuntimeKind2D {
-    Source { source: AxisSource2D, sampled: [f32; 2] },
+    Source {
+        source: AxisSourceState2D,
+        sampled: [f32; 2],
+    },
     Differentiated(Box<DeltaBindingRuntime2D>),
 }
 
@@ -287,7 +309,7 @@ impl From<AxisBinding2D> for AxisBindingRuntime2D {
     fn from(binding: AxisBinding2D) -> Self {
         let kind = match binding.kind {
             AxisBindingKind2D::Source(source) => AxisBindingRuntimeKind2D::Source {
-                source,
+                source: AxisSourceState2D::from(source),
                 sampled: [0.0, 0.0],
             },
             AxisBindingKind2D::Differentiated(binding) => {

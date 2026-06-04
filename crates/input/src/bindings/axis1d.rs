@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::bindings::button::ButtonSource;
 use crate::bindings::curve::AxisCurve;
-use crate::bindings::trigger::TriggerSource;
+use crate::bindings::trigger::{TriggerSource, TriggerSourceState};
 use crate::physical::{GamepadButton, GamepadStick, GamepadTrigger, KeyCode, MouseButton};
 use crate::state::InputState;
 
@@ -141,18 +141,6 @@ impl AxisSource1D {
             neg: neg.into(),
         }
     }
-    pub(crate) fn value(
-        &self,
-        state: &InputState,
-    ) -> f32 {
-        match self {
-            Self::StickAxis { stick, axis } => state
-                .gamepad_axis_signed_any(stick_axis_kind(*stick, *axis))
-                .clamp(-1.0, 1.0),
-            Self::Axis { pos, neg } => (pos.value(state) - neg.value(state)).clamp(-1.0, 1.0),
-            Self::Trigger(source) => source.value(state),
-        }
-    }
 }
 impl From<TriggerSource> for AxisSource1D {
     fn from(value: TriggerSource) -> Self {
@@ -182,6 +170,45 @@ impl From<MouseButton> for AxisSource1D {
 impl From<GamepadButton> for AxisSource1D {
     fn from(value: GamepadButton) -> Self {
         Self::from(ButtonSource::from(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum AxisSourceState1D {
+    StickAxis {
+        stick: GamepadStick,
+        axis: Axis,
+    },
+    Axis {
+        pos: TriggerSourceState,
+        neg: TriggerSourceState,
+    },
+    Trigger(TriggerSourceState),
+}
+impl AxisSourceState1D {
+    pub(crate) fn value(
+        &mut self,
+        state: &InputState,
+    ) -> f32 {
+        match self {
+            Self::StickAxis { stick, axis } => state
+                .gamepad_axis_signed_any(stick_axis_kind(*stick, *axis))
+                .clamp(-1.0, 1.0),
+            Self::Axis { pos, neg } => (pos.value(state) - neg.value(state)).clamp(-1.0, 1.0),
+            Self::Trigger(source) => source.value(state),
+        }
+    }
+}
+impl From<AxisSource1D> for AxisSourceState1D {
+    fn from(value: AxisSource1D) -> Self {
+        match value {
+            AxisSource1D::StickAxis { stick, axis } => Self::StickAxis { stick, axis },
+            AxisSource1D::Axis { pos, neg } => Self::Axis {
+                pos: TriggerSourceState::from(pos),
+                neg: TriggerSourceState::from(neg),
+            },
+            AxisSource1D::Trigger(source) => Self::Trigger(TriggerSourceState::from(source)),
+        }
     }
 }
 
@@ -233,14 +260,17 @@ pub(crate) struct AxisBindingRuntime1D {
 
 #[derive(Debug, Clone, PartialEq)]
 enum AxisBindingRuntimeKind1D {
-    Source { source: AxisSource1D, sampled: f32 },
+    Source { source: AxisSourceState1D, sampled: f32 },
     Differentiated(Box<DeltaBindingRuntime1D>),
 }
 
 impl From<AxisBinding1D> for AxisBindingRuntime1D {
     fn from(binding: AxisBinding1D) -> Self {
         let kind = match binding.kind {
-            AxisBindingKind1D::Source(source) => AxisBindingRuntimeKind1D::Source { source, sampled: 0.0 },
+            AxisBindingKind1D::Source(source) => AxisBindingRuntimeKind1D::Source {
+                source: AxisSourceState1D::from(source),
+                sampled: 0.0,
+            },
             AxisBindingKind1D::Differentiated(binding) => {
                 AxisBindingRuntimeKind1D::Differentiated(Box::new(DeltaBindingRuntime1D::from(*binding)))
             },
