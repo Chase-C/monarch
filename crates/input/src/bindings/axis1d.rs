@@ -9,6 +9,7 @@ use crate::state::InputState;
 
 use super::axis::{Axis, stick_axis_kind, validate_axis_dead_zones};
 use super::delta::{DeltaBinding1D, DeltaBindingRuntime1D, DeltaFrame};
+use super::{BindingOptions, BindingOptionsRuntime};
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct AxisOptions1D {
@@ -222,6 +223,7 @@ enum AxisBindingKind1D {
 pub struct AxisBinding1D {
     kind: AxisBindingKind1D,
     value: AxisOptions1D,
+    options: BindingOptions,
 }
 impl AxisBinding1D {
     pub fn new(
@@ -231,6 +233,18 @@ impl AxisBinding1D {
         Self {
             kind: AxisBindingKind1D::Source(source.into()),
             value,
+            options: BindingOptions::default(),
+        }
+    }
+    pub fn with_options(
+        source: impl Into<AxisSource1D>,
+        value: AxisOptions1D,
+        options: BindingOptions,
+    ) -> Self {
+        Self {
+            kind: AxisBindingKind1D::Source(source.into()),
+            value,
+            options,
         }
     }
     pub fn differentiated(
@@ -240,6 +254,7 @@ impl AxisBinding1D {
         Self {
             kind: AxisBindingKind1D::Differentiated(Box::new(binding)),
             value,
+            options: BindingOptions::default(),
         }
     }
     pub fn source(&self) -> &AxisSource1D {
@@ -251,11 +266,15 @@ impl AxisBinding1D {
     pub fn value(&self) -> &AxisOptions1D {
         &self.value
     }
+    pub fn options(&self) -> &BindingOptions {
+        &self.options
+    }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AxisBindingRuntime1D {
     kind: AxisBindingRuntimeKind1D,
     value: AxisOptions1D,
+    options: BindingOptionsRuntime,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -278,6 +297,7 @@ impl From<AxisBinding1D> for AxisBindingRuntime1D {
         Self {
             kind,
             value: binding.value,
+            options: BindingOptionsRuntime::from(binding.options),
         }
     }
 }
@@ -287,6 +307,7 @@ impl AxisBindingRuntime1D {
         &mut self,
         state: &InputState,
     ) {
+        self.options.sample(state);
         match &mut self.kind {
             AxisBindingRuntimeKind1D::Source { source, sampled } => *sampled = source.value(state),
             AxisBindingRuntimeKind1D::Differentiated(binding) => binding.sample(state),
@@ -298,11 +319,17 @@ impl AxisBindingRuntime1D {
     pub(crate) fn is_differentiated(&self) -> bool {
         matches!(self.kind, AxisBindingRuntimeKind1D::Differentiated(_))
     }
+    pub(crate) fn priority(&self) -> i32 {
+        self.options.priority()
+    }
     pub(crate) fn resolve(
         &self,
         delta: &DeltaFrame,
         dt: Duration,
     ) -> f32 {
+        if !self.options.satisfied() {
+            return 0.0;
+        }
         let value = match &self.kind {
             AxisBindingRuntimeKind1D::Source { sampled, .. } => *sampled,
             AxisBindingRuntimeKind1D::Differentiated(binding) => {

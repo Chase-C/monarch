@@ -6,6 +6,8 @@ use crate::bindings::trigger::{TriggerSource, TriggerSourceState};
 use crate::physical::{GamepadButton, GamepadTrigger, KeyCode, MouseButton};
 use crate::state::InputState;
 
+use super::options::{ButtonBindingOptions, ButtonBindingOptionsRuntime};
+
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Hysteresis {
     press: f32,
@@ -141,6 +143,9 @@ impl ButtonSource {
         threshold: f32,
     ) -> Self {
         Self::PerStep(PerStepSource::new(source, threshold))
+    }
+    pub(crate) fn is_sustained(&self) -> bool {
+        !matches!(self, Self::PerStep(_))
     }
 }
 impl From<KeyCode> for ButtonSource {
@@ -289,13 +294,27 @@ impl ButtonPattern {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ButtonBinding {
-    pub pattern: ButtonPattern,
+    pattern: ButtonPattern,
+    options: ButtonBindingOptions,
 }
 impl ButtonBinding {
     pub fn press(source: impl Into<ButtonSource>) -> Self {
         Self {
             pattern: ButtonPattern::press(source),
+            options: ButtonBindingOptions::default(),
         }
+    }
+    pub fn with_options(
+        pattern: ButtonPattern,
+        options: ButtonBindingOptions,
+    ) -> Self {
+        Self { pattern, options }
+    }
+    pub fn pattern(&self) -> &ButtonPattern {
+        &self.pattern
+    }
+    pub fn options(&self) -> &ButtonBindingOptions {
+        &self.options
     }
 }
 impl From<ButtonSource> for ButtonBinding {
@@ -326,13 +345,71 @@ pub(crate) enum ButtonPatternRuntime {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ButtonBindingRuntime {
-    pub(crate) pattern: ButtonPatternRuntime,
+    pattern: ButtonPatternRuntime,
+    options: ButtonBindingOptionsRuntime,
+    previous_down: bool,
+    active: bool,
+    declaration_order: usize,
+}
+impl ButtonBindingRuntime {
+    pub(crate) fn priority(&self) -> i32 {
+        self.options.priority()
+    }
+    pub(crate) fn declaration_order(&self) -> usize {
+        self.declaration_order
+    }
+    pub(crate) fn set_declaration_order(
+        &mut self,
+        declaration_order: usize,
+    ) {
+        self.declaration_order = declaration_order;
+    }
+    pub(crate) fn clear_pending(&mut self) {
+        match &mut self.pattern {
+            ButtonPatternRuntime::Press(source) => source.clear_pending(),
+        }
+    }
+    pub(crate) fn update_current(
+        &mut self,
+        state: &InputState,
+    ) -> bool {
+        let source = match &mut self.pattern {
+            ButtonPatternRuntime::Press(source) => source,
+        };
+        let down = source.pressed(state);
+        let gated = self.options.satisfied(state);
+        let edge = down && !self.previous_down;
+        self.active = down && gated && (self.active || edge);
+        self.previous_down = down;
+        self.active
+    }
+    pub(crate) fn steps(
+        &mut self,
+        state: &InputState,
+        delta: &DeltaFrame,
+    ) -> usize {
+        let source = match &mut self.pattern {
+            ButtonPatternRuntime::Press(source) => source,
+        };
+        if self.options.satisfied(state) {
+            source.steps(delta)
+        } else {
+            source.clear_pending();
+            0
+        }
+    }
 }
 impl From<ButtonBinding> for ButtonBindingRuntime {
     fn from(value: ButtonBinding) -> Self {
         let pattern = match value.pattern {
             ButtonPattern::Press(source) => ButtonPatternRuntime::Press(ButtonSourceState::from(source)),
         };
-        Self { pattern }
+        Self {
+            pattern,
+            options: ButtonBindingOptionsRuntime::from(value.options),
+            previous_down: false,
+            active: false,
+            declaration_order: 0,
+        }
     }
 }

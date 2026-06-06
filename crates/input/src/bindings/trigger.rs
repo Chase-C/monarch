@@ -6,6 +6,7 @@ use crate::state::InputState;
 use super::axis1d::{AxisSource1D, AxisSourceState1D};
 use super::button::{ButtonSource, ButtonSourceState};
 use super::curve::AxisCurve;
+use super::{BindingOptions, BindingOptionsRuntime};
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct TriggerOptions {
@@ -190,6 +191,7 @@ impl From<TriggerSource> for TriggerSourceState {
 pub struct TriggerBinding {
     source: TriggerSource,
     value: TriggerOptions,
+    options: BindingOptions,
 }
 impl TriggerBinding {
     pub fn new(
@@ -199,6 +201,18 @@ impl TriggerBinding {
         Self {
             source: source.into(),
             value,
+            options: BindingOptions::default(),
+        }
+    }
+    pub fn with_options(
+        source: impl Into<TriggerSource>,
+        value: TriggerOptions,
+        options: BindingOptions,
+    ) -> Self {
+        Self {
+            source: source.into(),
+            value,
+            options,
         }
     }
     pub fn source(&self) -> &TriggerSource {
@@ -206,6 +220,9 @@ impl TriggerBinding {
     }
     pub fn value(&self) -> &TriggerOptions {
         &self.value
+    }
+    pub fn options(&self) -> &BindingOptions {
+        &self.options
     }
 }
 impl From<TriggerSource> for TriggerBinding {
@@ -243,15 +260,23 @@ impl From<GamepadButton> for TriggerBinding {
 pub(crate) struct TriggerBindingRuntime {
     source: TriggerSourceState,
     value: TriggerOptions,
+    options: BindingOptionsRuntime,
 }
 impl TriggerBindingRuntime {
     pub(crate) fn value(&self) -> &TriggerOptions {
         &self.value
     }
+    pub(crate) fn priority(&self) -> i32 {
+        self.options.priority()
+    }
     pub(crate) fn resolve(
         &mut self,
         state: &InputState,
     ) -> f32 {
+        self.options.sample(state);
+        if !self.options.satisfied() {
+            return 0.0;
+        }
         let value = self.source.value(state);
         self.value.process(value)
     }
@@ -261,6 +286,7 @@ impl From<TriggerBinding> for TriggerBindingRuntime {
         Self {
             source: TriggerSourceState::from(value.source),
             value: value.value,
+            options: BindingOptionsRuntime::from(value.options),
         }
     }
 }

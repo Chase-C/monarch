@@ -64,7 +64,10 @@ impl<'a, A: InputActions> ButtonActionBuilder<'a, A> {
             .iter_mut()
             .find(|cfg| same_action(cfg.action, self.action))
         {
-            cfg.bindings.push(ButtonBindingRuntime::from(binding.into()));
+            let mut binding = ButtonBindingRuntime::from(binding.into());
+            binding.set_declaration_order(self.map.next_button_order);
+            self.map.next_button_order += 1;
+            cfg.bindings.push(binding);
         }
         self
     }

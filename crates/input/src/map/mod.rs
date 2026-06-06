@@ -3,8 +3,8 @@ use std::time::Duration;
 use crate::action::{ActionEvent, ActionKind, ActionStorage, InputActions, Phase};
 use crate::bindings::{
     AxisBindingRuntime1D, AxisBindingRuntime2D, AxisOptions1D, AxisOptions2D, ButtonBindingRuntime,
-    ButtonPatternRuntime, DeltaBindingRuntime1D, DeltaBindingRuntime2D, DeltaFrame, DeltaOptions1D, DeltaOptions2D,
-    TriggerBindingRuntime, TriggerOptions, magnitude,
+    DeltaBindingRuntime1D, DeltaBindingRuntime2D, DeltaFrame, DeltaOptions1D, DeltaOptions2D, TriggerBindingRuntime,
+    TriggerOptions, magnitude,
 };
 use crate::event::InputEvent;
 use crate::state::InputState;
@@ -21,6 +21,7 @@ struct ButtonActionConfig<A> {
     bindings: Vec<ButtonBindingRuntime>,
     events: bool,
     current: bool,
+    next_current: bool,
     pressed: bool,
     released: bool,
 }
@@ -31,6 +32,7 @@ impl<A> ButtonActionConfig<A> {
             bindings: Vec::new(),
             events: true,
             current: false,
+            next_current: false,
             pressed: false,
             released: false,
         }
@@ -152,9 +154,17 @@ struct PendingTransition<A> {
     timestamp: Option<Duration>,
 }
 
+#[derive(Copy, Clone)]
+struct ButtonBindingIndex {
+    action: usize,
+    binding: usize,
+}
+
 pub struct InputMap<A: InputActions> {
     storage: A::Storage,
     buttons: Vec<ButtonActionConfig<A>>,
+    button_order: Vec<ButtonBindingIndex>,
+    next_button_order: usize,
     triggers: Vec<TriggerActionConfig<A>>,
     axes1d: Vec<Axis1DActionConfig<A>>,
     axes2d: Vec<Axis2DActionConfig<A>>,
@@ -177,6 +187,8 @@ impl<A: InputActions> InputMap<A> {
                 .filter(|a| a.kind() == ActionKind::Discrete)
                 .map(ButtonActionConfig::new)
                 .collect(),
+            button_order: Vec::new(),
+            next_button_order: 0,
             triggers: A::variants()
                 .iter()
                 .copied()
@@ -213,6 +225,7 @@ impl<A: InputActions> InputMap<A> {
         };
         let mut builder = MapBuilder { map: &mut map };
         f(&mut builder);
+        map.rebuild_button_order();
         map
     }
     pub fn handle(
@@ -244,9 +257,7 @@ impl<A: InputActions> InputMap<A> {
             cfg.pressed = false;
             cfg.released = false;
             for binding in &mut cfg.bindings {
-                match &mut binding.pattern {
-                    ButtonPatternRuntime::Press(source) => source.clear_pending(),
-                }
+                binding.clear_pending();
             }
         }
     }
@@ -327,6 +338,24 @@ impl<A: InputActions> InputMap<A> {
         &self.storage
     }
 
+    fn rebuild_button_order(&mut self) {
+        let mut order = Vec::new();
+        for action in 0..self.buttons.len() {
+            for binding in 0..self.buttons[action].bindings.len() {
+                order.push(ButtonBindingIndex { action, binding });
+            }
+        }
+        order.sort_by(|left, right| {
+            let left_binding = &self.buttons[left.action].bindings[left.binding];
+            let right_binding = &self.buttons[right.action].bindings[right.binding];
+            right_binding
+                .priority()
+                .cmp(&left_binding.priority())
+                .then_with(|| left_binding.declaration_order().cmp(&right_binding.declaration_order()))
+        });
+        self.button_order = order;
+    }
+
     fn queue_transitions(
         &mut self,
         state: &InputState,
@@ -334,44 +363,59 @@ impl<A: InputActions> InputMap<A> {
         event_delta: Option<&DeltaFrame>,
     ) {
         for cfg in &mut self.buttons {
-            let mut current = false;
-            for binding in &mut cfg.bindings {
-                let source = match &mut binding.pattern {
-                    ButtonPatternRuntime::Press(source) => source,
-                };
-                current |= source.pressed(state);
-                if let Some(delta) = event_delta {
-                    for _ in 0..source.steps(delta) {
-                        cfg.pressed = true;
-                        cfg.released = true;
-                        if cfg.events {
-                            self.pending.push(PendingTransition {
-                                action: cfg.action,
-                                phase: Phase::Activated,
-                                timestamp,
-                            });
-                            self.pending.push(PendingTransition {
-                                action: cfg.action,
-                                phase: Phase::Deactivated,
-                                timestamp,
-                            });
-                        }
+            cfg.next_current = false;
+        }
+
+        let buttons = &mut self.buttons;
+        let pending = &mut self.pending;
+        for index in &self.button_order {
+            let cfg = &mut buttons[index.action];
+            let binding = &mut cfg.bindings[index.binding];
+            if binding.update_current(state) && !cfg.next_current {
+                cfg.next_current = true;
+                if !cfg.current {
+                    cfg.current = true;
+                    cfg.pressed = true;
+                    if cfg.events {
+                        pending.push(PendingTransition {
+                            action: cfg.action,
+                            phase: Phase::Activated,
+                            timestamp,
+                        });
                     }
                 }
             }
-            if current != cfg.current {
-                cfg.current = current;
-                let phase = if current {
+            if let Some(delta) = event_delta {
+                for _ in 0..binding.steps(state, delta) {
                     cfg.pressed = true;
-                    Phase::Activated
-                } else {
                     cfg.released = true;
-                    Phase::Deactivated
-                };
+                    if cfg.events {
+                        pending.push(PendingTransition {
+                            action: cfg.action,
+                            phase: Phase::Activated,
+                            timestamp,
+                        });
+                        pending.push(PendingTransition {
+                            action: cfg.action,
+                            phase: Phase::Deactivated,
+                            timestamp,
+                        });
+                    }
+                }
+            }
+        }
+
+        let buttons = &mut self.buttons;
+        let pending = &mut self.pending;
+        for index in &self.button_order {
+            let cfg = &mut buttons[index.action];
+            if !cfg.next_current && cfg.current {
+                cfg.current = false;
+                cfg.released = true;
                 if cfg.events {
-                    self.pending.push(PendingTransition {
+                    pending.push(PendingTransition {
                         action: cfg.action,
-                        phase,
+                        phase: Phase::Deactivated,
                         timestamp,
                     });
                 }
@@ -385,11 +429,18 @@ impl<A: InputActions> InputMap<A> {
     ) {
         for cfg in &mut self.triggers {
             let mut resolved: f32 = 0.0;
+            let mut resolved_priority = i32::MIN;
             let mut threshold = cfg.threshold;
             for binding in &mut cfg.bindings {
                 let value = binding.resolve(state);
-                if value != 0.0 && value.abs() > resolved.abs() {
+                let value_abs = value.abs();
+                let resolved_abs = resolved.abs();
+                if value != 0.0
+                    && (value_abs > resolved_abs
+                        || (value_abs == resolved_abs && binding.priority() > resolved_priority))
+                {
                     resolved = value;
+                    resolved_priority = binding.priority();
                     threshold = binding.value().threshold_value();
                 }
             }
@@ -432,12 +483,19 @@ impl<A: InputActions> InputMap<A> {
     ) {
         for cfg in &mut self.axes1d {
             let mut resolved: f32 = 0.0;
+            let mut resolved_priority = i32::MIN;
             let mut threshold = cfg.threshold;
             let mut from_differentiated = false;
             for binding in &cfg.bindings {
                 let value = binding.resolve(&self.delta, dt);
-                if value != 0.0 && value.abs() > resolved.abs() {
+                let value_abs = value.abs();
+                let resolved_abs = resolved.abs();
+                if value != 0.0
+                    && (value_abs > resolved_abs
+                        || (value_abs == resolved_abs && binding.priority() > resolved_priority))
+                {
                     resolved = value;
+                    resolved_priority = binding.priority();
                     threshold = binding.value().threshold_value();
                     from_differentiated = binding.is_differentiated();
                 }
@@ -457,14 +515,19 @@ impl<A: InputActions> InputMap<A> {
         for cfg in &mut self.axes2d {
             let mut resolved = [0.0, 0.0];
             let mut resolved_magnitude = 0.0;
+            let mut resolved_priority = i32::MIN;
             let mut threshold = cfg.threshold;
             let mut from_differentiated = false;
             for binding in &cfg.bindings {
                 let value = binding.resolve(&self.delta, dt);
                 let value_magnitude = magnitude(value);
-                if value_magnitude != 0.0 && value_magnitude > resolved_magnitude {
+                if value_magnitude != 0.0
+                    && (value_magnitude > resolved_magnitude
+                        || (value_magnitude == resolved_magnitude && binding.priority() > resolved_priority))
+                {
                     resolved = value;
                     resolved_magnitude = value_magnitude;
+                    resolved_priority = binding.priority();
                     threshold = binding.value().threshold_value();
                     from_differentiated = binding.is_differentiated();
                 }
@@ -483,11 +546,18 @@ impl<A: InputActions> InputMap<A> {
     ) {
         for cfg in &mut self.deltas1d {
             let mut resolved: f32 = 0.0;
+            let mut resolved_priority = i32::MIN;
             let mut threshold = cfg.threshold;
             for binding in &cfg.bindings {
                 let value = binding.resolve(&self.delta, dt);
-                if value != 0.0 && value.abs() > resolved.abs() {
+                let value_abs = value.abs();
+                let resolved_abs = resolved.abs();
+                if value != 0.0
+                    && (value_abs > resolved_abs
+                        || (value_abs == resolved_abs && binding.priority() > resolved_priority))
+                {
                     resolved = value;
+                    resolved_priority = binding.priority();
                     threshold = binding.value().threshold_value();
                 }
             }
@@ -505,13 +575,18 @@ impl<A: InputActions> InputMap<A> {
         for cfg in &mut self.deltas2d {
             let mut resolved = [0.0, 0.0];
             let mut resolved_magnitude = 0.0;
+            let mut resolved_priority = i32::MIN;
             let mut threshold = cfg.threshold;
             for binding in &cfg.bindings {
                 let value = binding.resolve(&self.delta, dt);
                 let value_magnitude = magnitude(value);
-                if value_magnitude != 0.0 && value_magnitude > resolved_magnitude {
+                if value_magnitude != 0.0
+                    && (value_magnitude > resolved_magnitude
+                        || (value_magnitude == resolved_magnitude && binding.priority() > resolved_priority))
+                {
                     resolved = value;
                     resolved_magnitude = value_magnitude;
+                    resolved_priority = binding.priority();
                     threshold = binding.value().threshold_value();
                 }
             }
