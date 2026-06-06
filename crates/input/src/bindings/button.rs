@@ -117,6 +117,53 @@ impl PerStepSource {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum SustainedButtonSource {
+    Key(KeyCode),
+    Mouse(MouseButton),
+    Gamepad(GamepadButton),
+    Threshold {
+        source: Box<ThresholdSource>,
+        hysteresis: Hysteresis,
+    },
+}
+impl SustainedButtonSource {
+    pub fn threshold(
+        source: impl Into<ThresholdSource>,
+        hysteresis: Hysteresis,
+    ) -> Self {
+        Self::Threshold {
+            source: Box::new(source.into()),
+            hysteresis,
+        }
+    }
+}
+impl From<KeyCode> for SustainedButtonSource {
+    fn from(value: KeyCode) -> Self {
+        Self::Key(value)
+    }
+}
+impl From<MouseButton> for SustainedButtonSource {
+    fn from(value: MouseButton) -> Self {
+        Self::Mouse(value)
+    }
+}
+impl From<GamepadButton> for SustainedButtonSource {
+    fn from(value: GamepadButton) -> Self {
+        Self::Gamepad(value)
+    }
+}
+impl From<SustainedButtonSource> for ButtonSource {
+    fn from(value: SustainedButtonSource) -> Self {
+        match value {
+            SustainedButtonSource::Key(key) => Self::Key(key),
+            SustainedButtonSource::Mouse(button) => Self::Mouse(button),
+            SustainedButtonSource::Gamepad(button) => Self::Gamepad(button),
+            SustainedButtonSource::Threshold { source, hysteresis } => Self::Threshold { source, hysteresis },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum ButtonSource {
     Key(KeyCode),
     Mouse(MouseButton),
@@ -143,9 +190,6 @@ impl ButtonSource {
         threshold: f32,
     ) -> Self {
         Self::PerStep(PerStepSource::new(source, threshold))
-    }
-    pub(crate) fn is_sustained(&self) -> bool {
-        !matches!(self, Self::PerStep(_))
     }
 }
 impl From<KeyCode> for ButtonSource {
@@ -232,6 +276,11 @@ impl ButtonSourceState {
         if let Self::PerStep { accumulator, .. } = self {
             *accumulator = 0.0;
         }
+    }
+}
+impl From<SustainedButtonSource> for ButtonSourceState {
+    fn from(value: SustainedButtonSource) -> Self {
+        Self::from(ButtonSource::from(value))
     }
 }
 impl From<ButtonSource> for ButtonSourceState {

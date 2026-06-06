@@ -274,10 +274,10 @@ impl TriggerBindingRuntime {
         state: &InputState,
     ) -> f32 {
         self.options.sample(state);
+        let value = self.source.value(state);
         if !self.options.satisfied() {
             return 0.0;
         }
-        let value = self.source.value(state);
         self.value.process(value)
     }
 }

@@ -1,0 +1,26 @@
+error[E0277]: the trait bound `SustainedButtonSource: From<ButtonSource>` is not satisfied
+ --> tests/ui/per_step_precondition_rejected.rs:4:13
+  |
+  4 |     let _ = Preconditions::all([ButtonSource::per_step(DeltaSource1D::ScrollAxis(Axis::Y), 1.0)]);
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `From<ButtonSource>` is not implemented for `SustainedButtonSource`
+    |
+help: the following other types implement trait `From<T>`
+   --> src/bindings/button.rs
+    |
+    | impl From<KeyCode> for SustainedButtonSource {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SustainedButtonSource` implements `From<KeyCode>`
+...
+    | impl From<MouseButton> for SustainedButtonSource {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SustainedButtonSource` implements `From<monarch_input::MouseButton>`
+...
+    | impl From<GamepadButton> for SustainedButtonSource {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SustainedButtonSource` implements `From<monarch_input::GamepadButton>`
+    = note: required for `ButtonSource` to implement `Into<SustainedButtonSource>`
+note: required by a bound in `Preconditions::all`
+   --> src/bindings/options.rs
+    |
+ 10 |     pub fn all<I, S>(sources: I) -> Self
+    |            --- required by a bound in this associated function
+ 11 |     where
+ 12 |         S: Into<SustainedButtonSource>,
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Preconditions::all`

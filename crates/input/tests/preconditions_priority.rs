@@ -1,10 +1,11 @@
 use std::time::Duration;
 
 use monarch_input::{
-    Axis, AxisBinding1D, AxisOptions1D, AxisSource1D, BindingOptions, ButtonBinding, ButtonBindingOptions,
-    ButtonPattern, ButtonSource, DeltaBinding2D, DeltaOptions2D, DeltaSource1D, DeltaSource2D, GamepadAxisKind,
-    GamepadId, GamepadStick, InputActions, InputEvent, InputEventKind, InputMap, InputState, Key, KeyCode, Mouse,
-    MouseButton, Phase, Preconditions,
+    Axis, AxisBinding1D, AxisBinding2D, AxisOptions1D, AxisOptions2D, AxisSource1D, AxisSource2D, BindingOptions,
+    ButtonBinding, ButtonBindingOptions, ButtonPattern, ButtonSource, DeltaBinding1D, DeltaBinding2D, DeltaOptions1D,
+    DeltaOptions2D, DeltaSource1D, DeltaSource2D, GamepadAxisKind, GamepadId, GamepadStick, Hysteresis, InputActions,
+    InputEvent, InputEventKind, InputMap, InputState, Key, KeyCode, MouseButton, Phase, Preconditions,
+    SustainedButtonSource, TriggerBinding, TriggerOptions,
 };
 
 #[derive(Copy, Clone, InputActions)]
@@ -19,6 +20,8 @@ enum Action {
     HighPriority,
     #[axis(level)]
     Steering,
+    #[trigger]
+    Throttle,
 }
 
 fn key(
@@ -84,8 +87,8 @@ fn option_accessors_expose_defaults_and_configured_values() {
     assert_eq!(empty.priority_value(), 0);
     assert!(empty.preconditions_value().sources().is_empty());
 
-    let preconditions = Preconditions::all([Key(KeyCode::ControlLeft)]);
-    assert_eq!(preconditions.sources(), &[Key(KeyCode::ControlLeft)]);
+    let preconditions = Preconditions::all([KeyCode::ControlLeft]);
+    assert_eq!(preconditions.sources(), &[KeyCode::ControlLeft.into()]);
 
     let options = BindingOptions::default()
         .priority(3)
@@ -103,8 +106,40 @@ fn option_accessors_expose_defaults_and_configured_values() {
         preconditions.sources()
     );
 
-    let continuous = DeltaBinding2D::with_options(DeltaSource2D::MouseDelta, DeltaOptions2D::default(), options);
+    let continuous =
+        DeltaBinding2D::with_options(DeltaSource2D::MouseDelta, DeltaOptions2D::default(), options.clone());
     assert_eq!(continuous.options().priority_value(), 3);
+
+    let differentiated_axis = AxisBinding1D::differentiated_with_options(
+        DeltaBinding1D::new(DeltaSource1D::ScrollAxis(Axis::Y), DeltaOptions1D::default()),
+        AxisOptions1D::default(),
+        options.clone(),
+    );
+    assert_eq!(differentiated_axis.options().priority_value(), 3);
+
+    let differentiated_vector = AxisBinding2D::differentiated_with_options(
+        DeltaBinding2D::new(DeltaSource2D::MouseDelta, DeltaOptions2D::default()),
+        AxisOptions2D::default(),
+        options.clone(),
+    );
+    assert_eq!(differentiated_vector.options().priority_value(), 3);
+
+    let integrated_delta = DeltaBinding1D::integrated_with_options(
+        AxisBinding1D::new(
+            AxisSource1D::stick_axis(GamepadStick::Left, Axis::X),
+            AxisOptions1D::default(),
+        ),
+        DeltaOptions1D::default(),
+        options.clone(),
+    );
+    assert_eq!(integrated_delta.options().priority_value(), 3);
+
+    let integrated_vector = DeltaBinding2D::integrated_with_options(
+        AxisBinding2D::new(AxisSource2D::stick(GamepadStick::Left), AxisOptions2D::default()),
+        DeltaOptions2D::default(),
+        options,
+    );
+    assert_eq!(integrated_vector.options().priority_value(), 3);
 }
 
 #[test]
@@ -113,7 +148,7 @@ fn discrete_precondition_must_be_held_when_trigger_edge_arrives() {
     let mut map = InputMap::<Action>::new(|m| {
         m.save().bind(ButtonBinding::with_options(
             ButtonPattern::press(Key(KeyCode::S)),
-            ButtonBindingOptions::default().preconditions(Preconditions::all([Key(KeyCode::ControlLeft)])),
+            ButtonBindingOptions::default().preconditions(Preconditions::all([KeyCode::ControlLeft])),
         ));
     });
 
@@ -144,13 +179,70 @@ fn discrete_precondition_must_be_held_when_trigger_edge_arrives() {
 }
 
 #[test]
+fn preconditions_sample_all_sources_even_when_earlier_gate_is_false() {
+    let mut raw = InputState::new();
+    let mut map = InputMap::<Action>::new(|m| {
+        m.save().bind(ButtonBinding::with_options(
+            ButtonPattern::press(Key(KeyCode::S)),
+            ButtonBindingOptions::default().preconditions(Preconditions::all([
+                KeyCode::ControlLeft.into(),
+                SustainedButtonSource::threshold(
+                    AxisSource1D::stick_axis(GamepadStick::Left, Axis::X),
+                    Hysteresis::new(0.7, 0.3),
+                ),
+            ])),
+        ));
+    });
+
+    handle(&mut raw, &mut map, key(KeyCode::ControlLeft, true, 1));
+    handle(&mut raw, &mut map, gamepad_axis(GamepadAxisKind::LeftStickX, 1.0, 2));
+    handle(&mut raw, &mut map, key(KeyCode::ControlLeft, false, 3));
+    handle(&mut raw, &mut map, gamepad_axis(GamepadAxisKind::LeftStickX, 0.0, 4));
+    handle(&mut raw, &mut map, gamepad_axis(GamepadAxisKind::LeftStickX, 0.5, 5));
+    handle(&mut raw, &mut map, key(KeyCode::ControlLeft, true, 6));
+    handle(&mut raw, &mut map, key(KeyCode::S, true, 7));
+    map.tick(Duration::from_millis(8), Duration::from_millis(1));
+
+    assert!(!map.save_pressed());
+    assert!(map.events().next().is_none());
+}
+
+#[test]
+fn gated_trigger_binding_still_samples_threshold_source() {
+    let mut raw = InputState::new();
+    let mut map = InputMap::<Action>::new(|m| {
+        m.throttle().bind(TriggerBinding::with_options(
+            ButtonSource::threshold(
+                AxisSource1D::stick_axis(GamepadStick::Left, Axis::X),
+                Hysteresis::new(0.7, 0.3),
+            ),
+            TriggerOptions::default(),
+            BindingOptions::default().preconditions(Preconditions::all([KeyCode::ControlLeft])),
+        ));
+    });
+
+    handle(&mut raw, &mut map, key(KeyCode::ControlLeft, true, 1));
+    handle(&mut raw, &mut map, gamepad_axis(GamepadAxisKind::LeftStickX, 1.0, 2));
+    map.tick(Duration::from_millis(3), Duration::from_millis(1));
+    assert_eq!(map.throttle(), 1.0);
+
+    handle(&mut raw, &mut map, key(KeyCode::ControlLeft, false, 4));
+    handle(&mut raw, &mut map, gamepad_axis(GamepadAxisKind::LeftStickX, 0.0, 5));
+    handle(&mut raw, &mut map, gamepad_axis(GamepadAxisKind::LeftStickX, 0.5, 6));
+    handle(&mut raw, &mut map, key(KeyCode::ControlLeft, true, 7));
+    map.tick(Duration::from_millis(8), Duration::from_millis(1));
+
+    assert_eq!(map.throttle(), 0.0);
+}
+
+#[test]
 fn continuous_precondition_gates_delta_binding() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
         m.look().bind(DeltaBinding2D::with_options(
             DeltaSource2D::MouseDelta,
             DeltaOptions2D::default(),
-            BindingOptions::default().preconditions(Preconditions::all([Mouse(MouseButton::Right)])),
+            BindingOptions::default().preconditions(Preconditions::all([MouseButton::Right])),
         ));
     });
 
@@ -178,11 +270,11 @@ fn multiple_preconditioned_bindings_express_or() {
         m.save()
             .bind(ButtonBinding::with_options(
                 ButtonPattern::press(Key(KeyCode::S)),
-                ButtonBindingOptions::default().preconditions(Preconditions::all([Key(KeyCode::ControlLeft)])),
+                ButtonBindingOptions::default().preconditions(Preconditions::all([KeyCode::ControlLeft])),
             ))
             .bind(ButtonBinding::with_options(
                 ButtonPattern::press(Key(KeyCode::S)),
-                ButtonBindingOptions::default().preconditions(Preconditions::all([Key(KeyCode::ShiftLeft)])),
+                ButtonBindingOptions::default().preconditions(Preconditions::all([KeyCode::ShiftLeft])),
             ));
     });
 
@@ -223,7 +315,10 @@ fn higher_priority_button_binding_events_are_published_first() {
         .map(|event| match event {
             ActionEvent::LowPriority { .. } => "low",
             ActionEvent::HighPriority { .. } => "high",
-            ActionEvent::Save { .. } | ActionEvent::Look { .. } | ActionEvent::Steering { .. } => "other",
+            ActionEvent::Save { .. }
+            | ActionEvent::Look { .. }
+            | ActionEvent::Steering { .. }
+            | ActionEvent::Throttle { .. } => "other",
         })
         .collect();
     assert_eq!(names, ["high", "low"]);
@@ -254,11 +349,102 @@ fn higher_priority_continuous_binding_wins_value_ties() {
 }
 
 #[test]
-fn per_step_button_sources_are_rejected_as_preconditions() {
-    assert!(
-        std::panic::catch_unwind(|| {
-            Preconditions::all([ButtonSource::per_step(DeltaSource1D::ScrollAxis(Axis::Y), 1.0)]);
-        })
-        .is_err()
-    );
+fn discrete_precondition_release_deactivates_while_trigger_held() {
+    let mut raw = InputState::new();
+    let mut map = InputMap::<Action>::new(|m| {
+        m.save().bind(ButtonBinding::with_options(
+            ButtonPattern::press(Key(KeyCode::S)),
+            ButtonBindingOptions::default().preconditions(Preconditions::all([KeyCode::ControlLeft])),
+        ));
+    });
+
+    handle(&mut raw, &mut map, key(KeyCode::ControlLeft, true, 1));
+    handle(&mut raw, &mut map, key(KeyCode::S, true, 2));
+    map.tick(Duration::from_millis(3), Duration::from_millis(1));
+    assert!(map.save_pressed());
+
+    handle(&mut raw, &mut map, key(KeyCode::ControlLeft, false, 4));
+    map.tick(Duration::from_millis(5), Duration::from_millis(1));
+    assert!(!map.save());
+    assert!(!map.save_pressed());
+    assert!(matches!(
+        map.events().next(),
+        Some(ActionEvent::Save { phase: Phase::Deactivated, timestamp })
+            if *timestamp == Duration::from_millis(4)
+    ));
+}
+
+#[test]
+fn continuous_precondition_release_resolves_neutral_while_input_active() {
+    let mut raw = InputState::new();
+    let mut map = InputMap::<Action>::new(|m| {
+        m.look().bind(DeltaBinding2D::with_options(
+            DeltaSource2D::MouseDelta,
+            DeltaOptions2D::default(),
+            BindingOptions::default().preconditions(Preconditions::all([MouseButton::Right])),
+        ));
+    });
+
+    handle(&mut raw, &mut map, mouse_button(MouseButton::Right, true, 1));
+    handle(&mut raw, &mut map, motion(4.0, -2.0, 2));
+    map.tick(Duration::from_millis(3), Duration::from_millis(1));
+    assert_eq!(map.look(), [4.0, -2.0]);
+
+    handle(&mut raw, &mut map, mouse_button(MouseButton::Right, false, 4));
+    handle(&mut raw, &mut map, motion(1.0, 1.0, 5));
+    map.tick(Duration::from_millis(6), Duration::from_millis(1));
+    assert_eq!(map.look(), [0.0, 0.0]);
+    assert!(map.events().next().is_none());
+}
+
+#[test]
+fn same_action_higher_priority_binding_keeps_action_active_when_lower_precondition_remains() {
+    let mut raw = InputState::new();
+    let mut map = InputMap::<Action>::new(|m| {
+        m.save()
+            .bind(ButtonBinding::with_options(
+                ButtonPattern::press(Key(KeyCode::S)),
+                ButtonBindingOptions::default()
+                    .priority(-10)
+                    .preconditions(Preconditions::all([KeyCode::ShiftLeft])),
+            ))
+            .bind(ButtonBinding::with_options(
+                ButtonPattern::press(Key(KeyCode::S)),
+                ButtonBindingOptions::default()
+                    .priority(10)
+                    .preconditions(Preconditions::all([KeyCode::ControlLeft])),
+            ));
+    });
+
+    handle(&mut raw, &mut map, key(KeyCode::ControlLeft, true, 1));
+    handle(&mut raw, &mut map, key(KeyCode::ShiftLeft, true, 2));
+    handle(&mut raw, &mut map, key(KeyCode::S, true, 3));
+    map.tick(Duration::from_millis(4), Duration::from_millis(1));
+    assert!(map.save());
+    assert!(map.save_pressed());
+    let events: Vec<_> = map.events().collect();
+    assert_eq!(events.len(), 1);
+    assert!(matches!(
+        events[0],
+        ActionEvent::Save { phase: Phase::Activated, timestamp }
+            if *timestamp == Duration::from_millis(3)
+    ));
+
+    handle(&mut raw, &mut map, key(KeyCode::ControlLeft, false, 5));
+    map.tick(Duration::from_millis(6), Duration::from_millis(1));
+    assert!(map.save());
+    assert!(!map.save_pressed());
+    assert!(map.events().next().is_none());
+
+    handle(&mut raw, &mut map, key(KeyCode::ShiftLeft, false, 7));
+    map.tick(Duration::from_millis(8), Duration::from_millis(1));
+    assert!(!map.save());
+    assert!(!map.save_pressed());
+    let events: Vec<_> = map.events().collect();
+    assert_eq!(events.len(), 1);
+    assert!(matches!(
+        events[0],
+        ActionEvent::Save { phase: Phase::Deactivated, timestamp }
+            if *timestamp == Duration::from_millis(7)
+    ));
 }

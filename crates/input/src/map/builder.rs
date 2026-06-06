@@ -9,48 +9,75 @@ use super::{InputMap, same_action};
 
 pub struct MapBuilder<'a, A: InputActions> {
     pub(super) map: &'a mut InputMap<A>,
+    next_button_order: usize,
 }
 impl<'a, A: InputActions> MapBuilder<'a, A> {
+    pub(super) fn new(map: &'a mut InputMap<A>) -> Self {
+        Self {
+            map,
+            next_button_order: 0,
+        }
+    }
     pub fn button(
         &mut self,
         action: A,
     ) -> ButtonActionBuilder<'_, A> {
-        ButtonActionBuilder { map: self.map, action }
+        ButtonActionBuilder {
+            map: self.map,
+            next_button_order: &mut self.next_button_order,
+            action,
+        }
     }
     pub fn trigger(
         &mut self,
         action: A,
     ) -> TriggerActionBuilder<'_, A> {
-        TriggerActionBuilder { map: self.map, action }
+        TriggerActionBuilder {
+            map: self.map,
+            action,
+        }
     }
     pub fn axis1d(
         &mut self,
         action: A,
     ) -> Axis1DActionBuilder<'_, A> {
-        Axis1DActionBuilder { map: self.map, action }
+        Axis1DActionBuilder {
+            map: self.map,
+            action,
+        }
     }
     pub fn axis2d(
         &mut self,
         action: A,
     ) -> Axis2DActionBuilder<'_, A> {
-        Axis2DActionBuilder { map: self.map, action }
+        Axis2DActionBuilder {
+            map: self.map,
+            action,
+        }
     }
     pub fn delta1d(
         &mut self,
         action: A,
     ) -> Delta1DActionBuilder<'_, A> {
-        Delta1DActionBuilder { map: self.map, action }
+        Delta1DActionBuilder {
+            map: self.map,
+            action,
+        }
     }
     pub fn delta2d(
         &mut self,
         action: A,
     ) -> Delta2DActionBuilder<'_, A> {
-        Delta2DActionBuilder { map: self.map, action }
+        Delta2DActionBuilder {
+            map: self.map,
+            action,
+        }
     }
 }
 
 pub struct ButtonActionBuilder<'a, A: InputActions> {
     map: &'a mut InputMap<A>,
+    next_button_order: &'a mut usize,
     action: A,
 }
 impl<'a, A: InputActions> ButtonActionBuilder<'a, A> {
@@ -65,8 +92,8 @@ impl<'a, A: InputActions> ButtonActionBuilder<'a, A> {
             .find(|cfg| same_action(cfg.action, self.action))
         {
             let mut binding = ButtonBindingRuntime::from(binding.into());
-            binding.set_declaration_order(self.map.next_button_order);
-            self.map.next_button_order += 1;
+            binding.set_declaration_order(*self.next_button_order);
+            *self.next_button_order += 1;
             cfg.bindings.push(binding);
         }
         self

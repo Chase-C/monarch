@@ -1,18 +1,22 @@
 use crate::state::InputState;
 
-use super::button::{ButtonSource, ButtonSourceState};
+use super::button::{ButtonSourceState, SustainedButtonSource};
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Preconditions {
-    sources: Vec<ButtonSource>,
+    sources: Vec<SustainedButtonSource>,
 }
 impl Preconditions {
-    pub fn all<I: IntoIterator<Item = ButtonSource>>(sources: I) -> Self {
-        let sources: Vec<_> = sources.into_iter().collect();
-        assert!(sources.iter().all(ButtonSource::is_sustained));
-        Self { sources }
+    pub fn all<I, S>(sources: I) -> Self
+    where
+        S: Into<SustainedButtonSource>,
+        I: IntoIterator<Item = S>,
+    {
+        Self {
+            sources: sources.into_iter().map(Into::into).collect(),
+        }
     }
-    pub fn sources(&self) -> &[ButtonSource] {
+    pub fn sources(&self) -> &[SustainedButtonSource] {
         &self.sources
     }
 }
@@ -98,7 +102,11 @@ impl PreconditionsRuntime {
         &mut self,
         state: &InputState,
     ) -> bool {
-        self.sources.iter_mut().all(|source| source.pressed(state))
+        let mut satisfied = true;
+        for source in &mut self.sources {
+            satisfied &= source.pressed(state);
+        }
+        satisfied
     }
 }
 impl From<Preconditions> for PreconditionsRuntime {

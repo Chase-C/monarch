@@ -164,7 +164,6 @@ pub struct InputMap<A: InputActions> {
     storage: A::Storage,
     buttons: Vec<ButtonActionConfig<A>>,
     button_order: Vec<ButtonBindingIndex>,
-    next_button_order: usize,
     triggers: Vec<TriggerActionConfig<A>>,
     axes1d: Vec<Axis1DActionConfig<A>>,
     axes2d: Vec<Axis2DActionConfig<A>>,
@@ -188,7 +187,6 @@ impl<A: InputActions> InputMap<A> {
                 .map(ButtonActionConfig::new)
                 .collect(),
             button_order: Vec::new(),
-            next_button_order: 0,
             triggers: A::variants()
                 .iter()
                 .copied()
@@ -223,7 +221,7 @@ impl<A: InputActions> InputMap<A> {
             pending: Vec::new(),
             public: Vec::new(),
         };
-        let mut builder = MapBuilder { map: &mut map };
+        let mut builder = MapBuilder::new(&mut map);
         f(&mut builder);
         map.rebuild_button_order();
         map

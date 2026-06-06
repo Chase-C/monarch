@@ -14,7 +14,8 @@ pub use bindings::{
     Axis, AxisBinding1D, AxisBinding2D, AxisClamp2D, AxisCurve, AxisOptions1D, AxisOptions2D, AxisSource1D,
     AxisSource2D, BindingOptions, ButtonBinding, ButtonBindingOptions, ButtonPattern, ButtonSource, DeadZone2D,
     DeltaBinding1D, DeltaBinding2D, DeltaOptions1D, DeltaOptions2D, DeltaSource1D, DeltaSource2D, Gamepad, Hysteresis,
-    Key, Mouse, PerStepSource, Preconditions, StepSource, ThresholdSource, TriggerBinding, TriggerOptions,
+    Key, Mouse, PerStepSource, Preconditions, StepSource, SustainedButtonSource, ThresholdSource, TriggerBinding,
+    TriggerOptions,
     TriggerSource,
 };
 pub use event::{InputEvent, InputEventKind, InputSource};

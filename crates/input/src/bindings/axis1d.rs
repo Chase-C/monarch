@@ -251,10 +251,17 @@ impl AxisBinding1D {
         binding: DeltaBinding1D,
         value: AxisOptions1D,
     ) -> Self {
+        Self::differentiated_with_options(binding, value, BindingOptions::default())
+    }
+    pub fn differentiated_with_options(
+        binding: DeltaBinding1D,
+        value: AxisOptions1D,
+        options: BindingOptions,
+    ) -> Self {
         Self {
             kind: AxisBindingKind1D::Differentiated(Box::new(binding)),
             value,
-            options: BindingOptions::default(),
+            options,
         }
     }
     pub fn source(&self) -> &AxisSource1D {

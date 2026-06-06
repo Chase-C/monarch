@@ -267,10 +267,17 @@ impl DeltaBinding1D {
         binding: AxisBinding1D,
         value: DeltaOptions1D,
     ) -> Self {
+        Self::integrated_with_options(binding, value, BindingOptions::default())
+    }
+    pub fn integrated_with_options(
+        binding: AxisBinding1D,
+        value: DeltaOptions1D,
+        options: BindingOptions,
+    ) -> Self {
         Self {
             kind: DeltaBindingKind1D::Integrated(Box::new(binding)),
             value,
-            options: BindingOptions::default(),
+            options,
         }
     }
     pub fn source(&self) -> DeltaSource1D {
@@ -398,10 +405,17 @@ impl DeltaBinding2D {
         binding: AxisBinding2D,
         value: DeltaOptions2D,
     ) -> Self {
+        Self::integrated_with_options(binding, value, BindingOptions::default())
+    }
+    pub fn integrated_with_options(
+        binding: AxisBinding2D,
+        value: DeltaOptions2D,
+        options: BindingOptions,
+    ) -> Self {
         Self {
             kind: DeltaBindingKind2D::Integrated(Box::new(binding)),
             value,
-            options: BindingOptions::default(),
+            options,
         }
     }
     pub fn source(&self) -> DeltaSource2D {
