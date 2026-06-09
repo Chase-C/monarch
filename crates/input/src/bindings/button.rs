@@ -1,8 +1,8 @@
 use crate::bindings::axis::magnitude;
-use crate::bindings::axis1d::{AxisSource1D, AxisSourceState1D};
-use crate::bindings::axis2d::{AxisSource2D, AxisSourceState2D};
+use crate::bindings::axis1d::{AxisInput1D, AxisInputState1D, AxisSource1D};
+use crate::bindings::axis2d::{AxisInput2D, AxisInputState2D, AxisSource2D};
 use crate::bindings::delta::{DeltaFrame, DeltaSource1D, DeltaSource2D};
-use crate::bindings::trigger::{TriggerSource, TriggerSourceState};
+use crate::bindings::trigger::{TriggerInput, TriggerInputState, TriggerSource};
 use crate::physical::{GamepadButton, GamepadTrigger, KeyCode, MouseButton};
 use crate::state::InputState;
 
@@ -40,13 +40,13 @@ fn validate_hysteresis(
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ThresholdSource {
-    Trigger(TriggerSource),
-    Axis1D(AxisSource1D),
-    Axis2D(AxisSource2D),
+    Trigger(TriggerInput),
+    Axis1D(AxisInput1D),
+    Axis2D(AxisInput2D),
 }
 impl From<TriggerSource> for ThresholdSource {
     fn from(value: TriggerSource) -> Self {
-        Self::Trigger(value)
+        Self::Trigger(value.into())
     }
 }
 impl From<GamepadTrigger> for ThresholdSource {
@@ -56,11 +56,21 @@ impl From<GamepadTrigger> for ThresholdSource {
 }
 impl From<AxisSource1D> for ThresholdSource {
     fn from(value: AxisSource1D) -> Self {
+        Self::Axis1D(value.into())
+    }
+}
+impl From<AxisInput1D> for ThresholdSource {
+    fn from(value: AxisInput1D) -> Self {
         Self::Axis1D(value)
     }
 }
 impl From<AxisSource2D> for ThresholdSource {
     fn from(value: AxisSource2D) -> Self {
+        Self::Axis2D(value.into())
+    }
+}
+impl From<AxisInput2D> for ThresholdSource {
+    fn from(value: AxisInput2D) -> Self {
         Self::Axis2D(value)
     }
 }
@@ -352,9 +362,9 @@ impl From<ButtonSource> for ButtonInputState {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ThresholdSourceState {
-    Trigger(TriggerSourceState),
-    Axis1D(AxisSourceState1D),
-    Axis2D(AxisSourceState2D),
+    Trigger(TriggerInputState),
+    Axis1D(AxisInputState1D),
+    Axis2D(AxisInputState2D),
 }
 impl ThresholdSourceState {
     fn magnitude(
@@ -371,9 +381,9 @@ impl ThresholdSourceState {
 impl From<ThresholdSource> for ThresholdSourceState {
     fn from(value: ThresholdSource) -> Self {
         match value {
-            ThresholdSource::Trigger(source) => Self::Trigger(TriggerSourceState::from(source)),
-            ThresholdSource::Axis1D(source) => Self::Axis1D(AxisSourceState1D::from(source)),
-            ThresholdSource::Axis2D(source) => Self::Axis2D(AxisSourceState2D::from(source)),
+            ThresholdSource::Trigger(source) => Self::Trigger(TriggerInputState::from(source)),
+            ThresholdSource::Axis1D(source) => Self::Axis1D(AxisInputState1D::from(source)),
+            ThresholdSource::Axis2D(source) => Self::Axis2D(AxisInputState2D::from(source)),
         }
     }
 }

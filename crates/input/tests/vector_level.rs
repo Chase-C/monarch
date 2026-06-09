@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use monarch_input::{
-    AxisBinding2D, AxisCurve, AxisOptions2D, AxisSource2D, DeadZone2D, GamepadAxisKind, GamepadId, GamepadStick,
-    InputActions, InputEvent, InputEventKind, InputMap, InputState, KeyCode, Phase,
+    AxisCurve, DeadZone2D, GamepadAxisKind, GamepadId, GamepadStick, InputActions, InputEvent, InputEventKind,
+    InputMap, InputState, KeyCode, Phase, stick, wasd,
 };
 
 #[derive(Copy, Clone, InputActions)]
@@ -48,7 +48,7 @@ fn handle(
 fn wasd_diagonal_updates_vector_component_and_magnitude_accessors() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.movement().bind(AxisSource2D::wasd());
+        m.movement().bind(wasd());
     });
 
     handle(&mut raw, &mut map, key(KeyCode::W, true));
@@ -68,10 +68,7 @@ fn wasd_diagonal_updates_vector_component_and_magnitude_accessors() {
 fn normalize_caps_wasd_diagonal_magnitude() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.movement().bind(AxisBinding2D::new(
-            AxisSource2D::wasd(),
-            AxisOptions2D::default().normalize(true),
-        ));
+        m.movement().bind(wasd().normalize());
     });
 
     handle(&mut raw, &mut map, key(KeyCode::W, true));
@@ -88,7 +85,7 @@ fn normalize_caps_wasd_diagonal_magnitude() {
 fn stick_binding_resolves_signed_x_y_values() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.movement().bind(AxisSource2D::stick(GamepadStick::Left));
+        m.movement().bind(stick(GamepadStick::Left));
     });
 
     handle(&mut raw, &mut map, axis(GamepadAxisKind::LeftStickX, -0.25));
@@ -102,7 +99,7 @@ fn stick_binding_resolves_signed_x_y_values() {
 fn custom_stick_binding_resolves_separate_x_y_axes() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.movement().bind(AxisSource2D::stick(GamepadStick::Other(7)));
+        m.movement().bind(stick(GamepadStick::Other(7)));
     });
 
     handle(&mut raw, &mut map, axis(GamepadAxisKind::OtherStickX(7), -0.25));
@@ -116,12 +113,11 @@ fn custom_stick_binding_resolves_separate_x_y_axes() {
 fn per_axis_dead_zone_curves_preserve_vector_direction() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.movement().bind(AxisBinding2D::new(
-            AxisSource2D::stick(GamepadStick::Left),
-            AxisOptions2D::default()
+        m.movement().bind(
+            stick(GamepadStick::Left)
                 .dead_zone(DeadZone2D::per_axis(0.0))
                 .curve(AxisCurve::Quadratic),
-        ));
+        );
     });
 
     handle(&mut raw, &mut map, axis(GamepadAxisKind::LeftStickX, 0.3));
@@ -137,8 +133,8 @@ fn vector_arbitration_uses_highest_magnitude_and_declaration_order_ties() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
         m.movement()
-            .bind(AxisSource2D::stick(GamepadStick::Left))
-            .bind(AxisSource2D::stick(GamepadStick::Right));
+            .bind(stick(GamepadStick::Left))
+            .bind(stick(GamepadStick::Right));
     });
 
     handle(&mut raw, &mut map, axis(GamepadAxisKind::LeftStickX, 0.4));
@@ -148,8 +144,8 @@ fn vector_arbitration_uses_highest_magnitude_and_declaration_order_ties() {
 
     let mut tied = InputMap::<Action>::new(|m| {
         m.movement()
-            .bind(AxisSource2D::stick(GamepadStick::Left))
-            .bind(AxisSource2D::stick(GamepadStick::Right));
+            .bind(stick(GamepadStick::Left))
+            .bind(stick(GamepadStick::Right));
     });
     handle(&mut raw, &mut tied, axis(GamepadAxisKind::LeftStickX, 0.5));
     handle(&mut raw, &mut tied, axis(GamepadAxisKind::RightStickX, -0.5));
@@ -161,10 +157,7 @@ fn vector_arbitration_uses_highest_magnitude_and_declaration_order_ties() {
 fn changed_events_use_tick_timestamps_and_euclidean_threshold() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.movement().bind(AxisBinding2D::new(
-            AxisSource2D::stick(GamepadStick::Left),
-            AxisOptions2D::default().threshold(0.25),
-        ));
+        m.movement().bind(stick(GamepadStick::Left).threshold(0.25));
     });
 
     handle(&mut raw, &mut map, axis(GamepadAxisKind::LeftStickX, 0.3));

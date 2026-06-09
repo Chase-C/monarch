@@ -27,59 +27,17 @@ note: required by a bound in `ButtonActionBuilder::<'a, A>::bind`
  86 |         binding: impl Into<ButtonBinding>,
     |                       ^^^^^^^^^^^^^^^^^^^ required by this bound in `ButtonActionBuilder::<'a, A>::bind`
 
-error[E0277]: the trait bound `TriggerSource: From<KeyCode>` is not satisfied
- --> tests/ui/bare_keycode_bind.rs:14:42
+error[E0599]: no variant or associated item named `axis` found for enum `AxisSource1D` in the current scope
+ --> tests/ui/bare_keycode_bind.rs:14:37
   |
  14 |         m.walk().bind(AxisSource1D::axis(KeyCode::D, KeyCode::A));
-    |                       ------------------ ^^^^^^^^^^ the trait `From<KeyCode>` is not implemented for `TriggerSource`
-    |                       |
-    |                       required by a bound introduced by this call
+    |                                     ^^^^ variant or associated item not found in `AxisSource1D`
     |
-help: the following other types implement trait `From<T>`
-   --> src/bindings/trigger.rs
-    |
-    | impl From<GamepadTrigger> for TriggerSource {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerSource` implements `From<monarch_input::GamepadTrigger>`
-...
-    | impl From<SustainedButtonInput> for TriggerSource {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerSource` implements `From<SustainedButtonInput>`
-...
-    | impl From<ButtonSource> for TriggerSource {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerSource` implements `From<ButtonSource>`
-    = note: required for `KeyCode` to implement `Into<TriggerSource>`
-note: required by a bound in `AxisSource1D::axis`
+note: if you're trying to build a new `AxisSource1D`, consider using `AxisSource1D::stick_axis` which returns `AxisSource1D`
    --> src/bindings/axis1d.rs
     |
-    |     pub fn axis(
-    |            ---- required by a bound in this associated function
-    |         pos: impl Into<TriggerSource>,
-    |                   ^^^^^^^^^^^^^^^^^^^ required by this bound in `AxisSource1D::axis`
-
-error[E0277]: the trait bound `TriggerSource: From<KeyCode>` is not satisfied
- --> tests/ui/bare_keycode_bind.rs:14:54
-  |
- 14 |         m.walk().bind(AxisSource1D::axis(KeyCode::D, KeyCode::A));
-    |                       ------------------             ^^^^^^^^^^ the trait `From<KeyCode>` is not implemented for `TriggerSource`
-    |                       |
-    |                       required by a bound introduced by this call
-    |
-help: the following other types implement trait `From<T>`
-   --> src/bindings/trigger.rs
-    |
-    | impl From<GamepadTrigger> for TriggerSource {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerSource` implements `From<monarch_input::GamepadTrigger>`
-...
-    | impl From<SustainedButtonInput> for TriggerSource {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerSource` implements `From<SustainedButtonInput>`
-...
-    | impl From<ButtonSource> for TriggerSource {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerSource` implements `From<ButtonSource>`
-    = note: required for `KeyCode` to implement `Into<TriggerSource>`
-note: required by a bound in `AxisSource1D::axis`
-   --> src/bindings/axis1d.rs
-    |
-    |     pub fn axis(
-    |            ---- required by a bound in this associated function
-    |         pos: impl Into<TriggerSource>,
-    |         neg: impl Into<TriggerSource>,
-    |                   ^^^^^^^^^^^^^^^^^^^ required by this bound in `AxisSource1D::axis`
+    | /     pub fn stick_axis(
+    | |         stick: GamepadStick,
+    | |         axis: Axis,
+    | |     ) -> Self {
+    | |_____________^

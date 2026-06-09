@@ -9,6 +9,9 @@ error[E0277]: the trait bound `AxisBinding2D: From<DeltaSource2D>` is not satisf
 help: the following other types implement trait `From<T>`
    --> src/bindings/axis2d.rs
     |
+    | impl From<AxisInput2D> for AxisBinding2D {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `AxisBinding2D` implements `From<AxisInput2D>`
+...
     | impl From<AxisSource2D> for AxisBinding2D {
     | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `AxisBinding2D` implements `From<AxisSource2D>`
 ...
@@ -24,27 +27,14 @@ note: required by a bound in `Axis2DActionBuilder::<'a, A>::bind`
     |         binding: impl Into<AxisBinding2D>,
     |                       ^^^^^^^^^^^^^^^^^^^ required by this bound in `Axis2DActionBuilder::<'a, A>::bind`
 
-error[E0277]: the trait bound `DeltaBinding2D: From<AxisSource2D>` is not satisfied
- --> tests/ui/cross_semantic_implicit_bind.rs:14:23
+error[E0599]: no variant or associated item named `wasd` found for enum `AxisSource2D` in the current scope
+ --> tests/ui/cross_semantic_implicit_bind.rs:14:37
   |
  14 |         m.look().bind(AxisSource2D::wasd());
-    |                  ---- ^^^^^^^^^^^^^^^^^^^^ the trait `From<AxisSource2D>` is not implemented for `DeltaBinding2D`
-    |                  |
-    |                  required by a bound introduced by this call
+    |                                     ^^^^ variant or associated item not found in `AxisSource2D`
     |
-help: the trait `From<AxisSource2D>` is not implemented for `DeltaBinding2D`
-      but trait `From<DeltaSource2D>` is implemented for it
-   --> src/bindings/delta.rs
+note: if you're trying to build a new `AxisSource2D`, consider using `AxisSource2D::stick` which returns `AxisSource2D`
+   --> src/bindings/axis2d.rs
     |
-    | impl From<DeltaSource2D> for DeltaBinding2D {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    = help: for that trait implementation, expected `DeltaSource2D`, found `AxisSource2D`
-    = note: required for `AxisSource2D` to implement `Into<DeltaBinding2D>`
-note: required by a bound in `Delta2DActionBuilder::<'a, A>::bind`
-   --> src/map/builder.rs
-    |
-    |     pub fn bind(
-    |            ---- required by a bound in this associated function
-    |         self,
-    |         binding: impl Into<DeltaBinding2D>,
-    |                       ^^^^^^^^^^^^^^^^^^^^ required by this bound in `Delta2DActionBuilder::<'a, A>::bind`
+    |     pub fn stick(stick: GamepadStick) -> Self {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

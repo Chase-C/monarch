@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use monarch_input::{
-    Axis, AxisBinding1D, AxisCurve, AxisOptions1D, AxisSource1D, GamepadAxisKind, GamepadId, GamepadStick,
-    GamepadTrigger, InputActions, InputEvent, InputEventKind, InputMap, InputState, KeyCode, Phase, TriggerSource, key,
+    Axis, AxisCurve, AxisInput1D, GamepadAxisKind, GamepadId, GamepadStick, GamepadTrigger, InputActions, InputEvent,
+    InputEventKind, InputMap, InputState, KeyCode, Phase, TriggerInput, key, stick_axis, trigger,
 };
 
 #[derive(Copy, Clone, InputActions)]
@@ -18,7 +18,7 @@ fn gamepad_stick_axis_updates_accessor_and_emits_changed_on_tick() {
     let gamepad = GamepadId(1);
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.steering().bind(AxisSource1D::stick_axis(GamepadStick::Left, Axis::X));
+        m.steering().bind(stick_axis(GamepadStick::Left, Axis::X));
     });
 
     let event = InputEvent {
@@ -43,7 +43,7 @@ fn gamepad_stick_axis_updates_accessor_and_emits_changed_on_tick() {
 fn composed_axis_source_resolves_positive_negative_and_neutral() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.steering().bind(AxisSource1D::axis(key(KeyCode::D), key(KeyCode::A)));
+        m.steering().bind(AxisInput1D::axis(key(KeyCode::D), key(KeyCode::A)));
     });
 
     let press_d = InputEvent {
@@ -97,7 +97,7 @@ fn button_and_trigger_sources_bind_to_axis_action_by_widening() {
     let gamepad = GamepadId(1);
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.steering().bind(key(KeyCode::D)).bind(GamepadTrigger::Left);
+        m.steering().bind(key(KeyCode::D)).bind(trigger(GamepadTrigger::Left));
     });
 
     let key = InputEvent {
@@ -140,16 +140,15 @@ fn axis_options_process_values_in_pipeline_order() {
     let gamepad = GamepadId(1);
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.steering().bind(AxisBinding1D::new(
-            AxisSource1D::stick_axis(GamepadStick::Left, Axis::X),
-            AxisOptions1D::default()
+        m.steering().bind(
+            stick_axis(GamepadStick::Left, Axis::X)
                 .dead_zone(0.1)
                 .outer_dead_zone(0.2)
                 .curve(AxisCurve::Quadratic)
                 .sensitivity(2.0)
                 .invert(true)
                 .clamp(-0.5..=0.25),
-        ));
+        );
     });
 
     let event = InputEvent {
@@ -170,10 +169,8 @@ fn axis_options_process_values_in_pipeline_order() {
     assert_eq!(map.steering(), -0.5);
 
     let mut clamped = InputMap::<Action>::new(|m| {
-        m.steering().bind(AxisBinding1D::new(
-            AxisSource1D::stick_axis(GamepadStick::Left, Axis::X),
-            AxisOptions1D::default().sensitivity(2.0),
-        ));
+        m.steering()
+            .bind(stick_axis(GamepadStick::Left, Axis::X).sensitivity(2.0));
     });
     clamped.handle(&event, &raw);
     clamped.tick(Duration::from_millis(3), Duration::from_millis(1));
@@ -186,8 +183,8 @@ fn axis_bindings_resolve_highest_abs_value_and_keep_declaration_order_ties() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
         m.steering()
-            .bind(AxisSource1D::stick_axis(GamepadStick::Left, Axis::X))
-            .bind(AxisSource1D::stick_axis(GamepadStick::Right, Axis::X));
+            .bind(stick_axis(GamepadStick::Left, Axis::X))
+            .bind(stick_axis(GamepadStick::Right, Axis::X));
     });
 
     for (axis, value) in [(GamepadAxisKind::LeftStickX, 0.4), (GamepadAxisKind::RightStickX, -0.8)] {
@@ -203,8 +200,8 @@ fn axis_bindings_resolve_highest_abs_value_and_keep_declaration_order_ties() {
 
     let mut tied = InputMap::<Action>::new(|m| {
         m.steering()
-            .bind(AxisSource1D::stick_axis(GamepadStick::Left, Axis::X))
-            .bind(AxisSource1D::stick_axis(GamepadStick::Right, Axis::X));
+            .bind(stick_axis(GamepadStick::Left, Axis::X))
+            .bind(stick_axis(GamepadStick::Right, Axis::X));
     });
     for (axis, value) in [(GamepadAxisKind::LeftStickX, 0.5), (GamepadAxisKind::RightStickX, -0.5)] {
         let event = InputEvent {
@@ -232,10 +229,8 @@ fn axis_changed_events_use_tick_timestamps_and_level_delta_threshold() {
     let gamepad = GamepadId(1);
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.steering().bind(AxisBinding1D::new(
-            AxisSource1D::stick_axis(GamepadStick::Left, Axis::X),
-            AxisOptions1D::default().threshold(0.25),
-        ));
+        m.steering()
+            .bind(stick_axis(GamepadStick::Left, Axis::X).threshold(0.25));
     });
 
     let first = InputEvent {
@@ -273,10 +268,8 @@ fn positive_half_rectifies_signed_axis_to_trigger_source() {
     let gamepad = GamepadId(1);
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.throttle().bind(TriggerSource::positive_half(AxisSource1D::stick_axis(
-            GamepadStick::Left,
-            Axis::X,
-        )));
+        m.throttle()
+            .bind(TriggerInput::positive_half(stick_axis(GamepadStick::Left, Axis::X)));
     });
 
     let negative = InputEvent {

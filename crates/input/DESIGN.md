@@ -158,23 +158,17 @@ let mut gameplay = InputMap::<Action>::new(|m| {
     m.fire()
         .bind(mouse_button(MouseButton::Left))
         .bind(SustainedButtonInput::threshold(
-            GamepadTrigger::Right,
+            trigger(GamepadTrigger::Right),
             Hysteresis::new(0.5, 0.4),
         ));
 
     m.throttle()
-        .bind(GamepadTrigger::Left)
+        .bind(trigger(GamepadTrigger::Left))
         .bind(key(KeyCode::W)); // Sustained button input -> Trigger widening
 
     m.movement()
-        .bind(AxisBinding2D::new(
-            AxisSource2D::wasd(),
-            AxisOptions2D::default().normalize(true),
-        ))
-        .bind(AxisBinding2D::new(
-            AxisSource2D::stick(GamepadStick::Left),
-            AxisOptions2D::default().dead_zone(DeadZone2D::radial(0.1)),
-        ));
+        .bind(wasd().normalize())
+        .bind(stick(GamepadStick::Left).dead_zone(DeadZone2D::radial(0.1)));
 
     m.look()
         .events(false)
@@ -183,10 +177,7 @@ let mut gameplay = InputMap::<Action>::new(|m| {
             DeltaOptions2D::default().sensitivity(2.0),
         ))
         .bind(DeltaBinding2D::integrated(
-            AxisBinding2D::new(
-                AxisSource2D::stick(GamepadStick::Right),
-                AxisOptions2D::default().dead_zone(DeadZone2D::radial(0.1)),
-            ),
+            stick(GamepadStick::Right).dead_zone(DeadZone2D::radial(0.1)),
             DeltaOptions2D::default(),
         ));
 });
@@ -637,9 +628,12 @@ Sources are split by physical character.
 | `ButtonSource` | binary | level | keys, mouse buttons, gamepad buttons |
 | `SustainedButtonInput` | binary | level | physical buttons, thresholded level sources |
 | `ButtonInput` | binary | level/delta | sustained or per-step button triggers |
-| `TriggerSource` | `[0, 1]` | level | gamepad triggers, widened buttons |
-| `AxisSource1D` | `[-1, 1]` | level | stick axes, composed positive/negative inputs |
-| `AxisSource2D` | `[-1, 1]` per axis | level | sticks, WASD, arrows |
+| `TriggerSource` | `[0, 1]` | level | physical gamepad trigger addresses |
+| `TriggerInput` | `[0, 1]` | level | triggers, widened buttons, rectified axes |
+| `AxisSource1D` | `[-1, 1]` | level | physical stick-axis addresses |
+| `AxisInput1D` | `[-1, 1]` | level | stick axes, widened trigger/buttons, positive/negative composition |
+| `AxisSource2D` | `[-1, 1]` per axis | level | physical stick addresses |
+| `AxisInput2D` | `[-1, 1]` per axis | level | sticks, scalar x/y composition, WASD, arrows |
 | `DeltaSource1D` | unbounded | delta | mouse axis, scroll axis |
 | `DeltaSource2D` | unbounded | delta | mouse motion, scroll vector |
 
@@ -652,14 +646,14 @@ Common constructors and helpers:
 | `gamepad_button(button)` | sustained gamepad-button source |
 | `SustainedButtonInput::threshold(source, hysteresis)` | sustained binary source from level-source magnitude |
 | `ButtonInput::per_step(source, threshold)` | momentary binary source from accumulated delta steps |
-| `TriggerSource::trigger(trigger)` | gamepad trigger |
-| `TriggerSource::positive_half(axis)` | rectified positive half of a signed axis |
-| `AxisSource1D::stick_axis(stick, axis)` | one signed stick axis |
-| `AxisSource1D::axis(pos, neg)` | signed axis from two trigger-like inputs |
-| `AxisSource2D::stick(stick)` | 2D gamepad stick |
-| `AxisSource2D::vector(x, y)` | 2D level vector from two 1D axes |
-| `AxisSource2D::wasd()` | `D/A` for X, `W/S` for Y |
-| `AxisSource2D::arrows()` | arrow-key movement |
+| `trigger(trigger)` | gamepad trigger input |
+| `TriggerInput::positive_half(axis)` | rectified positive half of a signed axis |
+| `stick_axis(stick, axis)` | one signed stick-axis input |
+| `AxisInput1D::axis(pos, neg)` | signed axis from two trigger-like inputs |
+| `stick(stick)` | 2D gamepad-stick input |
+| `AxisInput2D::vector(x, y)` | 2D level vector from two 1D axes |
+| `wasd()` | `D/A` for X, `W/S` for Y |
+| `arrows()` | arrow-key movement |
 | `DeltaSource1D::MouseAxis(axis)` | one mouse-motion axis |
 | `DeltaSource1D::ScrollAxis(axis)` | one scroll axis |
 | `DeltaSource1D::positive_half(source)` | rectified positive half of a 1D delta source |
@@ -704,7 +698,7 @@ need to inspect the family at runtime.
 Implicit widenings preserve semantics and expand range:
 
 ```text
-ButtonSource -> TriggerSource -> AxisSource1D
+SustainedButtonInput -> TriggerInput -> AxisInput1D
 ```
 
 A held button reads as `1.0` on a trigger and as a non-negative value on
@@ -716,7 +710,7 @@ cross semantic boundaries:
 
 | API | From | To | Meaning |
 |---|---|---|---|
-| `TriggerSource::positive_half(axis)` | `AxisSource1D` | `TriggerSource` | rectify signed axis to `[0, 1]` |
+| `TriggerInput::positive_half(axis)` | `AxisInput1D` | `TriggerInput` | rectify signed axis to `[0, 1]` |
 | `SustainedButtonInput::threshold(source, hysteresis)` | level source | `SustainedButtonInput` | hysteresis on magnitude |
 | `ButtonInput::per_step(source, threshold)` | delta source | `ButtonInput` | one binary edge per accumulated step |
 | `DeltaBinding1D::integrated(axis, options)` | level binding | delta binding | multiply sampled level by frame `dt` |
@@ -736,10 +730,7 @@ bounding from the outer delta options.
 ```rust
 // Stick as mouse-look displacement.
 DeltaBinding2D::integrated(
-    AxisBinding2D::new(
-        AxisSource2D::stick(GamepadStick::Right),
-        AxisOptions2D::default().dead_zone(DeadZone2D::radial(0.1)),
-    ),
+    stick(GamepadStick::Right).dead_zone(DeadZone2D::radial(0.1)).into(),
     DeltaOptions2D::default().sensitivity(0.5),
 )
 
@@ -805,9 +796,9 @@ Each action kind has one native binding descriptor.
 | Binding type | For action | Source family | Value options |
 |---|---|---|---|
 | `ButtonBinding` | `#[discrete]` | `ButtonPattern` | none |
-| `TriggerBinding` | `#[trigger]` | `TriggerSource` | `TriggerOptions` |
-| `AxisBinding1D` | `#[axis(level)]` | `AxisSource1D` | `AxisOptions1D` |
-| `AxisBinding2D` | `#[vector(level)]` | `AxisSource2D` | `AxisOptions2D` |
+| `TriggerBinding` | `#[trigger]` | `TriggerInput` | `TriggerOptions` |
+| `AxisBinding1D` | `#[axis(level)]` | `AxisInput1D` | `AxisOptions1D` |
+| `AxisBinding2D` | `#[vector(level)]` | `AxisInput2D` | `AxisOptions2D` |
 | `DeltaBinding1D` | `#[axis(delta)]` | `DeltaSource1D` or integrated `AxisBinding1D` | `DeltaOptions1D` |
 | `DeltaBinding2D` | `#[vector(delta)]` | `DeltaSource2D` or integrated `AxisBinding2D` | `DeltaOptions2D` |
 
@@ -818,7 +809,7 @@ default options, so common defaults stay concise:
 m.jump().bind(key(KeyCode::Space));
 
 m.throttle()
-    .bind(GamepadTrigger::Left)
+    .bind(trigger(GamepadTrigger::Left))
     .bind(key(KeyCode::W)); // SustainedButtonInput widens to TriggerBinding
 ```
 
@@ -846,14 +837,14 @@ pub struct TriggerBinding { /* private fields */ }
 pub struct AxisBinding2D { /* private fields */ }
 
 impl TriggerBinding {
-    pub fn new(source: impl Into<TriggerSource>, value: TriggerOptions) -> Self;
+    pub fn new(input: impl Into<TriggerInput>, value: TriggerOptions) -> Self;
     pub fn with_options(
-        source: impl Into<TriggerSource>,
+        input: impl Into<TriggerInput>,
         value: TriggerOptions,
         options: BindingOptions,
     ) -> Self;
 
-    pub fn source(&self) -> &TriggerSource;
+    pub fn input(&self) -> &TriggerInput;
     pub fn value(&self) -> &TriggerOptions;
     pub fn options(&self) -> &BindingOptions;
 }
@@ -863,6 +854,13 @@ Each continuous binding has a concise `new(source, value_options)`
 constructor with default `BindingOptions`, plus an explicit
 `with_options(source, value_options, binding_options)` constructor when
 preconditions or priority are needed.
+
+For `TriggerBinding`, `AxisBinding1D`, and `AxisBinding2D`, the
+`value_options` argument is authoritative. If the input was already
+configured with fluent value modifiers, `new` and `with_options` replace
+those input-owned options instead of merging them. Configure value
+processing either on the input and bind it directly, or pass the desired
+options to the binding constructor.
 
 Per-action `.bind()` accepts only the matching binding descriptor family,
 so mismatched action families fail to compile in the static path.
@@ -1103,7 +1101,7 @@ threshold `0.01`. `AxisOptions2D::normalize` defaults to `false`.
 For 2D axes, `normalize` caps vector magnitude at `1.0` while preserving
 direction. Vectors with magnitude at or below `1.0` are unchanged.
 
-`AxisSource2D::wasd()` and `AxisSource2D::arrows()` do not normalize
+`wasd()` and `arrows()` do not normalize
 implicitly. Without `AxisOptions2D::default().normalize(true)`, diagonal
 input such as W+D produces `[1.0, 1.0]`.
 
@@ -1709,7 +1707,7 @@ impl ListenFilter {
 
 `for_action_native` accepts families that bind directly to the action.
 `for_action_with_conversions` also accepts common families that can be
-converted with widening, `TriggerSource::positive_half(...)`,
+converted with widening, `TriggerInput::positive_half(...)`,
 `DeltaBinding*::integrated(...)`, or `AxisBinding*::differentiated(...)`.
 The settings UI remains responsible for choosing the converted binding
 descriptor.

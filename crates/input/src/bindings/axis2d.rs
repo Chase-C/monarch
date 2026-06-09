@@ -6,10 +6,10 @@ use crate::physical::{GamepadStick, KeyCode};
 use crate::state::InputState;
 
 use super::axis::{Axis, assert_dead_zone, magnitude, stick_axis_kind, validate_axis_dead_zones};
-use super::axis1d::{AxisSource1D, AxisSourceState1D};
+use super::axis1d::{AxisInput1D, AxisInputState1D};
 use super::button::key;
 use super::delta::{DeltaBinding2D, DeltaBindingRuntime2D, DeltaFrame};
-use super::{BindingOptions, BindingOptionsRuntime};
+use super::{BindingOptions, BindingOptionsRuntime, Preconditions};
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub enum DeadZone2D {
@@ -188,47 +188,179 @@ impl AxisOptions2D {
 #[derive(Debug, Clone, PartialEq)]
 pub enum AxisSource2D {
     Stick(GamepadStick),
-    Vector { x: AxisSource1D, y: AxisSource1D },
 }
 impl AxisSource2D {
     pub fn stick(stick: GamepadStick) -> Self {
         Self::Stick(stick)
     }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum AxisInputKind2D {
+    Source(AxisSource2D),
+    Vector { x: AxisInput1D, y: AxisInput1D },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AxisInput2D {
+    kind: AxisInputKind2D,
+    value: AxisOptions2D,
+}
+impl AxisInput2D {
+    pub fn new(source: impl Into<AxisSource2D>) -> Self {
+        Self {
+            kind: AxisInputKind2D::Source(source.into()),
+            value: AxisOptions2D::default(),
+        }
+    }
     pub fn vector(
-        x: impl Into<AxisSource1D>,
-        y: impl Into<AxisSource1D>,
+        x: impl Into<AxisInput1D>,
+        y: impl Into<AxisInput1D>,
     ) -> Self {
-        Self::Vector {
-            x: x.into(),
-            y: y.into(),
+        Self {
+            kind: AxisInputKind2D::Vector {
+                x: x.into(),
+                y: y.into(),
+            },
+            value: AxisOptions2D::default(),
         }
     }
     pub fn wasd() -> Self {
         Self::vector(
-            AxisSource1D::axis(key(KeyCode::D), key(KeyCode::A)),
-            AxisSource1D::axis(key(KeyCode::W), key(KeyCode::S)),
+            AxisInput1D::axis(key(KeyCode::D), key(KeyCode::A)),
+            AxisInput1D::axis(key(KeyCode::W), key(KeyCode::S)),
         )
     }
     pub fn arrows() -> Self {
         Self::vector(
-            AxisSource1D::axis(key(KeyCode::ArrowRight), key(KeyCode::ArrowLeft)),
-            AxisSource1D::axis(key(KeyCode::ArrowUp), key(KeyCode::ArrowDown)),
+            AxisInput1D::axis(key(KeyCode::ArrowRight), key(KeyCode::ArrowLeft)),
+            AxisInput1D::axis(key(KeyCode::ArrowUp), key(KeyCode::ArrowDown)),
         )
     }
+    fn with_value(
+        mut self,
+        value: AxisOptions2D,
+    ) -> Self {
+        self.value = value;
+        self
+    }
+    pub fn dead_zone(
+        mut self,
+        value: DeadZone2D,
+    ) -> Self {
+        self.value = self.value.dead_zone(value);
+        self
+    }
+    pub fn outer_dead_zone(
+        mut self,
+        value: f32,
+    ) -> Self {
+        self.value = self.value.outer_dead_zone(value);
+        self
+    }
+    pub fn curve(
+        mut self,
+        curve: AxisCurve,
+    ) -> Self {
+        self.value = self.value.curve(curve);
+        self
+    }
+    pub fn sensitivity(
+        mut self,
+        sensitivity: f32,
+    ) -> Self {
+        self.value = self.value.sensitivity(sensitivity);
+        self
+    }
+    pub fn invert_x(
+        mut self,
+        invert: bool,
+    ) -> Self {
+        self.value = self.value.invert_x(invert);
+        self
+    }
+    pub fn invert_y(
+        mut self,
+        invert: bool,
+    ) -> Self {
+        self.value = self.value.invert_y(invert);
+        self
+    }
+    pub fn clamp(
+        mut self,
+        clamp: AxisClamp2D,
+    ) -> Self {
+        self.value = self.value.clamp(clamp);
+        self
+    }
+    pub fn normalize(mut self) -> Self {
+        self.value = self.value.normalize(true);
+        self
+    }
+    pub fn threshold(
+        mut self,
+        threshold: f32,
+    ) -> Self {
+        self.value = self.value.threshold(threshold);
+        self
+    }
+    pub fn when(
+        self,
+        preconditions: impl Into<Preconditions>,
+    ) -> AxisBinding2D {
+        AxisBinding2D::from(self).when(preconditions)
+    }
+    pub fn priority(
+        self,
+        priority: i32,
+    ) -> AxisBinding2D {
+        AxisBinding2D::from(self).priority(priority)
+    }
+    pub fn kind(&self) -> &AxisInputKind2D {
+        &self.kind
+    }
+    pub fn value(&self) -> &AxisOptions2D {
+        &self.value
+    }
+}
+impl From<AxisSource2D> for AxisInput2D {
+    fn from(value: AxisSource2D) -> Self {
+        Self::new(value)
+    }
+}
+impl From<GamepadStick> for AxisInput2D {
+    fn from(value: GamepadStick) -> Self {
+        Self::new(value)
+    }
+}
+pub fn stick(stick: GamepadStick) -> AxisInput2D {
+    AxisInput2D::new(stick)
+}
+pub fn wasd() -> AxisInput2D {
+    AxisInput2D::wasd()
+}
+pub fn arrows() -> AxisInput2D {
+    AxisInput2D::arrows()
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum AxisSourceState2D {
-    Stick(GamepadStick),
-    Vector { x: AxisSourceState1D, y: AxisSourceState1D },
+pub(crate) enum AxisInputStateKind2D {
+    Source(AxisSource2D),
+    Vector { x: AxisInputState1D, y: AxisInputState1D },
 }
-impl AxisSourceState2D {
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct AxisInputState2D {
+    kind: AxisInputStateKind2D,
+    value: AxisOptions2D,
+}
+impl AxisInputState2D {
     pub(crate) fn value(
         &mut self,
         state: &InputState,
     ) -> [f32; 2] {
-        match self {
-            Self::Stick(stick) => [
+        let raw = match &mut self.kind {
+            AxisInputStateKind2D::Source(AxisSource2D::Stick(stick)) => [
                 state
                     .gamepad_axis_signed_any(stick_axis_kind(*stick, Axis::X))
                     .clamp(-1.0, 1.0),
@@ -236,53 +368,57 @@ impl AxisSourceState2D {
                     .gamepad_axis_signed_any(stick_axis_kind(*stick, Axis::Y))
                     .clamp(-1.0, 1.0),
             ],
-            Self::Vector { x, y } => [x.value(state), y.value(state)],
-        }
+            AxisInputStateKind2D::Vector { x, y } => [x.value(state), y.value(state)],
+        };
+        self.value.process(raw)
     }
 }
-impl From<AxisSource2D> for AxisSourceState2D {
-    fn from(value: AxisSource2D) -> Self {
-        match value {
-            AxisSource2D::Stick(stick) => Self::Stick(stick),
-            AxisSource2D::Vector { x, y } => Self::Vector {
-                x: AxisSourceState1D::from(x),
-                y: AxisSourceState1D::from(y),
+impl From<AxisInput2D> for AxisInputState2D {
+    fn from(value: AxisInput2D) -> Self {
+        let kind = match value.kind {
+            AxisInputKind2D::Source(source) => AxisInputStateKind2D::Source(source),
+            AxisInputKind2D::Vector { x, y } => AxisInputStateKind2D::Vector {
+                x: AxisInputState1D::from(x),
+                y: AxisInputState1D::from(y),
             },
+        };
+        Self {
+            kind,
+            value: value.value,
         }
     }
 }
-
 #[derive(Debug, Clone, PartialEq)]
 enum AxisBindingKind2D {
-    Source(AxisSource2D),
-    Differentiated(Box<DeltaBinding2D>),
+    Input(AxisInput2D),
+    Differentiated {
+        binding: Box<DeltaBinding2D>,
+        value: AxisOptions2D,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AxisBinding2D {
     kind: AxisBindingKind2D,
-    value: AxisOptions2D,
     options: BindingOptions,
 }
 impl AxisBinding2D {
     pub fn new(
-        source: impl Into<AxisSource2D>,
+        source: impl Into<AxisInput2D>,
         value: AxisOptions2D,
     ) -> Self {
         Self {
-            kind: AxisBindingKind2D::Source(source.into()),
-            value,
+            kind: AxisBindingKind2D::Input(source.into().with_value(value)),
             options: BindingOptions::default(),
         }
     }
     pub fn with_options(
-        source: impl Into<AxisSource2D>,
+        source: impl Into<AxisInput2D>,
         value: AxisOptions2D,
         options: BindingOptions,
     ) -> Self {
         Self {
-            kind: AxisBindingKind2D::Source(source.into()),
-            value,
+            kind: AxisBindingKind2D::Input(source.into().with_value(value)),
             options,
         }
     }
@@ -298,22 +434,41 @@ impl AxisBinding2D {
         options: BindingOptions,
     ) -> Self {
         Self {
-            kind: AxisBindingKind2D::Differentiated(Box::new(binding)),
-            value,
+            kind: AxisBindingKind2D::Differentiated {
+                binding: Box::new(binding),
+                value,
+            },
             options,
         }
     }
-    pub fn source(&self) -> &AxisSource2D {
+    pub fn input(&self) -> &AxisInput2D {
         match &self.kind {
-            AxisBindingKind2D::Source(source) => source,
-            AxisBindingKind2D::Differentiated(_) => panic!("differentiated axis binding has no axis source"),
+            AxisBindingKind2D::Input(input) => input,
+            AxisBindingKind2D::Differentiated { .. } => panic!("differentiated axis binding has no axis input"),
         }
     }
     pub fn value(&self) -> &AxisOptions2D {
-        &self.value
+        match &self.kind {
+            AxisBindingKind2D::Input(input) => input.value(),
+            AxisBindingKind2D::Differentiated { value, .. } => value,
+        }
     }
     pub fn options(&self) -> &BindingOptions {
         &self.options
+    }
+    pub fn when(
+        mut self,
+        preconditions: impl Into<Preconditions>,
+    ) -> Self {
+        self.options = self.options.preconditions(preconditions.into());
+        self
+    }
+    pub fn priority(
+        mut self,
+        priority: i32,
+    ) -> Self {
+        self.options = self.options.priority(priority);
+        self
     }
 }
 #[derive(Debug, Clone, PartialEq)]
@@ -325,27 +480,25 @@ pub(crate) struct AxisBindingRuntime2D {
 
 #[derive(Debug, Clone, PartialEq)]
 enum AxisBindingRuntimeKind2D {
-    Source {
-        source: AxisSourceState2D,
-        sampled: [f32; 2],
-    },
+    Input { input: AxisInputState2D, sampled: [f32; 2] },
     Differentiated(Box<DeltaBindingRuntime2D>),
 }
 
 impl From<AxisBinding2D> for AxisBindingRuntime2D {
     fn from(binding: AxisBinding2D) -> Self {
+        let value = *binding.value();
         let kind = match binding.kind {
-            AxisBindingKind2D::Source(source) => AxisBindingRuntimeKind2D::Source {
-                source: AxisSourceState2D::from(source),
+            AxisBindingKind2D::Input(input) => AxisBindingRuntimeKind2D::Input {
+                input: AxisInputState2D::from(input),
                 sampled: [0.0, 0.0],
             },
-            AxisBindingKind2D::Differentiated(binding) => {
+            AxisBindingKind2D::Differentiated { binding, .. } => {
                 AxisBindingRuntimeKind2D::Differentiated(Box::new(DeltaBindingRuntime2D::from(*binding)))
             },
         };
         Self {
             kind,
-            value: binding.value,
+            value,
             options: BindingOptionsRuntime::from(binding.options),
         }
     }
@@ -358,7 +511,7 @@ impl AxisBindingRuntime2D {
     ) {
         self.options.sample(state);
         match &mut self.kind {
-            AxisBindingRuntimeKind2D::Source { source, sampled } => *sampled = source.value(state),
+            AxisBindingRuntimeKind2D::Input { input, sampled } => *sampled = input.value(state),
             AxisBindingRuntimeKind2D::Differentiated(binding) => binding.sample(state),
         }
     }
@@ -379,24 +532,31 @@ impl AxisBindingRuntime2D {
         if !self.options.satisfied() {
             return [0.0, 0.0];
         }
-        let value = match &self.kind {
-            AxisBindingRuntimeKind2D::Source { sampled, .. } => *sampled,
+        match &self.kind {
+            AxisBindingRuntimeKind2D::Input { sampled, .. } => *sampled,
             AxisBindingRuntimeKind2D::Differentiated(binding) => {
                 if dt == Duration::ZERO {
                     return [0.0, 0.0];
                 }
                 let value = binding.resolve(delta, dt);
                 let seconds = dt.as_secs_f32();
-                [value[0] / seconds, value[1] / seconds]
+                self.value.process([value[0] / seconds, value[1] / seconds])
             },
-        };
-        self.value.process(value)
+        }
     }
 }
 
+impl From<AxisInput2D> for AxisBinding2D {
+    fn from(value: AxisInput2D) -> Self {
+        Self {
+            kind: AxisBindingKind2D::Input(value),
+            options: BindingOptions::default(),
+        }
+    }
+}
 impl From<AxisSource2D> for AxisBinding2D {
     fn from(value: AxisSource2D) -> Self {
-        Self::new(value, AxisOptions2D::default())
+        Self::from(AxisInput2D::from(value))
     }
 }
 impl From<GamepadStick> for AxisSource2D {
@@ -406,7 +566,7 @@ impl From<GamepadStick> for AxisSource2D {
 }
 impl From<GamepadStick> for AxisBinding2D {
     fn from(value: GamepadStick) -> Self {
-        Self::from(AxisSource2D::from(value))
+        Self::from(AxisInput2D::from(value))
     }
 }
 

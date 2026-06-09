@@ -10,9 +10,11 @@ mod trigger;
 pub use axis::Axis;
 pub(crate) use axis::magnitude;
 pub(crate) use axis1d::AxisBindingRuntime1D;
-pub use axis1d::{AxisBinding1D, AxisOptions1D, AxisSource1D};
+pub use axis1d::{AxisBinding1D, AxisInput1D, AxisOptions1D, AxisSource1D, stick_axis};
 pub(crate) use axis2d::AxisBindingRuntime2D;
-pub use axis2d::{AxisBinding2D, AxisClamp2D, AxisOptions2D, AxisSource2D, DeadZone2D};
+pub use axis2d::{
+    AxisBinding2D, AxisClamp2D, AxisInput2D, AxisOptions2D, AxisSource2D, DeadZone2D, arrows, stick, wasd,
+};
 pub(crate) use button::ButtonBindingRuntime;
 pub use button::{
     ButtonBinding, ButtonInput, ButtonPattern, ButtonSource, Hysteresis, PerStepSource, StepSource,
@@ -24,4 +26,4 @@ pub(crate) use delta::{DeltaBindingRuntime1D, DeltaBindingRuntime2D, DeltaFrame}
 pub(crate) use options::BindingOptionsRuntime;
 pub use options::{BindingOptions, ButtonBindingOptions, Preconditions};
 pub(crate) use trigger::TriggerBindingRuntime;
-pub use trigger::{TriggerBinding, TriggerOptions, TriggerSource};
+pub use trigger::{TriggerBinding, TriggerInput, TriggerOptions, TriggerSource, trigger};

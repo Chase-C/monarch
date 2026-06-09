@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use monarch_input::{
     GamepadAxisKind, GamepadId, GamepadTrigger, InputActions, InputEvent, InputEventKind, InputMap, InputState,
-    KeyCode, Phase, TriggerBinding, TriggerOptions, key,
+    KeyCode, Phase, TriggerOptions, key, trigger,
 };
 
 #[derive(Copy, Clone, InputActions)]
@@ -19,7 +19,7 @@ fn gamepad_trigger_updates_accessor_and_emits_changed_on_tick() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
         m.jump().bind(key(KeyCode::Space));
-        m.throttle().bind(GamepadTrigger::Right);
+        m.throttle().bind(trigger(GamepadTrigger::Right));
     });
 
     let trigger = InputEvent {
@@ -87,10 +87,7 @@ fn trigger_changed_events_are_thresholded_and_coalesced_per_tick() {
     let gamepad = GamepadId(1);
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.throttle().bind(TriggerBinding::new(
-            GamepadTrigger::Right,
-            TriggerOptions::default().threshold(0.1),
-        ));
+        m.throttle().bind(trigger(GamepadTrigger::Right).threshold(0.1));
     });
 
     for value in [0.2, 0.4] {
@@ -134,7 +131,7 @@ fn trigger_events_false_suppresses_events_but_not_accessor_updates() {
     let gamepad = GamepadId(1);
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.throttle().events(false).bind(GamepadTrigger::Right);
+        m.throttle().events(false).bind(trigger(GamepadTrigger::Right));
     });
 
     let event = InputEvent {
@@ -158,13 +155,12 @@ fn trigger_options_process_values_in_pipeline_order() {
     let gamepad = GamepadId(1);
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.throttle().bind(TriggerBinding::new(
-            GamepadTrigger::Right,
-            TriggerOptions::default()
+        m.throttle().bind(
+            trigger(GamepadTrigger::Right)
                 .dead_zone(0.1)
                 .curve(monarch_input::AxisCurve::Quadratic)
                 .sensitivity(2.0),
-        ));
+        );
     });
 
     let event = InputEvent {
@@ -207,7 +203,7 @@ fn gamepad_disconnect_reevaluates_trigger_and_emits_changed_when_threshold_cross
     let gamepad = GamepadId(1);
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.throttle().bind(GamepadTrigger::Right);
+        m.throttle().bind(trigger(GamepadTrigger::Right));
     });
 
     let press = InputEvent {
@@ -243,7 +239,9 @@ fn trigger_bindings_resolve_highest_value_and_keep_declaration_order_ties() {
     let gamepad = GamepadId(1);
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.throttle().bind(GamepadTrigger::Left).bind(GamepadTrigger::Right);
+        m.throttle()
+            .bind(trigger(GamepadTrigger::Left))
+            .bind(trigger(GamepadTrigger::Right));
     });
 
     for (axis, value) in [
@@ -262,14 +260,8 @@ fn trigger_bindings_resolve_highest_value_and_keep_declaration_order_ties() {
 
     let mut tied = InputMap::<Action>::new(|m| {
         m.throttle()
-            .bind(TriggerBinding::new(
-                GamepadTrigger::Left,
-                TriggerOptions::default().threshold(0.6),
-            ))
-            .bind(TriggerBinding::new(
-                GamepadTrigger::Right,
-                TriggerOptions::default().threshold(0.01),
-            ));
+            .bind(trigger(GamepadTrigger::Left).threshold(0.6))
+            .bind(trigger(GamepadTrigger::Right).threshold(0.01));
     });
     for (axis, value) in [
         (GamepadAxisKind::LeftTrigger, 0.5),

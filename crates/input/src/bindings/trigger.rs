@@ -3,10 +3,10 @@ use std::ops::RangeInclusive;
 use crate::physical::{GamepadAxisKind, GamepadTrigger};
 use crate::state::InputState;
 
-use super::axis1d::{AxisSource1D, AxisSourceState1D};
+use super::axis1d::{AxisInput1D, AxisInputState1D};
 use super::button::{ButtonSource, SustainedButtonInput, SustainedButtonInputState};
 use super::curve::AxisCurve;
-use super::{BindingOptions, BindingOptionsRuntime};
+use super::{BindingOptions, BindingOptionsRuntime, Preconditions};
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct TriggerOptions {
@@ -116,127 +116,259 @@ fn validate_trigger_dead_zones(
 #[derive(Debug, Clone, PartialEq)]
 pub enum TriggerSource {
     GamepadTrigger(GamepadTrigger),
-    Button(SustainedButtonInput),
-    PositiveHalf(Box<AxisSource1D>),
-}
-impl TriggerSource {
-    pub fn trigger(trigger: GamepadTrigger) -> Self {
-        Self::GamepadTrigger(trigger)
-    }
-    pub fn positive_half(axis: impl Into<AxisSource1D>) -> Self {
-        Self::PositiveHalf(Box::new(axis.into()))
-    }
 }
 impl From<GamepadTrigger> for TriggerSource {
     fn from(value: GamepadTrigger) -> Self {
         Self::GamepadTrigger(value)
     }
 }
-impl From<SustainedButtonInput> for TriggerSource {
-    fn from(value: SustainedButtonInput) -> Self {
-        Self::Button(value)
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TriggerInputKind {
+    Source(TriggerSource),
+    Button(SustainedButtonInput),
+    PositiveHalf(Box<AxisInput1D>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TriggerInput {
+    kind: TriggerInputKind,
+    value: TriggerOptions,
+}
+impl TriggerInput {
+    pub fn new(source: impl Into<TriggerSource>) -> Self {
+        Self {
+            kind: TriggerInputKind::Source(source.into()),
+            value: TriggerOptions::default(),
+        }
+    }
+    pub fn positive_half(axis: impl Into<AxisInput1D>) -> Self {
+        Self {
+            kind: TriggerInputKind::PositiveHalf(Box::new(axis.into())),
+            value: TriggerOptions::default(),
+        }
+    }
+    fn with_kind(kind: TriggerInputKind) -> Self {
+        Self {
+            kind,
+            value: TriggerOptions::default(),
+        }
+    }
+    pub fn dead_zone(
+        mut self,
+        value: f32,
+    ) -> Self {
+        self.value = self.value.dead_zone(value);
+        self
+    }
+    pub fn outer_dead_zone(
+        mut self,
+        value: f32,
+    ) -> Self {
+        self.value = self.value.outer_dead_zone(value);
+        self
+    }
+    pub fn curve(
+        mut self,
+        curve: AxisCurve,
+    ) -> Self {
+        self.value = self.value.curve(curve);
+        self
+    }
+    pub fn sensitivity(
+        mut self,
+        sensitivity: f32,
+    ) -> Self {
+        self.value = self.value.sensitivity(sensitivity);
+        self
+    }
+    pub fn clamp(
+        mut self,
+        range: RangeInclusive<f32>,
+    ) -> Self {
+        self.value = self.value.clamp(range);
+        self
+    }
+    pub fn threshold(
+        mut self,
+        threshold: f32,
+    ) -> Self {
+        self.value = self.value.threshold(threshold);
+        self
+    }
+    pub fn when(
+        self,
+        preconditions: impl Into<Preconditions>,
+    ) -> TriggerBinding {
+        TriggerBinding::from(self).when(preconditions)
+    }
+    pub fn priority(
+        self,
+        priority: i32,
+    ) -> TriggerBinding {
+        TriggerBinding::from(self).priority(priority)
+    }
+    pub fn kind(&self) -> &TriggerInputKind {
+        &self.kind
+    }
+    pub fn value(&self) -> &TriggerOptions {
+        &self.value
     }
 }
-impl From<ButtonSource> for TriggerSource {
-    fn from(value: ButtonSource) -> Self {
-        Self::Button(value.into())
+impl From<TriggerSource> for TriggerInput {
+    fn from(value: TriggerSource) -> Self {
+        Self::new(value)
     }
+}
+impl From<GamepadTrigger> for TriggerInput {
+    fn from(value: GamepadTrigger) -> Self {
+        Self::new(value)
+    }
+}
+impl From<SustainedButtonInput> for TriggerInput {
+    fn from(value: SustainedButtonInput) -> Self {
+        Self::with_kind(TriggerInputKind::Button(value))
+    }
+}
+impl From<ButtonSource> for TriggerInput {
+    fn from(value: ButtonSource) -> Self {
+        Self::from(SustainedButtonInput::from(value))
+    }
+}
+
+pub fn trigger(trigger: GamepadTrigger) -> TriggerInput {
+    TriggerInput::new(trigger)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum TriggerInputStateKind {
+    Source(TriggerSource),
+    Button(SustainedButtonInputState),
+    PositiveHalf(Box<AxisInputState1D>),
 }
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum TriggerSourceState {
-    GamepadTrigger(GamepadTrigger),
-    Button(SustainedButtonInputState),
-    PositiveHalf(Box<AxisSourceState1D>),
+pub(crate) struct TriggerInputState {
+    kind: TriggerInputStateKind,
+    value: TriggerOptions,
 }
-impl TriggerSourceState {
+impl TriggerInputState {
     pub(crate) fn value(
         &mut self,
         state: &InputState,
     ) -> f32 {
-        match self {
-            Self::GamepadTrigger(trigger) => state.gamepad_axis_any(trigger_axis_kind(*trigger)).clamp(0.0, 1.0),
-            Self::Button(source) => {
+        let raw = match &mut self.kind {
+            TriggerInputStateKind::Source(TriggerSource::GamepadTrigger(trigger)) => {
+                state.gamepad_axis_any(trigger_axis_kind(*trigger)).clamp(0.0, 1.0)
+            },
+            TriggerInputStateKind::Button(source) => {
                 if source.pressed(state) {
                     1.0
                 } else {
                     0.0
                 }
             },
-            Self::PositiveHalf(axis) => axis.value(state).max(0.0),
-        }
+            TriggerInputStateKind::PositiveHalf(axis) => axis.value(state).max(0.0),
+        };
+        self.value.process(raw)
     }
 }
-impl From<TriggerSource> for TriggerSourceState {
-    fn from(value: TriggerSource) -> Self {
-        match value {
-            TriggerSource::GamepadTrigger(trigger) => Self::GamepadTrigger(trigger),
-            TriggerSource::Button(source) => Self::Button(SustainedButtonInputState::from(source)),
-            TriggerSource::PositiveHalf(axis) => Self::PositiveHalf(Box::new(AxisSourceState1D::from(*axis))),
+impl From<TriggerInput> for TriggerInputState {
+    fn from(value: TriggerInput) -> Self {
+        let kind = match value.kind {
+            TriggerInputKind::Source(source) => TriggerInputStateKind::Source(source),
+            TriggerInputKind::Button(source) => TriggerInputStateKind::Button(SustainedButtonInputState::from(source)),
+            TriggerInputKind::PositiveHalf(axis) => {
+                TriggerInputStateKind::PositiveHalf(Box::new(AxisInputState1D::from(*axis)))
+            },
+        };
+        Self {
+            kind,
+            value: value.value,
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TriggerBinding {
-    source: TriggerSource,
-    value: TriggerOptions,
+    input: TriggerInput,
     options: BindingOptions,
 }
 impl TriggerBinding {
     pub fn new(
-        source: impl Into<TriggerSource>,
+        input: impl Into<TriggerInput>,
         value: TriggerOptions,
     ) -> Self {
+        let mut input = input.into();
+        input.value = value;
         Self {
-            source: source.into(),
-            value,
+            input,
             options: BindingOptions::default(),
         }
     }
     pub fn with_options(
-        source: impl Into<TriggerSource>,
+        input: impl Into<TriggerInput>,
         value: TriggerOptions,
         options: BindingOptions,
     ) -> Self {
-        Self {
-            source: source.into(),
-            value,
-            options,
-        }
+        let mut input = input.into();
+        input.value = value;
+        Self { input, options }
     }
-    pub fn source(&self) -> &TriggerSource {
-        &self.source
+    pub fn when(
+        mut self,
+        preconditions: impl Into<Preconditions>,
+    ) -> Self {
+        self.options = self.options.preconditions(preconditions.into());
+        self
+    }
+    pub fn priority(
+        mut self,
+        priority: i32,
+    ) -> Self {
+        self.options = self.options.priority(priority);
+        self
+    }
+    pub fn input(&self) -> &TriggerInput {
+        &self.input
     }
     pub fn value(&self) -> &TriggerOptions {
-        &self.value
+        self.input.value()
     }
     pub fn options(&self) -> &BindingOptions {
         &self.options
     }
 }
+impl From<TriggerInput> for TriggerBinding {
+    fn from(value: TriggerInput) -> Self {
+        Self {
+            input: value,
+            options: BindingOptions::default(),
+        }
+    }
+}
 impl From<TriggerSource> for TriggerBinding {
     fn from(value: TriggerSource) -> Self {
-        Self::new(value, TriggerOptions::default())
+        Self::from(TriggerInput::from(value))
     }
 }
 impl From<GamepadTrigger> for TriggerBinding {
     fn from(value: GamepadTrigger) -> Self {
-        Self::from(TriggerSource::from(value))
+        Self::from(TriggerInput::from(value))
     }
 }
 impl From<SustainedButtonInput> for TriggerBinding {
     fn from(value: SustainedButtonInput) -> Self {
-        Self::from(TriggerSource::from(value))
+        Self::from(TriggerInput::from(value))
     }
 }
 impl From<ButtonSource> for TriggerBinding {
     fn from(value: ButtonSource) -> Self {
-        Self::from(TriggerSource::from(value))
+        Self::from(TriggerInput::from(value))
     }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TriggerBindingRuntime {
-    source: TriggerSourceState,
+    input: TriggerInputState,
     value: TriggerOptions,
     options: BindingOptionsRuntime,
 }
@@ -252,18 +384,18 @@ impl TriggerBindingRuntime {
         state: &InputState,
     ) -> f32 {
         self.options.sample(state);
-        let value = self.source.value(state);
+        let value = self.input.value(state);
         if !self.options.satisfied() {
             return 0.0;
         }
-        self.value.process(value)
+        value
     }
 }
 impl From<TriggerBinding> for TriggerBindingRuntime {
     fn from(value: TriggerBinding) -> Self {
         Self {
-            source: TriggerSourceState::from(value.source),
-            value: value.value,
+            value: *value.input.value(),
+            input: TriggerInputState::from(value.input),
             options: BindingOptionsRuntime::from(value.options),
         }
     }

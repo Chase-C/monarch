@@ -1,11 +1,11 @@
 use std::time::Duration;
 
 use monarch_input::{
-    Axis, AxisBinding1D, AxisBinding2D, AxisOptions1D, AxisOptions2D, AxisSource1D, AxisSource2D, BindingOptions,
-    ButtonBinding, ButtonBindingOptions, ButtonPattern, DeltaBinding1D, DeltaBinding2D, DeltaOptions1D,
-    DeltaOptions2D, DeltaSource1D, DeltaSource2D, GamepadAxisKind, GamepadId, GamepadStick, Hysteresis, InputActions,
-    InputEvent, InputEventKind, InputMap, InputState, KeyCode, MouseButton, Phase, Preconditions, SustainedButtonInput,
-    TriggerBinding, TriggerOptions, key as key_input, mouse_button as mouse_button_input,
+    Axis, AxisBinding1D, AxisBinding2D, AxisOptions1D, AxisOptions2D, AxisSource2D, BindingOptions, ButtonBinding,
+    ButtonBindingOptions, ButtonPattern, DeltaBinding1D, DeltaBinding2D, DeltaOptions1D, DeltaOptions2D, DeltaSource1D,
+    DeltaSource2D, GamepadAxisKind, GamepadId, GamepadStick, Hysteresis, InputActions, InputEvent, InputEventKind,
+    InputMap, InputState, KeyCode, MouseButton, Phase, Preconditions, SustainedButtonInput, TriggerInput,
+    key as key_input, mouse_button as mouse_button_input, stick_axis,
 };
 
 #[derive(Copy, Clone, InputActions)]
@@ -125,10 +125,7 @@ fn option_accessors_expose_defaults_and_configured_values() {
     assert_eq!(differentiated_vector.options().priority_value(), 3);
 
     let integrated_delta = DeltaBinding1D::integrated_with_options(
-        AxisBinding1D::new(
-            AxisSource1D::stick_axis(GamepadStick::Left, Axis::X),
-            AxisOptions1D::default(),
-        ),
+        AxisBinding1D::new(stick_axis(GamepadStick::Left, Axis::X), AxisOptions1D::default()),
         DeltaOptions1D::default(),
         options.clone(),
     );
@@ -182,10 +179,7 @@ fn preconditions_sample_all_sources_even_when_earlier_gate_is_false() {
     let mut map = InputMap::<Action>::new(|m| {
         m.save().bind(key_input(KeyCode::S).when(Preconditions::all([
             key_input(KeyCode::ControlLeft),
-            SustainedButtonInput::threshold(
-                AxisSource1D::stick_axis(GamepadStick::Left, Axis::X),
-                Hysteresis::new(0.7, 0.3),
-            ),
+            SustainedButtonInput::threshold(stick_axis(GamepadStick::Left, Axis::X), Hysteresis::new(0.7, 0.3)),
         ])));
     });
 
@@ -206,14 +200,13 @@ fn preconditions_sample_all_sources_even_when_earlier_gate_is_false() {
 fn gated_trigger_binding_still_samples_threshold_source() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.throttle().bind(TriggerBinding::with_options(
-            SustainedButtonInput::threshold(
-                AxisSource1D::stick_axis(GamepadStick::Left, Axis::X),
+        m.throttle().bind(
+            TriggerInput::from(SustainedButtonInput::threshold(
+                stick_axis(GamepadStick::Left, Axis::X),
                 Hysteresis::new(0.7, 0.3),
-            ),
-            TriggerOptions::default(),
-            BindingOptions::default().preconditions(Preconditions::all([key_input(KeyCode::ControlLeft)])),
-        ));
+            ))
+            .when(key_input(KeyCode::ControlLeft)),
+        );
     });
 
     handle(&mut raw, &mut map, key(KeyCode::ControlLeft, true, 1));
@@ -312,16 +305,8 @@ fn higher_priority_continuous_binding_wins_value_ties() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
         m.steering()
-            .bind(AxisBinding1D::with_options(
-                AxisSource1D::stick_axis(GamepadStick::Left, Axis::X),
-                AxisOptions1D::default(),
-                BindingOptions::default().priority(-1),
-            ))
-            .bind(AxisBinding1D::with_options(
-                AxisSource1D::stick_axis(GamepadStick::Right, Axis::X),
-                AxisOptions1D::default(),
-                BindingOptions::default().priority(1),
-            ));
+            .bind(stick_axis(GamepadStick::Left, Axis::X).priority(-1))
+            .bind(stick_axis(GamepadStick::Right, Axis::X).priority(1));
     });
 
     handle(&mut raw, &mut map, gamepad_axis(GamepadAxisKind::LeftStickX, 0.5, 1));
