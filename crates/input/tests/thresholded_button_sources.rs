@@ -1,8 +1,9 @@
 use std::time::Duration;
 
 use monarch_input::{
-    Axis, AxisSource1D, AxisSource2D, ButtonSource, GamepadAxisKind, GamepadId, GamepadStick, GamepadTrigger,
+    Axis, AxisSource1D, AxisSource2D, GamepadAxisKind, GamepadId, GamepadStick, GamepadTrigger,
     Hysteresis, InputActions, InputEvent, InputEventKind, InputMap, InputState, KeyCode, Phase,
+    SustainedButtonInput, key as key_input,
 };
 
 #[derive(Copy, Clone, InputActions)]
@@ -63,7 +64,7 @@ fn handle(
 fn trigger_threshold_activates_above_press_and_releases_at_or_below_release() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.fire().bind(ButtonSource::threshold(
+        m.fire().bind(SustainedButtonInput::threshold(
             GamepadTrigger::Right,
             Hysteresis::new(0.5, 0.4),
         ));
@@ -90,7 +91,7 @@ fn trigger_threshold_activates_above_press_and_releases_at_or_below_release() {
 fn reset_then_sync_deactivates_thresholded_button_on_next_tick() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.fire().bind(ButtonSource::threshold(
+        m.fire().bind(SustainedButtonInput::threshold(
             GamepadTrigger::Right,
             Hysteresis::new(0.5, 0.4),
         ));
@@ -115,7 +116,7 @@ fn reset_then_sync_deactivates_thresholded_button_on_next_tick() {
 #[test]
 fn reused_thresholded_source_descriptor_has_independent_state_per_map() {
     let mut raw = InputState::new();
-    let source = ButtonSource::threshold(GamepadTrigger::Right, Hysteresis::new(0.5, 0.4));
+    let source = SustainedButtonInput::threshold(GamepadTrigger::Right, Hysteresis::new(0.5, 0.4));
     let mut first = InputMap::<Action>::new(|m| {
         m.fire().bind(source.clone());
     });
@@ -145,7 +146,7 @@ fn reused_thresholded_source_descriptor_has_independent_state_per_map() {
 fn thresholded_button_source_emits_normal_discrete_events() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.fire().bind(ButtonSource::threshold(
+        m.fire().bind(SustainedButtonInput::threshold(
             GamepadTrigger::Right,
             Hysteresis::new(0.5, 0.4),
         ));
@@ -170,7 +171,7 @@ fn thresholded_button_source_emits_normal_discrete_events() {
 fn thresholded_button_source_widened_to_trigger_contributes_binary_output() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.throttle().bind(ButtonSource::threshold(
+        m.throttle().bind(SustainedButtonInput::threshold(
             GamepadTrigger::Right,
             Hysteresis::new(0.5, 0.4),
         ));
@@ -193,7 +194,7 @@ fn thresholded_button_source_widened_to_trigger_contributes_binary_output() {
 fn thresholded_button_source_widened_to_axis_contributes_binary_output() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.steering().bind(ButtonSource::threshold(
+        m.steering().bind(SustainedButtonInput::threshold(
             GamepadTrigger::Right,
             Hysteresis::new(0.5, 0.4),
         ));
@@ -224,7 +225,7 @@ fn hysteresis_constructor_exposes_valid_thresholds_and_rejects_invalid_values() 
 fn thresholded_button_binding_updates_even_when_earlier_binding_keeps_action_active() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.fire().bind(KeyCode::Space).bind(ButtonSource::threshold(
+        m.fire().bind(key_input(KeyCode::Space)).bind(SustainedButtonInput::threshold(
             GamepadTrigger::Right,
             Hysteresis::new(0.5, 0.4),
         ));
@@ -245,7 +246,7 @@ fn thresholded_button_binding_updates_even_when_earlier_binding_keeps_action_act
 fn thresholded_1d_axis_compares_absolute_value() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.fire().bind(ButtonSource::threshold(
+        m.fire().bind(SustainedButtonInput::threshold(
             AxisSource1D::stick_axis(GamepadStick::Left, Axis::X),
             Hysteresis::new(0.5, 0.4),
         ));
@@ -268,7 +269,7 @@ fn thresholded_1d_axis_compares_absolute_value() {
 fn thresholded_2d_axis_compares_vector_magnitude() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.fire().bind(ButtonSource::threshold(
+        m.fire().bind(SustainedButtonInput::threshold(
             AxisSource2D::stick(GamepadStick::Left),
             Hysteresis::new(0.5, 0.4),
         ));

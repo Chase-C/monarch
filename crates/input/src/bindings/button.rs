@@ -6,7 +6,7 @@ use crate::bindings::trigger::{TriggerSource, TriggerSourceState};
 use crate::physical::{GamepadButton, GamepadTrigger, KeyCode, MouseButton};
 use crate::state::InputState;
 
-use super::options::{ButtonBindingOptions, ButtonBindingOptionsRuntime};
+use super::options::{ButtonBindingOptions, ButtonBindingOptionsRuntime, Preconditions};
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Hysteresis {
@@ -117,80 +117,10 @@ impl PerStepSource {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum SustainedButtonSource {
-    Key(KeyCode),
-    Mouse(MouseButton),
-    Gamepad(GamepadButton),
-    Threshold {
-        source: Box<ThresholdSource>,
-        hysteresis: Hysteresis,
-    },
-}
-impl SustainedButtonSource {
-    pub fn threshold(
-        source: impl Into<ThresholdSource>,
-        hysteresis: Hysteresis,
-    ) -> Self {
-        Self::Threshold {
-            source: Box::new(source.into()),
-            hysteresis,
-        }
-    }
-}
-impl From<KeyCode> for SustainedButtonSource {
-    fn from(value: KeyCode) -> Self {
-        Self::Key(value)
-    }
-}
-impl From<MouseButton> for SustainedButtonSource {
-    fn from(value: MouseButton) -> Self {
-        Self::Mouse(value)
-    }
-}
-impl From<GamepadButton> for SustainedButtonSource {
-    fn from(value: GamepadButton) -> Self {
-        Self::Gamepad(value)
-    }
-}
-impl From<SustainedButtonSource> for ButtonSource {
-    fn from(value: SustainedButtonSource) -> Self {
-        match value {
-            SustainedButtonSource::Key(key) => Self::Key(key),
-            SustainedButtonSource::Mouse(button) => Self::Mouse(button),
-            SustainedButtonSource::Gamepad(button) => Self::Gamepad(button),
-            SustainedButtonSource::Threshold { source, hysteresis } => Self::Threshold { source, hysteresis },
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
 pub enum ButtonSource {
     Key(KeyCode),
     Mouse(MouseButton),
     Gamepad(GamepadButton),
-    Threshold {
-        source: Box<ThresholdSource>,
-        hysteresis: Hysteresis,
-    },
-    PerStep(PerStepSource),
-}
-
-impl ButtonSource {
-    pub fn threshold(
-        source: impl Into<ThresholdSource>,
-        hysteresis: Hysteresis,
-    ) -> Self {
-        Self::Threshold {
-            source: Box::new(source.into()),
-            hysteresis,
-        }
-    }
-    pub fn per_step(
-        source: impl Into<StepSource>,
-        threshold: f32,
-    ) -> Self {
-        Self::PerStep(PerStepSource::new(source, threshold))
-    }
 }
 impl From<KeyCode> for ButtonSource {
     fn from(value: KeyCode) -> Self {
@@ -209,30 +139,112 @@ impl From<GamepadButton> for ButtonSource {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum ButtonSourceState {
-    Key(KeyCode),
-    Mouse(MouseButton),
-    Gamepad(GamepadButton),
+pub enum SustainedButtonInput {
+    Source(ButtonSource),
+    Threshold {
+        source: Box<ThresholdSource>,
+        hysteresis: Hysteresis,
+    },
+}
+impl SustainedButtonInput {
+    pub fn source(source: impl Into<ButtonSource>) -> Self {
+        Self::Source(source.into())
+    }
+    pub fn threshold(
+        source: impl Into<ThresholdSource>,
+        hysteresis: Hysteresis,
+    ) -> Self {
+        Self::Threshold {
+            source: Box::new(source.into()),
+            hysteresis,
+        }
+    }
+    pub fn when(
+        self,
+        preconditions: impl Into<Preconditions>,
+    ) -> ButtonBinding {
+        ButtonInput::from(self).when(preconditions)
+    }
+    pub fn priority(
+        self,
+        priority: i32,
+    ) -> ButtonBinding {
+        ButtonInput::from(self).priority(priority)
+    }
+}
+impl From<ButtonSource> for SustainedButtonInput {
+    fn from(value: ButtonSource) -> Self {
+        Self::Source(value)
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum ButtonInput {
+    Sustained(SustainedButtonInput),
+    PerStep(PerStepSource),
+}
+impl ButtonInput {
+    pub fn sustained(source: impl Into<SustainedButtonInput>) -> Self {
+        Self::Sustained(source.into())
+    }
+    pub fn per_step(
+        source: impl Into<StepSource>,
+        threshold: f32,
+    ) -> Self {
+        Self::PerStep(PerStepSource::new(source, threshold))
+    }
+    pub fn when(
+        self,
+        preconditions: impl Into<Preconditions>,
+    ) -> ButtonBinding {
+        ButtonBinding::from(self).when(preconditions)
+    }
+    pub fn priority(
+        self,
+        priority: i32,
+    ) -> ButtonBinding {
+        ButtonBinding::from(self).priority(priority)
+    }
+}
+impl From<SustainedButtonInput> for ButtonInput {
+    fn from(value: SustainedButtonInput) -> Self {
+        Self::Sustained(value)
+    }
+}
+impl From<ButtonSource> for ButtonInput {
+    fn from(value: ButtonSource) -> Self {
+        Self::Sustained(value.into())
+    }
+}
+pub fn key(code: KeyCode) -> SustainedButtonInput {
+    ButtonSource::Key(code).into()
+}
+
+pub fn mouse_button(button: MouseButton) -> SustainedButtonInput {
+    ButtonSource::Mouse(button).into()
+}
+
+pub fn gamepad_button(button: GamepadButton) -> SustainedButtonInput {
+    ButtonSource::Gamepad(button).into()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum SustainedButtonInputState {
+    Source(ButtonSource),
     Threshold {
         source: Box<ThresholdSourceState>,
         hysteresis: Hysteresis,
         active: bool,
     },
-    PerStep {
-        source: Box<StepSource>,
-        threshold: f32,
-        accumulator: f32,
-    },
 }
-impl ButtonSourceState {
+impl SustainedButtonInputState {
     pub(crate) fn pressed(
         &mut self,
         state: &InputState,
     ) -> bool {
         match self {
-            Self::Key(k) => state.key_held(*k),
-            Self::Mouse(b) => state.mouse_button_held(*b),
-            Self::Gamepad(b) => state.gamepad_button_held_any(*b),
+            Self::Source(ButtonSource::Key(k)) => state.key_held(*k),
+            Self::Source(ButtonSource::Mouse(b)) => state.mouse_button_held(*b),
+            Self::Source(ButtonSource::Gamepad(b)) => state.gamepad_button_held_any(*b),
             Self::Threshold {
                 source,
                 hysteresis,
@@ -248,6 +260,43 @@ impl ButtonSourceState {
                 }
                 *active
             },
+        }
+    }
+}
+impl From<SustainedButtonInput> for SustainedButtonInputState {
+    fn from(value: SustainedButtonInput) -> Self {
+        match value {
+            SustainedButtonInput::Source(source) => Self::Source(source),
+            SustainedButtonInput::Threshold { source, hysteresis } => Self::Threshold {
+                source: Box::new(ThresholdSourceState::from(*source)),
+                hysteresis,
+                active: false,
+            },
+        }
+    }
+}
+impl From<ButtonSource> for SustainedButtonInputState {
+    fn from(value: ButtonSource) -> Self {
+        Self::from(SustainedButtonInput::from(value))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ButtonInputState {
+    Sustained(SustainedButtonInputState),
+    PerStep {
+        source: Box<StepSource>,
+        threshold: f32,
+        accumulator: f32,
+    },
+}
+impl ButtonInputState {
+    pub(crate) fn pressed(
+        &mut self,
+        state: &InputState,
+    ) -> bool {
+        match self {
+            Self::Sustained(source) => source.pressed(state),
             Self::PerStep { .. } => false,
         }
     }
@@ -269,7 +318,7 @@ impl ButtonSourceState {
                 }
                 steps
             },
-            _ => 0,
+            Self::Sustained(_) => 0,
         }
     }
     pub(crate) fn clear_pending(&mut self) {
@@ -278,28 +327,26 @@ impl ButtonSourceState {
         }
     }
 }
-impl From<SustainedButtonSource> for ButtonSourceState {
-    fn from(value: SustainedButtonSource) -> Self {
-        Self::from(ButtonSource::from(value))
-    }
-}
-impl From<ButtonSource> for ButtonSourceState {
-    fn from(value: ButtonSource) -> Self {
+impl From<ButtonInput> for ButtonInputState {
+    fn from(value: ButtonInput) -> Self {
         match value {
-            ButtonSource::Key(k) => Self::Key(k),
-            ButtonSource::Mouse(b) => Self::Mouse(b),
-            ButtonSource::Gamepad(b) => Self::Gamepad(b),
-            ButtonSource::Threshold { source, hysteresis } => Self::Threshold {
-                source: Box::new(ThresholdSourceState::from(*source)),
-                hysteresis,
-                active: false,
-            },
-            ButtonSource::PerStep(per_step) => Self::PerStep {
+            ButtonInput::Sustained(source) => Self::Sustained(SustainedButtonInputState::from(source)),
+            ButtonInput::PerStep(per_step) => Self::PerStep {
                 source: per_step.source,
                 threshold: per_step.threshold,
                 accumulator: 0.0,
             },
         }
+    }
+}
+impl From<SustainedButtonInput> for ButtonInputState {
+    fn from(value: SustainedButtonInput) -> Self {
+        Self::from(ButtonInput::from(value))
+    }
+}
+impl From<ButtonSource> for ButtonInputState {
+    fn from(value: ButtonSource) -> Self {
+        Self::from(ButtonInput::from(value))
     }
 }
 
@@ -333,10 +380,10 @@ impl From<ThresholdSource> for ThresholdSourceState {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ButtonPattern {
-    Press(ButtonSource),
+    Press(ButtonInput),
 }
 impl ButtonPattern {
-    pub fn press(source: impl Into<ButtonSource>) -> Self {
+    pub fn press(source: impl Into<ButtonInput>) -> Self {
         Self::Press(source.into())
     }
 }
@@ -347,7 +394,7 @@ pub struct ButtonBinding {
     options: ButtonBindingOptions,
 }
 impl ButtonBinding {
-    pub fn press(source: impl Into<ButtonSource>) -> Self {
+    pub fn press(source: impl Into<ButtonInput>) -> Self {
         Self {
             pattern: ButtonPattern::press(source),
             options: ButtonBindingOptions::default(),
@@ -359,6 +406,20 @@ impl ButtonBinding {
     ) -> Self {
         Self { pattern, options }
     }
+    pub fn when(
+        mut self,
+        preconditions: impl Into<Preconditions>,
+    ) -> Self {
+        self.options = self.options.preconditions(preconditions.into());
+        self
+    }
+    pub fn priority(
+        mut self,
+        priority: i32,
+    ) -> Self {
+        self.options = self.options.priority(priority);
+        self
+    }
     pub fn pattern(&self) -> &ButtonPattern {
         &self.pattern
     }
@@ -366,30 +427,24 @@ impl ButtonBinding {
         &self.options
     }
 }
+impl From<ButtonInput> for ButtonBinding {
+    fn from(value: ButtonInput) -> Self {
+        Self::press(value)
+    }
+}
+impl From<SustainedButtonInput> for ButtonBinding {
+    fn from(value: SustainedButtonInput) -> Self {
+        Self::press(value)
+    }
+}
 impl From<ButtonSource> for ButtonBinding {
     fn from(value: ButtonSource) -> Self {
         Self::press(value)
     }
 }
-impl From<KeyCode> for ButtonBinding {
-    fn from(value: KeyCode) -> Self {
-        Self::press(value)
-    }
-}
-impl From<MouseButton> for ButtonBinding {
-    fn from(value: MouseButton) -> Self {
-        Self::press(value)
-    }
-}
-impl From<GamepadButton> for ButtonBinding {
-    fn from(value: GamepadButton) -> Self {
-        Self::press(value)
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ButtonPatternRuntime {
-    Press(ButtonSourceState),
+    Press(ButtonInputState),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -451,7 +506,7 @@ impl ButtonBindingRuntime {
 impl From<ButtonBinding> for ButtonBindingRuntime {
     fn from(value: ButtonBinding) -> Self {
         let pattern = match value.pattern {
-            ButtonPattern::Press(source) => ButtonPatternRuntime::Press(ButtonSourceState::from(source)),
+            ButtonPattern::Press(source) => ButtonPatternRuntime::Press(ButtonInputState::from(source)),
         };
         Self {
             pattern,

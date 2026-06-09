@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use monarch_input::{
     Axis, AxisBinding1D, AxisCurve, AxisOptions1D, AxisSource1D, GamepadAxisKind, GamepadId, GamepadStick,
-    GamepadTrigger, InputActions, InputEvent, InputEventKind, InputMap, InputState, Key, KeyCode, Phase, TriggerSource,
+    GamepadTrigger, InputActions, InputEvent, InputEventKind, InputMap, InputState, KeyCode, Phase, TriggerSource, key,
 };
 
 #[derive(Copy, Clone, InputActions)]
@@ -43,7 +43,7 @@ fn gamepad_stick_axis_updates_accessor_and_emits_changed_on_tick() {
 fn composed_axis_source_resolves_positive_negative_and_neutral() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.steering().bind(AxisSource1D::axis(Key(KeyCode::D), Key(KeyCode::A)));
+        m.steering().bind(AxisSource1D::axis(key(KeyCode::D), key(KeyCode::A)));
     });
 
     let press_d = InputEvent {
@@ -97,7 +97,7 @@ fn button_and_trigger_sources_bind_to_axis_action_by_widening() {
     let gamepad = GamepadId(1);
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.steering().bind(Key(KeyCode::D)).bind(GamepadTrigger::Left);
+        m.steering().bind(key(KeyCode::D)).bind(GamepadTrigger::Left);
     });
 
     let key = InputEvent {

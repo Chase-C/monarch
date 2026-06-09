@@ -14,10 +14,9 @@ pub use axis1d::{AxisBinding1D, AxisOptions1D, AxisSource1D};
 pub(crate) use axis2d::AxisBindingRuntime2D;
 pub use axis2d::{AxisBinding2D, AxisClamp2D, AxisOptions2D, AxisSource2D, DeadZone2D};
 pub(crate) use button::ButtonBindingRuntime;
-pub use button::ButtonSource::{Gamepad, Key, Mouse};
 pub use button::{
-    ButtonBinding, ButtonPattern, ButtonSource, Hysteresis, PerStepSource, StepSource, SustainedButtonSource,
-    ThresholdSource,
+    ButtonBinding, ButtonInput, ButtonPattern, ButtonSource, Hysteresis, PerStepSource, StepSource,
+    SustainedButtonInput, ThresholdSource, gamepad_button, key, mouse_button,
 };
 pub use curve::AxisCurve;
 pub use delta::{DeltaBinding1D, DeltaBinding2D, DeltaOptions1D, DeltaOptions2D, DeltaSource1D, DeltaSource2D};

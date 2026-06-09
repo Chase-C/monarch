@@ -2,10 +2,10 @@ use std::time::Duration;
 
 use monarch_input::{
     Axis, AxisBinding1D, AxisBinding2D, AxisOptions1D, AxisOptions2D, AxisSource1D, AxisSource2D, BindingOptions,
-    ButtonBinding, ButtonBindingOptions, ButtonPattern, ButtonSource, DeltaBinding1D, DeltaBinding2D, DeltaOptions1D,
+    ButtonBinding, ButtonBindingOptions, ButtonPattern, DeltaBinding1D, DeltaBinding2D, DeltaOptions1D,
     DeltaOptions2D, DeltaSource1D, DeltaSource2D, GamepadAxisKind, GamepadId, GamepadStick, Hysteresis, InputActions,
-    InputEvent, InputEventKind, InputMap, InputState, Key, KeyCode, MouseButton, Phase, Preconditions,
-    SustainedButtonSource, TriggerBinding, TriggerOptions,
+    InputEvent, InputEventKind, InputMap, InputState, KeyCode, MouseButton, Phase, Preconditions, SustainedButtonInput,
+    TriggerBinding, TriggerOptions, key as key_input, mouse_button as mouse_button_input,
 };
 
 #[derive(Copy, Clone, InputActions)]
@@ -87,8 +87,8 @@ fn option_accessors_expose_defaults_and_configured_values() {
     assert_eq!(empty.priority_value(), 0);
     assert!(empty.preconditions_value().sources().is_empty());
 
-    let preconditions = Preconditions::all([KeyCode::ControlLeft]);
-    assert_eq!(preconditions.sources(), &[KeyCode::ControlLeft.into()]);
+    let preconditions = Preconditions::all([key_input(KeyCode::ControlLeft)]);
+    assert_eq!(preconditions.sources(), &[key_input(KeyCode::ControlLeft)]);
 
     let options = BindingOptions::default()
         .priority(3)
@@ -99,7 +99,7 @@ fn option_accessors_expose_defaults_and_configured_values() {
     let button_options = ButtonBindingOptions::default()
         .priority(4)
         .preconditions(preconditions.clone());
-    let binding = ButtonBinding::with_options(ButtonPattern::press(Key(KeyCode::S)), button_options);
+    let binding = ButtonBinding::with_options(ButtonPattern::press(key_input(KeyCode::S)), button_options);
     assert_eq!(binding.options().priority_value(), 4);
     assert_eq!(
         binding.options().preconditions_value().sources(),
@@ -146,10 +146,8 @@ fn option_accessors_expose_defaults_and_configured_values() {
 fn discrete_precondition_must_be_held_when_trigger_edge_arrives() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.save().bind(ButtonBinding::with_options(
-            ButtonPattern::press(Key(KeyCode::S)),
-            ButtonBindingOptions::default().preconditions(Preconditions::all([KeyCode::ControlLeft])),
-        ));
+        m.save()
+            .bind(key_input(KeyCode::S).when(key_input(KeyCode::ControlLeft)));
     });
 
     handle(&mut raw, &mut map, key(KeyCode::S, true, 1));
@@ -182,16 +180,13 @@ fn discrete_precondition_must_be_held_when_trigger_edge_arrives() {
 fn preconditions_sample_all_sources_even_when_earlier_gate_is_false() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.save().bind(ButtonBinding::with_options(
-            ButtonPattern::press(Key(KeyCode::S)),
-            ButtonBindingOptions::default().preconditions(Preconditions::all([
-                KeyCode::ControlLeft.into(),
-                SustainedButtonSource::threshold(
-                    AxisSource1D::stick_axis(GamepadStick::Left, Axis::X),
-                    Hysteresis::new(0.7, 0.3),
-                ),
-            ])),
-        ));
+        m.save().bind(key_input(KeyCode::S).when(Preconditions::all([
+            key_input(KeyCode::ControlLeft),
+            SustainedButtonInput::threshold(
+                AxisSource1D::stick_axis(GamepadStick::Left, Axis::X),
+                Hysteresis::new(0.7, 0.3),
+            ),
+        ])));
     });
 
     handle(&mut raw, &mut map, key(KeyCode::ControlLeft, true, 1));
@@ -212,12 +207,12 @@ fn gated_trigger_binding_still_samples_threshold_source() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
         m.throttle().bind(TriggerBinding::with_options(
-            ButtonSource::threshold(
+            SustainedButtonInput::threshold(
                 AxisSource1D::stick_axis(GamepadStick::Left, Axis::X),
                 Hysteresis::new(0.7, 0.3),
             ),
             TriggerOptions::default(),
-            BindingOptions::default().preconditions(Preconditions::all([KeyCode::ControlLeft])),
+            BindingOptions::default().preconditions(Preconditions::all([key_input(KeyCode::ControlLeft)])),
         ));
     });
 
@@ -242,7 +237,7 @@ fn continuous_precondition_gates_delta_binding() {
         m.look().bind(DeltaBinding2D::with_options(
             DeltaSource2D::MouseDelta,
             DeltaOptions2D::default(),
-            BindingOptions::default().preconditions(Preconditions::all([MouseButton::Right])),
+            BindingOptions::default().preconditions(Preconditions::all([mouse_button_input(MouseButton::Right)])),
         ));
     });
 
@@ -268,14 +263,8 @@ fn multiple_preconditioned_bindings_express_or() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
         m.save()
-            .bind(ButtonBinding::with_options(
-                ButtonPattern::press(Key(KeyCode::S)),
-                ButtonBindingOptions::default().preconditions(Preconditions::all([KeyCode::ControlLeft])),
-            ))
-            .bind(ButtonBinding::with_options(
-                ButtonPattern::press(Key(KeyCode::S)),
-                ButtonBindingOptions::default().preconditions(Preconditions::all([KeyCode::ShiftLeft])),
-            ));
+            .bind(key_input(KeyCode::S).when(key_input(KeyCode::ControlLeft)))
+            .bind(key_input(KeyCode::S).when(key_input(KeyCode::ShiftLeft)));
     });
 
     handle(&mut raw, &mut map, key(KeyCode::ControlLeft, true, 1));
@@ -297,14 +286,8 @@ fn multiple_preconditioned_bindings_express_or() {
 fn higher_priority_button_binding_events_are_published_first() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.low_priority().bind(ButtonBinding::with_options(
-            ButtonPattern::press(Key(KeyCode::Space)),
-            ButtonBindingOptions::default().priority(-10),
-        ));
-        m.high_priority().bind(ButtonBinding::with_options(
-            ButtonPattern::press(Key(KeyCode::Space)),
-            ButtonBindingOptions::default().priority(10),
-        ));
+        m.low_priority().bind(key_input(KeyCode::Space).priority(-10));
+        m.high_priority().bind(key_input(KeyCode::Space).priority(10));
     });
 
     handle(&mut raw, &mut map, key(KeyCode::Space, true, 1));
@@ -352,10 +335,8 @@ fn higher_priority_continuous_binding_wins_value_ties() {
 fn discrete_precondition_release_deactivates_while_trigger_held() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.save().bind(ButtonBinding::with_options(
-            ButtonPattern::press(Key(KeyCode::S)),
-            ButtonBindingOptions::default().preconditions(Preconditions::all([KeyCode::ControlLeft])),
-        ));
+        m.save()
+            .bind(key_input(KeyCode::S).when(key_input(KeyCode::ControlLeft)));
     });
 
     handle(&mut raw, &mut map, key(KeyCode::ControlLeft, true, 1));
@@ -381,7 +362,7 @@ fn continuous_precondition_release_resolves_neutral_while_input_active() {
         m.look().bind(DeltaBinding2D::with_options(
             DeltaSource2D::MouseDelta,
             DeltaOptions2D::default(),
-            BindingOptions::default().preconditions(Preconditions::all([MouseButton::Right])),
+            BindingOptions::default().preconditions(Preconditions::all([mouse_button_input(MouseButton::Right)])),
         ));
     });
 
@@ -402,18 +383,8 @@ fn same_action_higher_priority_binding_keeps_action_active_when_lower_preconditi
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
         m.save()
-            .bind(ButtonBinding::with_options(
-                ButtonPattern::press(Key(KeyCode::S)),
-                ButtonBindingOptions::default()
-                    .priority(-10)
-                    .preconditions(Preconditions::all([KeyCode::ShiftLeft])),
-            ))
-            .bind(ButtonBinding::with_options(
-                ButtonPattern::press(Key(KeyCode::S)),
-                ButtonBindingOptions::default()
-                    .priority(10)
-                    .preconditions(Preconditions::all([KeyCode::ControlLeft])),
-            ));
+            .bind(key_input(KeyCode::S).when(key_input(KeyCode::ShiftLeft)).priority(-10))
+            .bind(key_input(KeyCode::S).when(key_input(KeyCode::ControlLeft)).priority(10));
     });
 
     handle(&mut raw, &mut map, key(KeyCode::ControlLeft, true, 1));

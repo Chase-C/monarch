@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use monarch_input::{
     ActionEvent, ActionKind, ActionStorage, InputActions, InputEvent, InputEventKind, InputMap, InputState, KeyCode,
-    Phase,
+    Phase, key,
 };
 
 #[derive(Copy, Clone)]
@@ -71,7 +71,7 @@ impl InputActions for Action {
 fn manual_input_actions_impl_can_drive_input_map() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.button(Action::Jump).bind(KeyCode::Space);
+        m.button(Action::Jump).bind(key(KeyCode::Space));
     });
 
     let press = InputEvent {

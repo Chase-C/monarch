@@ -152,19 +152,19 @@ let mut raw = InputState::new();
 
 let mut gameplay = InputMap::<Action>::new(|m| {
     m.jump()
-        .bind(Key(KeyCode::Space))
-        .bind(Gamepad(GamepadButton::South));
+        .bind(key(KeyCode::Space))
+        .bind(gamepad_button(GamepadButton::South));
 
     m.fire()
-        .bind(Mouse(MouseButton::Left))
-        .bind(ButtonSource::threshold(
+        .bind(mouse_button(MouseButton::Left))
+        .bind(SustainedButtonInput::threshold(
             GamepadTrigger::Right,
             Hysteresis::new(0.5, 0.4),
         ));
 
     m.throttle()
         .bind(GamepadTrigger::Left)
-        .bind(Key(KeyCode::W)); // Button -> Trigger widening
+        .bind(key(KeyCode::W)); // Sustained button input -> Trigger widening
 
     m.movement()
         .bind(AxisBinding2D::new(
@@ -634,7 +634,9 @@ Sources are split by physical character.
 
 | Family | Range | Semantic | Physical examples |
 |---|---|---|---|
-| `ButtonSource` | binary | level | keys, mouse buttons, gamepad buttons, thresholded sources |
+| `ButtonSource` | binary | level | keys, mouse buttons, gamepad buttons |
+| `SustainedButtonInput` | binary | level | physical buttons, thresholded level sources |
+| `ButtonInput` | binary | level/delta | sustained or per-step button triggers |
 | `TriggerSource` | `[0, 1]` | level | gamepad triggers, widened buttons |
 | `AxisSource1D` | `[-1, 1]` | level | stick axes, composed positive/negative inputs |
 | `AxisSource2D` | `[-1, 1]` per axis | level | sticks, WASD, arrows |
@@ -645,11 +647,11 @@ Common constructors and helpers:
 
 | API | Result |
 |---|---|
-| `ButtonSource::Key(code)` | binary key source |
-| `ButtonSource::Mouse(button)` | binary mouse-button source |
-| `ButtonSource::Gamepad(button)` | binary gamepad-button source |
-| `ButtonSource::threshold(source, hysteresis)` | sustained binary source from level-source magnitude |
-| `ButtonSource::per_step(source, threshold)` | momentary binary source from accumulated delta steps |
+| `key(code)` | sustained key source |
+| `mouse_button(button)` | sustained mouse-button source |
+| `gamepad_button(button)` | sustained gamepad-button source |
+| `SustainedButtonInput::threshold(source, hysteresis)` | sustained binary source from level-source magnitude |
+| `ButtonInput::per_step(source, threshold)` | momentary binary source from accumulated delta steps |
 | `TriggerSource::trigger(trigger)` | gamepad trigger |
 | `TriggerSource::positive_half(axis)` | rectified positive half of a signed axis |
 | `AxisSource1D::stick_axis(stick, axis)` | one signed stick axis |
@@ -715,8 +717,8 @@ cross semantic boundaries:
 | API | From | To | Meaning |
 |---|---|---|---|
 | `TriggerSource::positive_half(axis)` | `AxisSource1D` | `TriggerSource` | rectify signed axis to `[0, 1]` |
-| `ButtonSource::threshold(source, hysteresis)` | level source | `ButtonSource` | hysteresis on magnitude |
-| `ButtonSource::per_step(source, threshold)` | delta source | `ButtonSource` | one binary edge per accumulated step |
+| `SustainedButtonInput::threshold(source, hysteresis)` | level source | `SustainedButtonInput` | hysteresis on magnitude |
+| `ButtonInput::per_step(source, threshold)` | delta source | `ButtonInput` | one binary edge per accumulated step |
 | `DeltaBinding1D::integrated(axis, options)` | level binding | delta binding | multiply sampled level by frame `dt` |
 | `DeltaBinding2D::integrated(axis, options)` | level binding | delta binding | multiply sampled level by frame `dt` |
 | `AxisBinding1D::differentiated(delta, options)` | delta binding | level binding | divide accumulated delta by frame `dt` |
@@ -757,8 +759,8 @@ the same action and let action arbitration choose the resolved value.
 
 ### Discretizers
 
-`ButtonSource::threshold(source, hysteresis)` creates a sustained
-`ButtonSource` with hysteresis from a trigger, 1D axis, or 2D axis
+`SustainedButtonInput::threshold(source, hysteresis)` creates a sustained
+button input with hysteresis from a trigger, 1D axis, or 2D axis
 source:
 
 - crossing above `hysteresis.press()` activates,
@@ -779,7 +781,7 @@ impl Hysteresis {
 }
 ```
 
-`ButtonSource::per_step(source, threshold)` is for scroll detents, mouse
+`ButtonInput::per_step(source, threshold)` is for scroll detents, mouse
 flicks, and similar "one edge per N units" patterns. It accumulates
 signed delta magnitude and emits a binary edge each time the absolute
 accumulator crosses the threshold. Each step is momentary and produces an
@@ -813,11 +815,11 @@ Simple sources implement `Into` for their native binding descriptor with
 default options, so common defaults stay concise:
 
 ```rust
-m.jump().bind(Key(KeyCode::Space));
+m.jump().bind(key(KeyCode::Space));
 
 m.throttle()
     .bind(GamepadTrigger::Left)
-    .bind(Key(KeyCode::W)); // ButtonSource widens to TriggerBinding
+    .bind(key(KeyCode::W)); // SustainedButtonInput widens to TriggerBinding
 ```
 
 Use explicit descriptors when a binding has a gesture, preconditions,
@@ -884,21 +886,21 @@ pub enum Consumption {
 }
 
 pub enum ButtonPatternKind<'a> {
-    Press(ButtonSource),
-    Hold { source: ButtonSource, duration: Duration },
-    Tap { source: ButtonSource, max_duration: Duration },
-    DoubleTap { source: ButtonSource, window: Duration },
-    DoubleTapHold { source: ButtonSource, window: Duration },
+    Press(ButtonInput),
+    Hold { source: SustainedButtonInput, duration: Duration },
+    Tap { source: SustainedButtonInput, max_duration: Duration },
+    DoubleTap { source: SustainedButtonInput, window: Duration },
+    DoubleTapHold { source: SustainedButtonInput, window: Duration },
     Chord(&'a ChordPattern),
     Sequence(&'a SequencePattern),
 }
 
 impl ButtonPattern {
-    pub fn press(source: impl Into<ButtonSource>) -> Self;
-    pub fn hold(source: impl Into<ButtonSource>, duration: Duration) -> Self;
-    pub fn tap(source: impl Into<ButtonSource>, max_duration: Duration) -> Self;
-    pub fn double_tap(source: impl Into<ButtonSource>, window: Duration) -> Self;
-    pub fn double_tap_hold(source: impl Into<ButtonSource>, window: Duration) -> Self;
+    pub fn press(source: impl Into<ButtonInput>) -> Self;
+    pub fn hold(source: impl Into<SustainedButtonInput>, duration: Duration) -> Self;
+    pub fn tap(source: impl Into<SustainedButtonInput>, max_duration: Duration) -> Self;
+    pub fn double_tap(source: impl Into<SustainedButtonInput>, window: Duration) -> Self;
+    pub fn double_tap_hold(source: impl Into<SustainedButtonInput>, window: Duration) -> Self;
     pub fn kind(&self) -> ButtonPatternKind<'_>;
 }
 
@@ -940,8 +942,11 @@ impl ButtonBindingOptions {
 }
 
 impl Preconditions {
-    pub fn all<I: IntoIterator<Item = ButtonSource>>(sources: I) -> Self;
-    pub fn sources(&self) -> &[ButtonSource];
+    pub fn all<I, S>(sources: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<SustainedButtonInput>;
+    pub fn sources(&self) -> &[SustainedButtonInput];
 }
 ```
 
@@ -957,12 +962,12 @@ binding descriptor.
 All binding families have priority and preconditions. Continuous
 bindings use `BindingOptions`; button bindings use `ButtonBindingOptions`,
 which adds button-only consumption. Preconditions are passive held-state
-gates and are always sustained `ButtonSource` values; use multiple
+gates and are always sustained `SustainedButtonInput` values; use multiple
 bindings to express OR.
 
-Sustained button sources are primitive keys, mouse buttons, gamepad
+Sustained button inputs are primitive keys, mouse buttons, gamepad
 buttons, and thresholded level sources. Momentary sources such as
-`ButtonSource::per_step(...)` are valid button triggers, but invalid as
+`ButtonInput::per_step(...)` are valid button triggers, but invalid as
 preconditions because they have no stable held state.
 
 Defaults for both option structs are `priority: 0`, no preconditions,
@@ -974,23 +979,25 @@ constructors are for nested chord and sequence members.
 
 ```rust
 impl ButtonBinding {
-    pub fn press(source: impl Into<ButtonSource>) -> Self;
-    pub fn hold(source: impl Into<ButtonSource>, duration: Duration) -> Self;
-    pub fn tap(source: impl Into<ButtonSource>, max_duration: Duration) -> Self;
-    pub fn double_tap(source: impl Into<ButtonSource>, window: Duration) -> Self;
-    pub fn double_tap_hold(source: impl Into<ButtonSource>, window: Duration) -> Self;
+    pub fn press(source: impl Into<ButtonInput>) -> Self;
+    pub fn hold(source: impl Into<SustainedButtonInput>, duration: Duration) -> Self;
+    pub fn tap(source: impl Into<SustainedButtonInput>, max_duration: Duration) -> Self;
+    pub fn double_tap(source: impl Into<SustainedButtonInput>, window: Duration) -> Self;
+    pub fn double_tap_hold(source: impl Into<SustainedButtonInput>, window: Duration) -> Self;
     pub fn chord(pattern: ChordPattern) -> Self;
     pub fn sequence(pattern: SequencePattern) -> Self;
     pub fn with_options(pattern: ButtonPattern, options: ButtonBindingOptions) -> Self;
+    pub fn when(self, preconditions: impl Into<Preconditions>) -> Self;
+    pub fn priority(self, priority: i32) -> Self;
     pub fn pattern(&self) -> &ButtonPattern;
     pub fn options(&self) -> &ButtonBindingOptions;
 }
 
-ButtonBinding::press(Key(KeyCode::Space));
-ButtonBinding::hold(Key(KeyCode::E), Duration::from_millis(300));
+ButtonBinding::press(key(KeyCode::Space));
+ButtonBinding::hold(key(KeyCode::E), Duration::from_millis(300));
 ButtonBinding::chord(ChordPattern::within([
-    ButtonPattern::press(Key(KeyCode::A)),
-    ButtonPattern::press(Key(KeyCode::D)),
+    ButtonPattern::press(key(KeyCode::A)),
+    ButtonPattern::press(key(KeyCode::D)),
 ], Duration::from_millis(250)));
 ```
 
@@ -1296,33 +1303,30 @@ Examples:
 
 ```rust
 // Ctrl+W: Ctrl must already be held when W is pressed.
-ButtonBinding::with_options(
-    ButtonPattern::press(Key(KeyCode::W)),
-    ButtonBindingOptions::default()
-        .preconditions(Preconditions::all([Key(KeyCode::ControlLeft)])),
-);
+ButtonBinding::press(key(KeyCode::W))
+    .when(key(KeyCode::ControlLeft));
 
 // Hold RMB to enable mouse look.
 DeltaBinding2D::with_options(
     DeltaSource2D::MouseDelta,
     DeltaOptions2D::default(),
     BindingOptions::default()
-        .preconditions(Preconditions::all([Mouse(MouseButton::Right)])),
+        .preconditions(Preconditions::all([mouse_button(MouseButton::Right)])),
 );
 
 // A and D within 250ms.
 ButtonBinding::chord(ChordPattern::within([
-    ButtonPattern::press(Key(KeyCode::A)),
-    ButtonPattern::press(Key(KeyCode::D)),
+    ButtonPattern::press(key(KeyCode::A)),
+    ButtonPattern::press(key(KeyCode::D)),
 ], Duration::from_millis(250)));
 
 // Both triggers held, regardless of order or time gap.
 ButtonBinding::chord(ChordPattern::held([
-    ButtonPattern::press(ButtonSource::threshold(
+    ButtonPattern::press(SustainedButtonInput::threshold(
         GamepadTrigger::Left,
         Hysteresis::new(0.5, 0.4),
     )),
-    ButtonPattern::press(ButtonSource::threshold(
+    ButtonPattern::press(SustainedButtonInput::threshold(
         GamepadTrigger::Right,
         Hysteresis::new(0.5, 0.4),
     )),
@@ -1331,8 +1335,8 @@ ButtonBinding::chord(ChordPattern::held([
 // B after A within 500ms.
 ButtonBinding::sequence(SequencePattern::new(
     [
-        ButtonPattern::press(Key(KeyCode::A)),
-        ButtonPattern::press(Key(KeyCode::B)),
+        ButtonPattern::press(key(KeyCode::A)),
+        ButtonPattern::press(key(KeyCode::B)),
     ],
     Duration::from_millis(500),
 ));
@@ -1340,11 +1344,11 @@ ButtonBinding::sequence(SequencePattern::new(
 
 Sequences are lenient by default: unrelated binary edges between steps
 do not invalidate the chain. `SequencePattern::new(...).strict(true)`
-opts into fighting-game-style behavior where an unrelated `ButtonSource`
+opts into fighting-game-style behavior where an unrelated `ButtonInput`
 edge flushes the expected next step. The flushing edge is not consumed;
-other bindings on that source observe it normally. Raw analog motion
-that does not change a `ButtonSource` state does not count as unrelated
-input.
+other bindings on that input observe it normally. Raw analog motion
+that does not cross a `ButtonInput` discretizer does not count as
+unrelated input.
 
 ### Evaluation order and specificity
 
@@ -1389,13 +1393,10 @@ qualifying press edge after the source has been released or otherwise
 returned inactive.
 
 ```rust
-m.heavy_attack().bind(ButtonBinding::with_options(
-    ButtonPattern::press(Mouse(MouseButton::Left)),
-    ButtonBindingOptions::default()
-        .preconditions(Preconditions::all([Key(KeyCode::ShiftLeft)])),
-));
+m.heavy_attack()
+    .bind(mouse_button(MouseButton::Left).when(key(KeyCode::ShiftLeft)));
 
-m.attack().bind(Mouse(MouseButton::Left));
+m.attack().bind(mouse_button(MouseButton::Left));
 ```
 
 With Shift held, `heavy_attack` wins. Without Shift, its precondition is
@@ -1591,7 +1592,7 @@ Use cases:
 
 | Use case | Action known at | Binding known at | API |
 |---|---|---|---|
-| defaults in code | compile time | compile time | `m.jump().bind(Key(...))` |
+| defaults in code | compile time | compile time | `m.jump().bind(key(...))` |
 | per-action config load | compile time | runtime | `m.jump().bind(ButtonBinding::try_from(binding)?)` |
 | generic settings UI | runtime | runtime | `m.try_bind(action, binding)?` |
 

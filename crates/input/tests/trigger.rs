@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use monarch_input::{
-    GamepadAxisKind, GamepadId, GamepadTrigger, InputActions, InputEvent, InputEventKind, InputMap, InputState, Key,
-    KeyCode, Phase, TriggerBinding, TriggerOptions,
+    GamepadAxisKind, GamepadId, GamepadTrigger, InputActions, InputEvent, InputEventKind, InputMap, InputState,
+    KeyCode, Phase, TriggerBinding, TriggerOptions, key,
 };
 
 #[derive(Copy, Clone, InputActions)]
@@ -18,7 +18,7 @@ fn gamepad_trigger_updates_accessor_and_emits_changed_on_tick() {
     let gamepad = GamepadId(1);
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.jump().bind(Key(KeyCode::Space));
+        m.jump().bind(key(KeyCode::Space));
         m.throttle().bind(GamepadTrigger::Right);
     });
 
@@ -44,7 +44,7 @@ fn gamepad_trigger_updates_accessor_and_emits_changed_on_tick() {
 fn widened_button_source_reads_one_while_held_and_zero_after_release() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.throttle().bind(Key(KeyCode::W));
+        m.throttle().bind(key(KeyCode::W));
     });
 
     let press = InputEvent {

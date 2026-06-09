@@ -7,6 +7,7 @@ use crate::state::InputState;
 
 use super::axis::{Axis, assert_dead_zone, magnitude, stick_axis_kind, validate_axis_dead_zones};
 use super::axis1d::{AxisSource1D, AxisSourceState1D};
+use super::button::key;
 use super::delta::{DeltaBinding2D, DeltaBindingRuntime2D, DeltaFrame};
 use super::{BindingOptions, BindingOptionsRuntime};
 
@@ -204,14 +205,14 @@ impl AxisSource2D {
     }
     pub fn wasd() -> Self {
         Self::vector(
-            AxisSource1D::axis(KeyCode::D, KeyCode::A),
-            AxisSource1D::axis(KeyCode::W, KeyCode::S),
+            AxisSource1D::axis(key(KeyCode::D), key(KeyCode::A)),
+            AxisSource1D::axis(key(KeyCode::W), key(KeyCode::S)),
         )
     }
     pub fn arrows() -> Self {
         Self::vector(
-            AxisSource1D::axis(KeyCode::ArrowRight, KeyCode::ArrowLeft),
-            AxisSource1D::axis(KeyCode::ArrowUp, KeyCode::ArrowDown),
+            AxisSource1D::axis(key(KeyCode::ArrowRight), key(KeyCode::ArrowLeft)),
+            AxisSource1D::axis(key(KeyCode::ArrowUp), key(KeyCode::ArrowDown)),
         )
     }
 }

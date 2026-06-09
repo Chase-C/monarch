@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use monarch_input::{
-    Axis, ButtonSource, DeltaSource1D, DeltaSource2D, InputActions, InputEvent, InputEventKind, InputMap, InputState,
+    Axis, ButtonInput, DeltaSource1D, DeltaSource2D, InputActions, InputEvent, InputEventKind, InputMap, InputState,
     Phase,
 };
 
@@ -56,7 +56,7 @@ fn scroll_delta_emits_momentary_step_pair_when_threshold_crosses() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
         m.next()
-            .bind(ButtonSource::per_step(DeltaSource1D::ScrollAxis(Axis::Y), 1.0));
+            .bind(ButtonInput::per_step(DeltaSource1D::ScrollAxis(Axis::Y), 1.0));
     });
 
     handle(&mut raw, &mut map, scroll(0.0, 0.4, 1));
@@ -85,7 +85,7 @@ fn large_delta_event_emits_all_steps_and_preserves_remainder() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
         m.next()
-            .bind(ButtonSource::per_step(DeltaSource1D::ScrollAxis(Axis::Y), 1.0));
+            .bind(ButtonInput::per_step(DeltaSource1D::ScrollAxis(Axis::Y), 1.0));
     });
 
     handle(&mut raw, &mut map, scroll(0.0, 2.5, 1));
@@ -114,12 +114,12 @@ fn positive_and_negative_half_support_directional_steps() {
     let mut raw = InputState::new();
     let scroll_y = DeltaSource1D::ScrollAxis(Axis::Y);
     let mut map = InputMap::<Action>::new(|m| {
-        m.next().bind(ButtonSource::per_step(
+        m.next().bind(ButtonInput::per_step(
             DeltaSource1D::positive_half(scroll_y.clone()),
             1.0,
         ));
         m.previous()
-            .bind(ButtonSource::per_step(DeltaSource1D::negative_half(scroll_y), 1.0));
+            .bind(ButtonInput::per_step(DeltaSource1D::negative_half(scroll_y), 1.0));
     });
 
     handle(&mut raw, &mut map, scroll(0.0, 1.0, 1));
@@ -134,7 +134,7 @@ fn positive_and_negative_half_support_directional_steps() {
 #[test]
 fn reused_per_step_descriptor_has_independent_accumulators_per_map() {
     let mut raw = InputState::new();
-    let source = ButtonSource::per_step(DeltaSource1D::ScrollAxis(Axis::Y), 1.0);
+    let source = ButtonInput::per_step(DeltaSource1D::ScrollAxis(Axis::Y), 1.0);
     let mut first = InputMap::<Action>::new(|m| {
         m.next().bind(source.clone());
     });
@@ -164,7 +164,7 @@ fn clear_pending_clears_partial_per_step_accumulation() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
         m.next()
-            .bind(ButtonSource::per_step(DeltaSource1D::ScrollAxis(Axis::Y), 1.0));
+            .bind(ButtonInput::per_step(DeltaSource1D::ScrollAxis(Axis::Y), 1.0));
     });
 
     handle(&mut raw, &mut map, scroll(0.0, 0.6, 1));
@@ -183,7 +183,7 @@ fn clear_pending_clears_partial_per_step_accumulation() {
 fn vector_delta_source_can_drive_per_step_button() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.next().bind(ButtonSource::per_step(DeltaSource2D::Scroll, 5.0));
+        m.next().bind(ButtonInput::per_step(DeltaSource2D::Scroll, 5.0));
     });
 
     handle(&mut raw, &mut map, scroll(3.0, 4.0, 1));
@@ -197,25 +197,25 @@ fn vector_delta_source_can_drive_per_step_button() {
 fn per_step_threshold_must_be_finite_and_positive() {
     assert!(
         std::panic::catch_unwind(|| {
-            ButtonSource::per_step(DeltaSource1D::ScrollAxis(Axis::Y), 0.0);
+            ButtonInput::per_step(DeltaSource1D::ScrollAxis(Axis::Y), 0.0);
         })
         .is_err()
     );
     assert!(
         std::panic::catch_unwind(|| {
-            ButtonSource::per_step(DeltaSource1D::ScrollAxis(Axis::Y), -1.0);
+            ButtonInput::per_step(DeltaSource1D::ScrollAxis(Axis::Y), -1.0);
         })
         .is_err()
     );
     assert!(
         std::panic::catch_unwind(|| {
-            ButtonSource::per_step(DeltaSource1D::ScrollAxis(Axis::Y), f32::NAN);
+            ButtonInput::per_step(DeltaSource1D::ScrollAxis(Axis::Y), f32::NAN);
         })
         .is_err()
     );
     assert!(
         std::panic::catch_unwind(|| {
-            ButtonSource::per_step(DeltaSource1D::ScrollAxis(Axis::Y), f32::INFINITY);
+            ButtonInput::per_step(DeltaSource1D::ScrollAxis(Axis::Y), f32::INFINITY);
         })
         .is_err()
     );

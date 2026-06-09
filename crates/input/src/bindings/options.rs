@@ -1,23 +1,28 @@
 use crate::state::InputState;
 
-use super::button::{ButtonSourceState, SustainedButtonSource};
+use super::button::{SustainedButtonInput, SustainedButtonInputState};
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Preconditions {
-    sources: Vec<SustainedButtonSource>,
+    sources: Vec<SustainedButtonInput>,
 }
 impl Preconditions {
     pub fn all<I, S>(sources: I) -> Self
     where
-        S: Into<SustainedButtonSource>,
+        S: Into<SustainedButtonInput>,
         I: IntoIterator<Item = S>,
     {
         Self {
             sources: sources.into_iter().map(Into::into).collect(),
         }
     }
-    pub fn sources(&self) -> &[SustainedButtonSource] {
+    pub fn sources(&self) -> &[SustainedButtonInput] {
         &self.sources
+    }
+}
+impl From<SustainedButtonInput> for Preconditions {
+    fn from(value: SustainedButtonInput) -> Self {
+        Self { sources: vec![value] }
     }
 }
 
@@ -95,7 +100,7 @@ impl ButtonBindingOptions {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PreconditionsRuntime {
-    sources: Vec<ButtonSourceState>,
+    sources: Vec<SustainedButtonInputState>,
 }
 impl PreconditionsRuntime {
     pub(crate) fn satisfied(
@@ -112,7 +117,7 @@ impl PreconditionsRuntime {
 impl From<Preconditions> for PreconditionsRuntime {
     fn from(value: Preconditions) -> Self {
         Self {
-            sources: value.sources.into_iter().map(ButtonSourceState::from).collect(),
+            sources: value.sources.into_iter().map(SustainedButtonInputState::from).collect(),
         }
     }
 }

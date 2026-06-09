@@ -1,10 +1,10 @@
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
-use crate::bindings::button::ButtonSource;
+use crate::bindings::button::{ButtonSource, SustainedButtonInput};
 use crate::bindings::curve::AxisCurve;
 use crate::bindings::trigger::{TriggerSource, TriggerSourceState};
-use crate::physical::{GamepadButton, GamepadStick, GamepadTrigger, KeyCode, MouseButton};
+use crate::physical::{GamepadStick, GamepadTrigger};
 use crate::state::InputState;
 
 use super::axis::{Axis, stick_axis_kind, validate_axis_dead_zones};
@@ -153,27 +153,16 @@ impl From<GamepadTrigger> for AxisSource1D {
         Self::Trigger(value.into())
     }
 }
+impl From<SustainedButtonInput> for AxisSource1D {
+    fn from(value: SustainedButtonInput) -> Self {
+        Self::Trigger(value.into())
+    }
+}
 impl From<ButtonSource> for AxisSource1D {
     fn from(value: ButtonSource) -> Self {
         Self::Trigger(value.into())
     }
 }
-impl From<KeyCode> for AxisSource1D {
-    fn from(value: KeyCode) -> Self {
-        Self::from(ButtonSource::from(value))
-    }
-}
-impl From<MouseButton> for AxisSource1D {
-    fn from(value: MouseButton) -> Self {
-        Self::from(ButtonSource::from(value))
-    }
-}
-impl From<GamepadButton> for AxisSource1D {
-    fn from(value: GamepadButton) -> Self {
-        Self::from(ButtonSource::from(value))
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum AxisSourceState1D {
     StickAxis {
@@ -365,23 +354,13 @@ impl From<GamepadTrigger> for AxisBinding1D {
         Self::from(AxisSource1D::from(value))
     }
 }
+impl From<SustainedButtonInput> for AxisBinding1D {
+    fn from(value: SustainedButtonInput) -> Self {
+        Self::from(AxisSource1D::from(value))
+    }
+}
 impl From<ButtonSource> for AxisBinding1D {
     fn from(value: ButtonSource) -> Self {
-        Self::from(AxisSource1D::from(value))
-    }
-}
-impl From<KeyCode> for AxisBinding1D {
-    fn from(value: KeyCode) -> Self {
-        Self::from(AxisSource1D::from(value))
-    }
-}
-impl From<MouseButton> for AxisBinding1D {
-    fn from(value: MouseButton) -> Self {
-        Self::from(AxisSource1D::from(value))
-    }
-}
-impl From<GamepadButton> for AxisBinding1D {
-    fn from(value: GamepadButton) -> Self {
         Self::from(AxisSource1D::from(value))
     }
 }
