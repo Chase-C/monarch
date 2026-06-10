@@ -8,7 +8,7 @@ mod options;
 mod trigger;
 
 pub use axis::Axis;
-pub(crate) use axis::magnitude;
+pub(crate) use axis::SignalValue;
 pub(crate) use axis1d::AxisBindingRuntime1D;
 pub use axis1d::{AxisBinding1D, AxisInput1D, AxisOptions1D, AxisSource1D, stick_axis};
 pub(crate) use axis2d::AxisBindingRuntime2D;

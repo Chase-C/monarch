@@ -3,8 +3,8 @@ use std::time::Duration;
 use crate::action::{ActionEvent, ActionKind, ActionStorage, InputActions, Phase};
 use crate::bindings::{
     AxisBindingRuntime1D, AxisBindingRuntime2D, AxisOptions1D, AxisOptions2D, ButtonBindingRuntime,
-    DeltaBindingRuntime1D, DeltaBindingRuntime2D, DeltaFrame, DeltaOptions1D, DeltaOptions2D, TriggerBindingRuntime,
-    TriggerOptions, magnitude,
+    DeltaBindingRuntime1D, DeltaBindingRuntime2D, DeltaFrame, DeltaOptions1D, DeltaOptions2D, SignalValue,
+    TriggerBindingRuntime, TriggerOptions,
 };
 use crate::event::InputEvent;
 use crate::state::InputState;
@@ -39,112 +39,112 @@ impl<A> ButtonActionConfig<A> {
     }
 }
 
-struct TriggerActionConfig<A> {
+struct LevelActionConfig<A, B, V: SignalValue> {
     action: A,
-    bindings: Vec<TriggerBindingRuntime>,
+    bindings: Vec<B>,
     events: bool,
-    current: f32,
-    previous: f32,
-    threshold: f32,
-}
-impl<A> TriggerActionConfig<A> {
-    fn new(action: A) -> Self {
-        Self {
-            action,
-            bindings: Vec::new(),
-            events: true,
-            current: 0.0,
-            previous: 0.0,
-            threshold: TriggerOptions::default().threshold_value(),
-        }
-    }
-}
-
-struct Axis1DActionConfig<A> {
-    action: A,
-    bindings: Vec<AxisBindingRuntime1D>,
-    events: bool,
-    current: f32,
-    previous: f32,
+    current: V,
+    previous: V,
+    // Always `false` for triggers, which have no differentiated bindings.
     current_from_differentiated: bool,
     previous_from_differentiated: bool,
     threshold: f32,
 }
-impl<A> Axis1DActionConfig<A> {
-    fn new(action: A) -> Self {
+impl<A, B, V: SignalValue> LevelActionConfig<A, B, V> {
+    fn new(
+        action: A,
+        threshold: f32,
+    ) -> Self {
         Self {
             action,
             bindings: Vec::new(),
             events: true,
-            current: 0.0,
-            previous: 0.0,
+            current: V::ZERO,
+            previous: V::ZERO,
             current_from_differentiated: false,
             previous_from_differentiated: false,
-            threshold: AxisOptions1D::default().threshold_value(),
+            threshold,
         }
     }
 }
 
-struct Axis2DActionConfig<A> {
+struct DeltaActionConfig<A, B, V: SignalValue> {
     action: A,
-    bindings: Vec<AxisBindingRuntime2D>,
+    bindings: Vec<B>,
     events: bool,
-    current: [f32; 2],
-    previous: [f32; 2],
-    current_from_differentiated: bool,
-    previous_from_differentiated: bool,
+    current: V,
     threshold: f32,
 }
-impl<A> Axis2DActionConfig<A> {
-    fn new(action: A) -> Self {
+impl<A, B, V: SignalValue> DeltaActionConfig<A, B, V> {
+    fn new(
+        action: A,
+        threshold: f32,
+    ) -> Self {
         Self {
             action,
             bindings: Vec::new(),
             events: true,
-            current: [0.0, 0.0],
-            previous: [0.0, 0.0],
-            current_from_differentiated: false,
-            previous_from_differentiated: false,
-            threshold: AxisOptions2D::default().threshold_value(),
+            current: V::ZERO,
+            threshold,
         }
     }
 }
 
-struct Delta1DActionConfig<A> {
-    action: A,
-    bindings: Vec<DeltaBindingRuntime1D>,
-    events: bool,
-    current: f32,
-    threshold: f32,
+trait ActionConfig<A: InputActions> {
+    type Runtime;
+
+    fn action(&self) -> A;
+    fn bindings_mut(&mut self) -> &mut Vec<Self::Runtime>;
+    fn events_mut(&mut self) -> &mut bool;
 }
-impl<A> Delta1DActionConfig<A> {
-    fn new(action: A) -> Self {
-        Self {
-            action,
-            bindings: Vec::new(),
-            events: true,
-            current: 0.0,
-            threshold: DeltaOptions1D::default().threshold_value(),
-        }
+
+impl<A: InputActions> ActionConfig<A> for ButtonActionConfig<A> {
+    type Runtime = ButtonBindingRuntime;
+
+    fn action(&self) -> A {
+        self.action
+    }
+    fn bindings_mut(&mut self) -> &mut Vec<Self::Runtime> {
+        &mut self.bindings
+    }
+    fn events_mut(&mut self) -> &mut bool {
+        &mut self.events
     }
 }
 
-struct Delta2DActionConfig<A> {
-    action: A,
-    bindings: Vec<DeltaBindingRuntime2D>,
-    events: bool,
-    current: [f32; 2],
-    threshold: f32,
+impl<A, B, V> ActionConfig<A> for LevelActionConfig<A, B, V>
+where
+    A: InputActions,
+    V: SignalValue,
+{
+    type Runtime = B;
+
+    fn action(&self) -> A {
+        self.action
+    }
+    fn bindings_mut(&mut self) -> &mut Vec<Self::Runtime> {
+        &mut self.bindings
+    }
+    fn events_mut(&mut self) -> &mut bool {
+        &mut self.events
+    }
 }
-impl<A> Delta2DActionConfig<A> {
-    fn new(action: A) -> Self {
-        Self {
-            action,
-            bindings: Vec::new(),
-            events: true,
-            current: [0.0, 0.0],
-            threshold: DeltaOptions2D::default().threshold_value(),
-        }
+
+impl<A, B, V> ActionConfig<A> for DeltaActionConfig<A, B, V>
+where
+    A: InputActions,
+    V: SignalValue,
+{
+    type Runtime = B;
+
+    fn action(&self) -> A {
+        self.action
+    }
+    fn bindings_mut(&mut self) -> &mut Vec<Self::Runtime> {
+        &mut self.bindings
+    }
+    fn events_mut(&mut self) -> &mut bool {
+        &mut self.events
     }
 }
 
@@ -160,15 +160,183 @@ struct ButtonBindingIndex {
     binding: usize,
 }
 
+trait BindingRuntimeInfo {
+    fn priority(&self) -> i32;
+    fn threshold(&self) -> f32;
+    fn is_differentiated(&self) -> bool {
+        false
+    }
+}
+
+impl BindingRuntimeInfo for TriggerBindingRuntime {
+    fn priority(&self) -> i32 {
+        TriggerBindingRuntime::priority(self)
+    }
+    fn threshold(&self) -> f32 {
+        TriggerBindingRuntime::value(self).threshold_value()
+    }
+}
+
+impl BindingRuntimeInfo for AxisBindingRuntime1D {
+    fn priority(&self) -> i32 {
+        AxisBindingRuntime1D::priority(self)
+    }
+    fn threshold(&self) -> f32 {
+        AxisBindingRuntime1D::value(self).threshold_value()
+    }
+    fn is_differentiated(&self) -> bool {
+        AxisBindingRuntime1D::is_differentiated(self)
+    }
+}
+
+impl BindingRuntimeInfo for AxisBindingRuntime2D {
+    fn priority(&self) -> i32 {
+        AxisBindingRuntime2D::priority(self)
+    }
+    fn threshold(&self) -> f32 {
+        AxisBindingRuntime2D::value(self).threshold_value()
+    }
+    fn is_differentiated(&self) -> bool {
+        AxisBindingRuntime2D::is_differentiated(self)
+    }
+}
+
+impl BindingRuntimeInfo for DeltaBindingRuntime1D {
+    fn priority(&self) -> i32 {
+        DeltaBindingRuntime1D::priority(self)
+    }
+    fn threshold(&self) -> f32 {
+        DeltaBindingRuntime1D::value(self).threshold_value()
+    }
+}
+
+impl BindingRuntimeInfo for DeltaBindingRuntime2D {
+    fn priority(&self) -> i32 {
+        DeltaBindingRuntime2D::priority(self)
+    }
+    fn threshold(&self) -> f32 {
+        DeltaBindingRuntime2D::value(self).threshold_value()
+    }
+}
+
+trait SampleBinding {
+    fn sample(
+        &mut self,
+        state: &InputState,
+    );
+}
+
+impl SampleBinding for AxisBindingRuntime1D {
+    fn sample(
+        &mut self,
+        state: &InputState,
+    ) {
+        AxisBindingRuntime1D::sample(self, state);
+    }
+}
+
+impl SampleBinding for AxisBindingRuntime2D {
+    fn sample(
+        &mut self,
+        state: &InputState,
+    ) {
+        AxisBindingRuntime2D::sample(self, state);
+    }
+}
+
+impl SampleBinding for DeltaBindingRuntime1D {
+    fn sample(
+        &mut self,
+        state: &InputState,
+    ) {
+        DeltaBindingRuntime1D::sample(self, state);
+    }
+}
+
+impl SampleBinding for DeltaBindingRuntime2D {
+    fn sample(
+        &mut self,
+        state: &InputState,
+    ) {
+        DeltaBindingRuntime2D::sample(self, state);
+    }
+}
+
+trait SignalOutput<A: InputActions>: SignalValue {
+    fn difference(
+        self,
+        previous: Self,
+    ) -> Self;
+    fn push_changed(
+        public: &mut Vec<A::Event>,
+        action: A,
+        value: Self,
+        now: Duration,
+    );
+    fn set_storage(
+        storage: &mut A::Storage,
+        action: A,
+        value: Self,
+    );
+}
+
+impl<A: InputActions> SignalOutput<A> for f32 {
+    fn difference(
+        self,
+        previous: Self,
+    ) -> Self {
+        self - previous
+    }
+    fn push_changed(
+        public: &mut Vec<A::Event>,
+        action: A,
+        value: Self,
+        now: Duration,
+    ) {
+        public.push(A::Event::f32(action, Phase::Changed, value, now));
+    }
+    fn set_storage(
+        storage: &mut A::Storage,
+        action: A,
+        value: Self,
+    ) {
+        storage.set_f32(action, value);
+    }
+}
+
+impl<A: InputActions> SignalOutput<A> for [f32; 2] {
+    fn difference(
+        self,
+        previous: Self,
+    ) -> Self {
+        [self[0] - previous[0], self[1] - previous[1]]
+    }
+    fn push_changed(
+        public: &mut Vec<A::Event>,
+        action: A,
+        value: Self,
+        now: Duration,
+    ) {
+        public.push(A::Event::vec2(action, Phase::Changed, value, now));
+    }
+    fn set_storage(
+        storage: &mut A::Storage,
+        action: A,
+        value: Self,
+    ) {
+        storage.set_vec2(action, value);
+    }
+}
+
 pub struct InputMap<A: InputActions> {
     storage: A::Storage,
     buttons: Vec<ButtonActionConfig<A>>,
     button_order: Vec<ButtonBindingIndex>,
-    triggers: Vec<TriggerActionConfig<A>>,
-    axes1d: Vec<Axis1DActionConfig<A>>,
-    axes2d: Vec<Axis2DActionConfig<A>>,
-    deltas1d: Vec<Delta1DActionConfig<A>>,
-    deltas2d: Vec<Delta2DActionConfig<A>>,
+    triggers: Vec<LevelActionConfig<A, TriggerBindingRuntime, f32>>,
+    axes1d: Vec<LevelActionConfig<A, AxisBindingRuntime1D, f32>>,
+    axes2d: Vec<LevelActionConfig<A, AxisBindingRuntime2D, [f32; 2]>>,
+    deltas1d: Vec<DeltaActionConfig<A, DeltaBindingRuntime1D, f32>>,
+    deltas2d: Vec<DeltaActionConfig<A, DeltaBindingRuntime2D, [f32; 2]>>,
     delta: DeltaFrame,
     pending: Vec<PendingTransition<A>>,
     public: Vec<A::Event>,
@@ -191,31 +359,31 @@ impl<A: InputActions> InputMap<A> {
                 .iter()
                 .copied()
                 .filter(|a| a.kind() == ActionKind::Trigger)
-                .map(TriggerActionConfig::new)
+                .map(|action| LevelActionConfig::new(action, TriggerOptions::default().threshold_value()))
                 .collect(),
             axes1d: A::variants()
                 .iter()
                 .copied()
                 .filter(|a| a.kind() == ActionKind::AxisLevel)
-                .map(Axis1DActionConfig::new)
+                .map(|action| LevelActionConfig::new(action, AxisOptions1D::default().threshold_value()))
                 .collect(),
             axes2d: A::variants()
                 .iter()
                 .copied()
                 .filter(|a| a.kind() == ActionKind::VectorLevel)
-                .map(Axis2DActionConfig::new)
+                .map(|action| LevelActionConfig::new(action, AxisOptions2D::default().threshold_value()))
                 .collect(),
             deltas1d: A::variants()
                 .iter()
                 .copied()
                 .filter(|a| a.kind() == ActionKind::AxisDelta)
-                .map(Delta1DActionConfig::new)
+                .map(|action| DeltaActionConfig::new(action, DeltaOptions1D::default().threshold_value()))
                 .collect(),
             deltas2d: A::variants()
                 .iter()
                 .copied()
                 .filter(|a| a.kind() == ActionKind::VectorDelta)
-                .map(Delta2DActionConfig::new)
+                .map(|action| DeltaActionConfig::new(action, DeltaOptions2D::default().threshold_value()))
                 .collect(),
             delta: DeltaFrame::default(),
             pending: Vec::new(),
@@ -274,53 +442,11 @@ impl<A: InputActions> InputMap<A> {
                 .drain(..)
                 .map(|pending| A::Event::discrete(pending.action, pending.phase, pending.timestamp.unwrap_or(now))),
         );
-        for cfg in &mut self.triggers {
-            let threshold = cfg.threshold.max(f32::EPSILON);
-            if (cfg.current - cfg.previous).abs() >= threshold && cfg.events {
-                self.public
-                    .push(A::Event::f32(cfg.action, Phase::Changed, cfg.current, now));
-            }
-            self.storage.set_f32(cfg.action, cfg.current);
-            cfg.previous = cfg.current;
-        }
-        for cfg in &mut self.axes1d {
-            let threshold = cfg.threshold.max(f32::EPSILON);
-            let suppress_changed = dt == Duration::ZERO && cfg.current == 0.0 && cfg.previous_from_differentiated;
-            if !suppress_changed && (cfg.current - cfg.previous).abs() >= threshold && cfg.events {
-                self.public
-                    .push(A::Event::f32(cfg.action, Phase::Changed, cfg.current, now));
-            }
-            self.storage.set_f32(cfg.action, cfg.current);
-            cfg.previous = cfg.current;
-            cfg.previous_from_differentiated = cfg.current_from_differentiated;
-        }
-        for cfg in &mut self.axes2d {
-            let threshold = cfg.threshold.max(f32::EPSILON);
-            let delta = [cfg.current[0] - cfg.previous[0], cfg.current[1] - cfg.previous[1]];
-            let suppress_changed =
-                dt == Duration::ZERO && magnitude(cfg.current) == 0.0 && cfg.previous_from_differentiated;
-            if !suppress_changed && magnitude(delta) >= threshold && cfg.events {
-                self.public
-                    .push(A::Event::vec2(cfg.action, Phase::Changed, cfg.current, now));
-            }
-            self.storage.set_vec2(cfg.action, cfg.current);
-            cfg.previous = cfg.current;
-            cfg.previous_from_differentiated = cfg.current_from_differentiated;
-        }
-        for cfg in &mut self.deltas1d {
-            if cfg.current.abs() > cfg.threshold && cfg.events {
-                self.public
-                    .push(A::Event::f32(cfg.action, Phase::Changed, cfg.current, now));
-            }
-            self.storage.set_f32(cfg.action, cfg.current);
-        }
-        for cfg in &mut self.deltas2d {
-            if magnitude(cfg.current) > cfg.threshold && cfg.events {
-                self.public
-                    .push(A::Event::vec2(cfg.action, Phase::Changed, cfg.current, now));
-            }
-            self.storage.set_vec2(cfg.action, cfg.current);
-        }
+        publish_level_configs(&mut self.triggers, &mut self.storage, &mut self.public, now, dt, false);
+        publish_level_configs(&mut self.axes1d, &mut self.storage, &mut self.public, now, dt, true);
+        publish_level_configs(&mut self.axes2d, &mut self.storage, &mut self.public, now, dt, true);
+        publish_delta_configs(&mut self.deltas1d, &mut self.storage, &mut self.public, now);
+        publish_delta_configs(&mut self.deltas2d, &mut self.storage, &mut self.public, now);
         self.delta.reset();
         for cfg in &mut self.buttons {
             self.storage
@@ -425,174 +551,190 @@ impl<A: InputActions> InputMap<A> {
         &mut self,
         state: &InputState,
     ) {
-        for cfg in &mut self.triggers {
-            let mut resolved: f32 = 0.0;
-            let mut resolved_priority = i32::MIN;
-            let mut threshold = cfg.threshold;
-            for binding in &mut cfg.bindings {
-                let value = binding.resolve(state);
-                let value_abs = value.abs();
-                let resolved_abs = resolved.abs();
-                if value != 0.0
-                    && (value_abs > resolved_abs
-                        || (value_abs == resolved_abs && binding.priority() > resolved_priority))
-                {
-                    resolved = value;
-                    resolved_priority = binding.priority();
-                    threshold = binding.value().threshold_value();
-                }
-            }
-            cfg.current = resolved;
-            if resolved != 0.0 {
-                cfg.threshold = threshold;
-            }
-        }
+        resolve_level_configs(&mut self.triggers, |binding| binding.resolve(state));
     }
 
     fn sample_continuous_bindings(
         &mut self,
         state: &InputState,
     ) {
-        for cfg in &mut self.axes1d {
-            for binding in &mut cfg.bindings {
-                binding.sample(state);
-            }
-        }
-        for cfg in &mut self.axes2d {
-            for binding in &mut cfg.bindings {
-                binding.sample(state);
-            }
-        }
-        for cfg in &mut self.deltas1d {
-            for binding in &mut cfg.bindings {
-                binding.sample(state);
-            }
-        }
-        for cfg in &mut self.deltas2d {
-            for binding in &mut cfg.bindings {
-                binding.sample(state);
-            }
-        }
+        sample_bindings(&mut self.axes1d, state);
+        sample_bindings(&mut self.axes2d, state);
+        sample_bindings(&mut self.deltas1d, state);
+        sample_bindings(&mut self.deltas2d, state);
     }
 
     fn resolve_axes1d(
         &mut self,
         dt: Duration,
     ) {
-        for cfg in &mut self.axes1d {
-            let mut resolved: f32 = 0.0;
-            let mut resolved_priority = i32::MIN;
-            let mut threshold = cfg.threshold;
-            let mut from_differentiated = false;
-            for binding in &cfg.bindings {
-                let value = binding.resolve(&self.delta, dt);
-                let value_abs = value.abs();
-                let resolved_abs = resolved.abs();
-                if value != 0.0
-                    && (value_abs > resolved_abs
-                        || (value_abs == resolved_abs && binding.priority() > resolved_priority))
-                {
-                    resolved = value;
-                    resolved_priority = binding.priority();
-                    threshold = binding.value().threshold_value();
-                    from_differentiated = binding.is_differentiated();
-                }
-            }
-            cfg.current = resolved;
-            cfg.current_from_differentiated = from_differentiated;
-            if resolved != 0.0 {
-                cfg.threshold = threshold;
-            }
-        }
+        let delta = self.delta;
+        resolve_level_configs(&mut self.axes1d, |binding| binding.resolve(&delta, dt));
     }
 
     fn resolve_axes2d(
         &mut self,
         dt: Duration,
     ) {
-        for cfg in &mut self.axes2d {
-            let mut resolved = [0.0, 0.0];
-            let mut resolved_magnitude = 0.0;
-            let mut resolved_priority = i32::MIN;
-            let mut threshold = cfg.threshold;
-            let mut from_differentiated = false;
-            for binding in &cfg.bindings {
-                let value = binding.resolve(&self.delta, dt);
-                let value_magnitude = magnitude(value);
-                if value_magnitude != 0.0
-                    && (value_magnitude > resolved_magnitude
-                        || (value_magnitude == resolved_magnitude && binding.priority() > resolved_priority))
-                {
-                    resolved = value;
-                    resolved_magnitude = value_magnitude;
-                    resolved_priority = binding.priority();
-                    threshold = binding.value().threshold_value();
-                    from_differentiated = binding.is_differentiated();
-                }
-            }
-            cfg.current = resolved;
-            cfg.current_from_differentiated = from_differentiated;
-            if resolved_magnitude != 0.0 {
-                cfg.threshold = threshold;
-            }
-        }
+        let delta = self.delta;
+        resolve_level_configs(&mut self.axes2d, |binding| binding.resolve(&delta, dt));
     }
 
     fn resolve_deltas1d(
         &mut self,
         dt: Duration,
     ) {
-        for cfg in &mut self.deltas1d {
-            let mut resolved: f32 = 0.0;
-            let mut resolved_priority = i32::MIN;
-            let mut threshold = cfg.threshold;
-            for binding in &cfg.bindings {
-                let value = binding.resolve(&self.delta, dt);
-                let value_abs = value.abs();
-                let resolved_abs = resolved.abs();
-                if value != 0.0
-                    && (value_abs > resolved_abs
-                        || (value_abs == resolved_abs && binding.priority() > resolved_priority))
-                {
-                    resolved = value;
-                    resolved_priority = binding.priority();
-                    threshold = binding.value().threshold_value();
-                }
-            }
-            cfg.current = resolved;
-            if resolved != 0.0 {
-                cfg.threshold = threshold;
-            }
-        }
+        let delta = self.delta;
+        resolve_delta_configs(&mut self.deltas1d, |binding| binding.resolve(&delta, dt));
     }
 
     fn resolve_deltas2d(
         &mut self,
         dt: Duration,
     ) {
-        for cfg in &mut self.deltas2d {
-            let mut resolved = [0.0, 0.0];
-            let mut resolved_magnitude = 0.0;
-            let mut resolved_priority = i32::MIN;
-            let mut threshold = cfg.threshold;
-            for binding in &cfg.bindings {
-                let value = binding.resolve(&self.delta, dt);
-                let value_magnitude = magnitude(value);
-                if value_magnitude != 0.0
-                    && (value_magnitude > resolved_magnitude
-                        || (value_magnitude == resolved_magnitude && binding.priority() > resolved_priority))
-                {
-                    resolved = value;
-                    resolved_magnitude = value_magnitude;
-                    resolved_priority = binding.priority();
-                    threshold = binding.value().threshold_value();
-                }
-            }
-            cfg.current = resolved;
-            if resolved_magnitude != 0.0 {
-                cfg.threshold = threshold;
-            }
+        let delta = self.delta;
+        resolve_delta_configs(&mut self.deltas2d, |binding| binding.resolve(&delta, dt));
+    }
+}
+
+struct Arbitration<V: SignalValue> {
+    value: V,
+    threshold: f32,
+    from_differentiated: bool,
+    found: bool,
+}
+
+fn arbitrate_bindings<B, V, F>(
+    bindings: &mut [B],
+    current_threshold: f32,
+    mut resolve: F,
+) -> Arbitration<V>
+where
+    B: BindingRuntimeInfo,
+    V: SignalValue,
+    F: FnMut(&mut B) -> V,
+{
+    let mut value = V::ZERO;
+    let mut magnitude = 0.0;
+    let mut priority = i32::MIN;
+    let mut threshold = current_threshold;
+    let mut from_differentiated = false;
+    let mut found = false;
+
+    for binding in bindings {
+        let candidate = resolve(binding);
+        let candidate_magnitude = candidate.magnitude();
+        let candidate_priority = binding.priority();
+        if candidate_magnitude != 0.0
+            && (candidate_magnitude > magnitude || (candidate_magnitude == magnitude && candidate_priority > priority))
+        {
+            value = candidate;
+            magnitude = candidate_magnitude;
+            priority = candidate_priority;
+            threshold = binding.threshold();
+            from_differentiated = binding.is_differentiated();
+            found = true;
         }
+    }
+
+    Arbitration {
+        value,
+        threshold,
+        from_differentiated,
+        found,
+    }
+}
+
+fn resolve_level_configs<A, B, V, F>(
+    configs: &mut [LevelActionConfig<A, B, V>],
+    mut resolve: F,
+) where
+    B: BindingRuntimeInfo,
+    V: SignalValue,
+    F: FnMut(&mut B) -> V,
+{
+    for cfg in configs {
+        let resolved = arbitrate_bindings(&mut cfg.bindings, cfg.threshold, &mut resolve);
+        cfg.current = resolved.value;
+        cfg.current_from_differentiated = resolved.from_differentiated;
+        if resolved.found {
+            cfg.threshold = resolved.threshold;
+        }
+    }
+}
+
+fn resolve_delta_configs<A, B, V, F>(
+    configs: &mut [DeltaActionConfig<A, B, V>],
+    mut resolve: F,
+) where
+    B: BindingRuntimeInfo,
+    V: SignalValue,
+    F: FnMut(&mut B) -> V,
+{
+    for cfg in configs {
+        let resolved = arbitrate_bindings(&mut cfg.bindings, cfg.threshold, &mut resolve);
+        cfg.current = resolved.value;
+        if resolved.found {
+            cfg.threshold = resolved.threshold;
+        }
+    }
+}
+
+fn sample_bindings<A, C>(
+    configs: &mut [C],
+    state: &InputState,
+) where
+    A: InputActions,
+    C: ActionConfig<A>,
+    C::Runtime: SampleBinding,
+{
+    for cfg in configs {
+        for binding in cfg.bindings_mut() {
+            binding.sample(state);
+        }
+    }
+}
+
+fn publish_level_configs<A, B, V>(
+    configs: &mut [LevelActionConfig<A, B, V>],
+    storage: &mut A::Storage,
+    public: &mut Vec<A::Event>,
+    now: Duration,
+    dt: Duration,
+    suppress_differentiated_zero: bool,
+) where
+    A: InputActions,
+    V: SignalOutput<A>,
+{
+    for cfg in configs {
+        let threshold = cfg.threshold.max(f32::EPSILON);
+        let suppress_changed = suppress_differentiated_zero
+            && dt == Duration::ZERO
+            && cfg.current.magnitude() == 0.0
+            && cfg.previous_from_differentiated;
+        if !suppress_changed && cfg.current.difference(cfg.previous).magnitude() >= threshold && cfg.events {
+            V::push_changed(public, cfg.action, cfg.current, now);
+        }
+        V::set_storage(storage, cfg.action, cfg.current);
+        cfg.previous = cfg.current;
+        cfg.previous_from_differentiated = cfg.current_from_differentiated;
+    }
+}
+
+fn publish_delta_configs<A, B, V>(
+    configs: &mut [DeltaActionConfig<A, B, V>],
+    storage: &mut A::Storage,
+    public: &mut Vec<A::Event>,
+    now: Duration,
+) where
+    A: InputActions,
+    V: SignalOutput<A>,
+{
+    for cfg in configs {
+        if cfg.current.magnitude() > cfg.threshold && cfg.events {
+            V::push_changed(public, cfg.action, cfg.current, now);
+        }
+        V::set_storage(storage, cfg.action, cfg.current);
     }
 }
 

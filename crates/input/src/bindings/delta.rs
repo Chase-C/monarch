@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::axis::{Axis, magnitude};
+use super::axis::{Axis, SignalValue, scale_to_magnitude};
 use super::axis1d::{AxisBinding1D, AxisBindingRuntime1D};
 use super::axis2d::{AxisBinding2D, AxisBindingRuntime2D};
 use super::{BindingOptions, BindingOptionsRuntime};
@@ -159,10 +159,10 @@ impl DeltaOptions2D {
         &self,
         mut value: [f32; 2],
     ) -> [f32; 2] {
-        if magnitude(value) <= self.min_filter {
+        if value.magnitude() <= self.min_filter {
             value = [0.0, 0.0];
         }
-        value = scale_to_magnitude(value, self.curve.apply(magnitude(value)));
+        value = scale_to_magnitude(value, self.curve.apply(value.magnitude()));
         value[0] *= self.sensitivity;
         value[1] *= self.sensitivity;
         if self.invert_x {
@@ -536,18 +536,5 @@ impl DeltaFrame {
         let mut frame = Self::default();
         frame.accumulate(event);
         frame
-    }
-}
-
-fn scale_to_magnitude(
-    value: [f32; 2],
-    new_magnitude: f32,
-) -> [f32; 2] {
-    let old_magnitude = magnitude(value);
-    if old_magnitude == 0.0 {
-        [0.0, 0.0]
-    } else {
-        let scale = new_magnitude / old_magnitude;
-        [value[0] * scale, value[1] * scale]
     }
 }

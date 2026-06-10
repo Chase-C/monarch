@@ -1,4 +1,4 @@
-use crate::bindings::axis::magnitude;
+use crate::bindings::axis::SignalValue;
 use crate::bindings::axis1d::{AxisInput1D, AxisInputState1D, AxisSource1D};
 use crate::bindings::axis2d::{AxisInput2D, AxisInputState2D, AxisSource2D};
 use crate::bindings::delta::{DeltaFrame, DeltaSource1D, DeltaSource2D};
@@ -102,7 +102,7 @@ impl StepSource {
     ) -> f32 {
         match self {
             Self::Delta1D(source) => source.value(delta),
-            Self::Delta2D(source) => magnitude(source.value(delta)),
+            Self::Delta2D(source) => source.value(delta).magnitude(),
         }
     }
 }
@@ -379,7 +379,7 @@ impl ThresholdSourceState {
         match self {
             Self::Trigger(source) => source.value(state),
             Self::Axis1D(source) => source.value(state).abs(),
-            Self::Axis2D(source) => magnitude(source.value(state)),
+            Self::Axis2D(source) => source.value(state).magnitude(),
         }
     }
 }

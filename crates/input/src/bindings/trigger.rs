@@ -3,6 +3,7 @@ use std::ops::RangeInclusive;
 use crate::physical::{GamepadAxisKind, GamepadTrigger};
 use crate::state::InputState;
 
+use super::axis::remap_dead_zone_magnitude;
 use super::axis1d::{AxisInput1D, AxisInputState1D};
 use super::button::{ButtonSource, SustainedButtonInput, SustainedButtonInputState};
 use super::curve::AxisCurve;
@@ -86,15 +87,7 @@ impl TriggerOptions {
         &self,
         value: f32,
     ) -> f32 {
-        assert!(self.dead_zone + self.outer_dead_zone < 1.0);
-        let mut value = value.clamp(0.0, 1.0);
-        if value <= self.dead_zone {
-            value = 0.0;
-        } else if value >= 1.0 - self.outer_dead_zone {
-            value = 1.0;
-        } else {
-            value = (value - self.dead_zone) / (1.0 - self.dead_zone - self.outer_dead_zone);
-        }
+        let mut value = remap_dead_zone_magnitude(value, self.dead_zone, self.outer_dead_zone);
         value = self.curve.apply(value);
         value *= self.sensitivity;
         if let Some((start, end)) = self.clamp {

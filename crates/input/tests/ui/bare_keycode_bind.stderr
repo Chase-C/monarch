@@ -21,10 +21,10 @@ help: the following other types implement trait `From<T>`
 note: required by a bound in `ButtonActionBuilder::<'a, A>::bind`
    --> src/map/builder.rs
     |
- 84 |     pub fn bind(
+    |     pub fn bind(
     |            ---- required by a bound in this associated function
- 85 |         self,
- 86 |         binding: impl Into<ButtonBinding>,
+    |         self,
+    |         binding: impl Into<ButtonBinding>,
     |                       ^^^^^^^^^^^^^^^^^^^ required by this bound in `ButtonActionBuilder::<'a, A>::bind`
 
 error[E0277]: the trait bound `TriggerInput: From<KeyCode>` is not satisfied

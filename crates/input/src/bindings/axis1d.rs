@@ -7,7 +7,7 @@ use crate::bindings::trigger::{TriggerInput, TriggerInputState, TriggerSource};
 use crate::physical::{GamepadStick, GamepadTrigger};
 use crate::state::InputState;
 
-use super::axis::{Axis, stick_axis_kind, validate_axis_dead_zones};
+use super::axis::{Axis, remap_dead_zone_magnitude, stick_axis_kind, validate_axis_dead_zones};
 use super::delta::{DeltaBinding1D, DeltaBindingRuntime1D, DeltaFrame};
 use super::{BindingOptions, BindingOptionsRuntime, Preconditions};
 
@@ -98,16 +98,8 @@ impl AxisOptions1D {
         &self,
         value: f32,
     ) -> f32 {
-        assert!(self.dead_zone + self.outer_dead_zone < 1.0);
         let sign = value.signum();
-        let mut magnitude = value.abs().clamp(0.0, 1.0);
-        if magnitude <= self.dead_zone {
-            magnitude = 0.0;
-        } else if magnitude >= 1.0 - self.outer_dead_zone {
-            magnitude = 1.0;
-        } else {
-            magnitude = (magnitude - self.dead_zone) / (1.0 - self.dead_zone - self.outer_dead_zone);
-        }
+        let magnitude = remap_dead_zone_magnitude(value.abs(), self.dead_zone, self.outer_dead_zone);
         let mut value = self.curve.apply(sign * magnitude);
         value *= self.sensitivity;
         if self.invert {
@@ -306,9 +298,7 @@ impl AxisInputState1D {
             AxisInputStateKind1D::Source(AxisSource1D::StickAxis { stick, axis }) => state
                 .gamepad_axis_signed_any(stick_axis_kind(*stick, *axis))
                 .clamp(-1.0, 1.0),
-            AxisInputStateKind1D::Axis { pos, neg } => {
-                (pos.value(state) - neg.value(state)).clamp(-1.0, 1.0)
-            },
+            AxisInputStateKind1D::Axis { pos, neg } => (pos.value(state) - neg.value(state)).clamp(-1.0, 1.0),
             AxisInputStateKind1D::Trigger(source) => source.value(state),
         };
         self.value.process(raw)

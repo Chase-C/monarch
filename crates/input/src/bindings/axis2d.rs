@@ -5,7 +5,10 @@ use crate::bindings::curve::AxisCurve;
 use crate::physical::{GamepadStick, KeyCode};
 use crate::state::InputState;
 
-use super::axis::{Axis, assert_dead_zone, magnitude, stick_axis_kind, validate_axis_dead_zones};
+use super::axis::{
+    Axis, SignalValue, assert_dead_zone, remap_dead_zone_magnitude, scale_to_magnitude, stick_axis_kind,
+    validate_axis_dead_zones,
+};
 use super::axis1d::{AxisInput1D, AxisInputState1D};
 use super::button::key;
 use super::delta::{DeltaBinding2D, DeltaBindingRuntime2D, DeltaFrame};
@@ -593,14 +596,7 @@ fn process_axis_component(
     outer_dead_zone: f32,
 ) -> f32 {
     let sign = value.signum();
-    let mut magnitude = value.abs().clamp(0.0, 1.0);
-    if magnitude <= dead_zone {
-        magnitude = 0.0;
-    } else if magnitude >= 1.0 - outer_dead_zone {
-        magnitude = 1.0;
-    } else {
-        magnitude = (magnitude - dead_zone) / (1.0 - dead_zone - outer_dead_zone);
-    }
+    let magnitude = remap_dead_zone_magnitude(value.abs(), dead_zone, outer_dead_zone);
     sign * magnitude
 }
 
@@ -608,7 +604,7 @@ fn apply_vector_curve(
     value: [f32; 2],
     curve: AxisCurve,
 ) -> [f32; 2] {
-    scale_to_magnitude(value, curve.apply(magnitude(value)))
+    scale_to_magnitude(value, curve.apply(value.magnitude()))
 }
 
 fn process_radial(
@@ -617,30 +613,18 @@ fn process_radial(
     outer_dead_zone: f32,
     curve: AxisCurve,
 ) -> [f32; 2] {
-    let magnitude = magnitude(value);
-    if magnitude <= dead_zone {
-        return [0.0, 0.0];
-    }
+    let magnitude = value.magnitude();
     let scaled = if outer_dead_zone > 0.0 && magnitude >= 1.0 - outer_dead_zone {
         1.0
     } else if magnitude <= 1.0 {
-        (magnitude - dead_zone) / (1.0 - dead_zone - outer_dead_zone)
+        remap_dead_zone_magnitude(magnitude, dead_zone, outer_dead_zone)
     } else {
         magnitude
     };
-    scale_to_magnitude(value, curve.apply(scaled))
-}
-
-fn scale_to_magnitude(
-    value: [f32; 2],
-    new_magnitude: f32,
-) -> [f32; 2] {
-    let old_magnitude = magnitude(value);
-    if old_magnitude == 0.0 {
+    if scaled == 0.0 {
         [0.0, 0.0]
     } else {
-        let scale = new_magnitude / old_magnitude;
-        [value[0] * scale, value[1] * scale]
+        scale_to_magnitude(value, curve.apply(scaled))
     }
 }
 
@@ -648,7 +632,7 @@ fn cap_magnitude(
     value: [f32; 2],
     cap: f32,
 ) -> [f32; 2] {
-    let current = magnitude(value);
+    let current = value.magnitude();
     if current > cap {
         scale_to_magnitude(value, cap)
     } else {
