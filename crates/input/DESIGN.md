@@ -177,7 +177,7 @@ let mut gameplay = InputMap::<Action>::new(|m| {
             DeltaOptions2D::default().sensitivity(2.0),
         ))
         .bind(DeltaBinding2D::integrated(
-            stick(GamepadStick::Right).dead_zone(DeadZone2D::radial(0.1)),
+            stick(GamepadStick::Right).dead_zone(DeadZone2D::radial(0.1)).into(),
             DeltaOptions2D::default(),
         ));
 });

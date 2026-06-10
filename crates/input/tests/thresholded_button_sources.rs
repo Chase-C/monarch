@@ -3,7 +3,7 @@ use std::time::Duration;
 use monarch_input::{
     Axis, AxisSource1D, AxisSource2D, GamepadAxisKind, GamepadId, GamepadStick, GamepadTrigger,
     Hysteresis, InputActions, InputEvent, InputEventKind, InputMap, InputState, KeyCode, Phase,
-    SustainedButtonInput, key as key_input,
+    SustainedButtonInput, key as key_input, trigger as trigger_input,
 };
 
 #[derive(Copy, Clone, InputActions)]
@@ -85,6 +85,25 @@ fn trigger_threshold_activates_above_press_and_releases_at_or_below_release() {
     handle(&mut raw, &mut map, trigger(0.4));
     map.tick(Duration::from_millis(5), Duration::from_millis(1));
     assert!(!map.fire());
+}
+
+#[test]
+fn trigger_threshold_accepts_fluent_trigger_input_options() {
+    let mut raw = InputState::new();
+    let mut map = InputMap::<Action>::new(|m| {
+        m.fire().bind(SustainedButtonInput::threshold(
+            trigger_input(GamepadTrigger::Right).dead_zone(0.25),
+            Hysteresis::new(0.5, 0.4),
+        ));
+    });
+
+    handle(&mut raw, &mut map, trigger(0.6));
+    map.tick(Duration::from_millis(2), Duration::from_millis(1));
+    assert!(!map.fire());
+
+    handle(&mut raw, &mut map, trigger(0.65));
+    map.tick(Duration::from_millis(3), Duration::from_millis(1));
+    assert!(map.fire());
 }
 
 #[test]

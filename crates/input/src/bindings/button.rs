@@ -44,6 +44,11 @@ pub enum ThresholdSource {
     Axis1D(AxisInput1D),
     Axis2D(AxisInput2D),
 }
+impl From<TriggerInput> for ThresholdSource {
+    fn from(value: TriggerInput) -> Self {
+        Self::Trigger(value)
+    }
+}
 impl From<TriggerSource> for ThresholdSource {
     fn from(value: TriggerSource) -> Self {
         Self::Trigger(value.into())
