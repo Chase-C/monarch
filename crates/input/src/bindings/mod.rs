@@ -1,3 +1,6 @@
+#[macro_use]
+mod macros;
+
 mod axis;
 mod axis1d;
 mod axis2d;

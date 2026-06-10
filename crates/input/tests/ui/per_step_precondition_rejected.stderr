@@ -6,10 +6,19 @@ error[E0277]: the trait bound `SustainedButtonInput: From<ButtonInput>` is not s
     |
 help: the trait `From<ButtonInput>` is not implemented for `SustainedButtonInput`
       but trait `From<ButtonSource>` is implemented for it
-   --> src/bindings/button.rs
+   --> src/bindings/macros.rs
     |
-    | impl From<ButtonSource> for SustainedButtonInput {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 52 |           impl From<$source> for $target {
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: src/bindings/button.rs
+    |
+    | / impl_from_widening_chain! {
+    | |     ButtonSource => SustainedButtonInput |value| { Self::Source(value) }
+    | |     => ButtonInput |value| { Self::Sustained(value) }
+    | |     => ButtonBinding |value| { Self::press(value) };
+    | | }
+    | |_- in this macro invocation
     = help: for that trait implementation, expected `ButtonSource`, found `ButtonInput`
     = note: required for `ButtonInput` to implement `Into<SustainedButtonInput>`
 note: required by a bound in `Preconditions::all`
@@ -20,3 +29,4 @@ note: required by a bound in `Preconditions::all`
  11 |     where
  12 |         S: Into<SustainedButtonInput>,
     |            ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Preconditions::all`
+    = note: this error originates in the macro `impl_from_widening_chain` (in Nightly builds, run with -Z macro-backtrace for more info)

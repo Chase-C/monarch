@@ -7,16 +7,25 @@ error[E0277]: the trait bound `ButtonBinding: From<KeyCode>` is not satisfied
     |                  required by a bound introduced by this call
     |
 help: the following other types implement trait `From<T>`
-   --> src/bindings/button.rs
+   --> src/bindings/macros.rs
     |
-    | impl From<ButtonInput> for ButtonBinding {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ButtonBinding` implements `From<ButtonInput>`
+ 52 |           impl From<$source> for $target {
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ButtonBinding` implements `From<ButtonInput>`
 ...
-    | impl From<SustainedButtonInput> for ButtonBinding {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ButtonBinding` implements `From<SustainedButtonInput>`
-...
-    | impl From<ButtonSource> for ButtonBinding {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ButtonBinding` implements `From<ButtonSource>`
+ 57 |               impl From<$upstream> for $target {
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |               |
+    |               `ButtonBinding` implements `From<ButtonSource>`
+    |               `ButtonBinding` implements `From<SustainedButtonInput>`
+    |
+   ::: src/bindings/button.rs
+    |
+    | / impl_from_widening_chain! {
+    | |     ButtonSource => SustainedButtonInput |value| { Self::Source(value) }
+    | |     => ButtonInput |value| { Self::Sustained(value) }
+    | |     => ButtonBinding |value| { Self::press(value) };
+    | | }
+    | |_- in this macro invocation
     = note: required for `KeyCode` to implement `Into<ButtonBinding>`
 note: required by a bound in `ButtonActionBuilder::<'a, A>::bind`
    --> src/map/builder.rs
@@ -26,6 +35,7 @@ note: required by a bound in `ButtonActionBuilder::<'a, A>::bind`
     |         self,
     |         binding: impl Into<ButtonBinding>,
     |                       ^^^^^^^^^^^^^^^^^^^ required by this bound in `ButtonActionBuilder::<'a, A>::bind`
+    = note: this error originates in the macro `impl_from_widening_chain` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `TriggerInput: From<KeyCode>` is not satisfied
  --> tests/ui/bare_keycode_bind.rs:14:41
@@ -36,19 +46,39 @@ error[E0277]: the trait bound `TriggerInput: From<KeyCode>` is not satisfied
     |                       required by a bound introduced by this call
     |
 help: the following other types implement trait `From<T>`
-   --> src/bindings/trigger.rs
+   --> src/bindings/macros.rs
     |
-    | impl From<TriggerSource> for TriggerInput {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerInput` implements `From<TriggerSource>`
+ 52 |           impl From<$source> for $target {
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |           |
+    |           `TriggerInput` implements `From<SustainedButtonInput>`
+    |           `TriggerInput` implements `From<TriggerSource>`
 ...
-    | impl From<GamepadTrigger> for TriggerInput {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerInput` implements `From<monarch_input::GamepadTrigger>`
+ 57 |               impl From<$upstream> for $target {
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerInput` implements `From<monarch_input::GamepadTrigger>`
 ...
-    | impl From<SustainedButtonInput> for TriggerInput {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerInput` implements `From<SustainedButtonInput>`
+ 73 |               impl From<$source> for $target {
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerInput` implements `From<ButtonSource>`
+    |
+   ::: src/bindings/trigger.rs
+    |
+    | / impl_from_widening_chain! {
+    | |     GamepadTrigger => TriggerSource |value| { Self::GamepadTrigger(value) }
+    | |     => TriggerInput |value| { Self::new(value) }
+    | |     => TriggerBinding |value| {
+...   |
+    | |     };
+    | | }
+    | |_- in this macro invocation
 ...
-    | impl From<ButtonSource> for TriggerInput {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerInput` implements `From<ButtonSource>`
+    | / impl_from_widening_chain! {
+    | |     SustainedButtonInput => TriggerInput |value| { Self::with_kind(TriggerInputKind::Button(value)) };
+    | | }
+    | |_- in this macro invocation
+    | / impl_from_widening_via! {
+    | |     ButtonSource => SustainedButtonInput => [TriggerInput, TriggerBinding];
+    | | }
+    | |_- in this macro invocation
     = note: required for `KeyCode` to implement `Into<TriggerInput>`
 note: required by a bound in `AxisInput1D::axis`
    --> src/bindings/axis1d.rs
@@ -57,6 +87,7 @@ note: required by a bound in `AxisInput1D::axis`
     |            ---- required by a bound in this associated function
     |         pos: impl Into<TriggerInput>,
     |                   ^^^^^^^^^^^^^^^^^^ required by this bound in `AxisInput1D::axis`
+    = note: this error originates in the macro `impl_from_widening_chain` which comes from the expansion of the macro `impl_from_widening_via` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `TriggerInput: From<KeyCode>` is not satisfied
  --> tests/ui/bare_keycode_bind.rs:14:53
@@ -67,19 +98,39 @@ error[E0277]: the trait bound `TriggerInput: From<KeyCode>` is not satisfied
     |                       required by a bound introduced by this call
     |
 help: the following other types implement trait `From<T>`
-   --> src/bindings/trigger.rs
+   --> src/bindings/macros.rs
     |
-    | impl From<TriggerSource> for TriggerInput {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerInput` implements `From<TriggerSource>`
+ 52 |           impl From<$source> for $target {
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |           |
+    |           `TriggerInput` implements `From<SustainedButtonInput>`
+    |           `TriggerInput` implements `From<TriggerSource>`
 ...
-    | impl From<GamepadTrigger> for TriggerInput {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerInput` implements `From<monarch_input::GamepadTrigger>`
+ 57 |               impl From<$upstream> for $target {
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerInput` implements `From<monarch_input::GamepadTrigger>`
 ...
-    | impl From<SustainedButtonInput> for TriggerInput {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerInput` implements `From<SustainedButtonInput>`
+ 73 |               impl From<$source> for $target {
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerInput` implements `From<ButtonSource>`
+    |
+   ::: src/bindings/trigger.rs
+    |
+    | / impl_from_widening_chain! {
+    | |     GamepadTrigger => TriggerSource |value| { Self::GamepadTrigger(value) }
+    | |     => TriggerInput |value| { Self::new(value) }
+    | |     => TriggerBinding |value| {
+...   |
+    | |     };
+    | | }
+    | |_- in this macro invocation
 ...
-    | impl From<ButtonSource> for TriggerInput {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TriggerInput` implements `From<ButtonSource>`
+    | / impl_from_widening_chain! {
+    | |     SustainedButtonInput => TriggerInput |value| { Self::with_kind(TriggerInputKind::Button(value)) };
+    | | }
+    | |_- in this macro invocation
+    | / impl_from_widening_via! {
+    | |     ButtonSource => SustainedButtonInput => [TriggerInput, TriggerBinding];
+    | | }
+    | |_- in this macro invocation
     = note: required for `KeyCode` to implement `Into<TriggerInput>`
 note: required by a bound in `AxisInput1D::axis`
    --> src/bindings/axis1d.rs
@@ -89,3 +140,4 @@ note: required by a bound in `AxisInput1D::axis`
     |         pos: impl Into<TriggerInput>,
     |         neg: impl Into<TriggerInput>,
     |                   ^^^^^^^^^^^^^^^^^^ required by this bound in `AxisInput1D::axis`
+    = note: this error originates in the macro `impl_from_widening_chain` which comes from the expansion of the macro `impl_from_widening_via` (in Nightly builds, run with -Z macro-backtrace for more info)

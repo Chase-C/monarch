@@ -162,66 +162,20 @@ impl AxisInput1D {
             value: AxisOptions1D::default(),
         }
     }
-    pub fn dead_zone(
-        mut self,
-        value: f32,
-    ) -> Self {
-        self.value = self.value.dead_zone(value);
-        self
+    forward_option_setters! {
+        value;
+        dead_zone(value: f32);
+        outer_dead_zone(value: f32);
+        curve(curve: AxisCurve);
+        sensitivity(sensitivity: f32);
+        invert(invert: bool);
+        clamp(range: RangeInclusive<f32>);
+        threshold(threshold: f32);
     }
-    pub fn outer_dead_zone(
-        mut self,
-        value: f32,
-    ) -> Self {
-        self.value = self.value.outer_dead_zone(value);
-        self
-    }
-    pub fn curve(
-        mut self,
-        curve: AxisCurve,
-    ) -> Self {
-        self.value = self.value.curve(curve);
-        self
-    }
-    pub fn sensitivity(
-        mut self,
-        sensitivity: f32,
-    ) -> Self {
-        self.value = self.value.sensitivity(sensitivity);
-        self
-    }
-    pub fn invert(
-        mut self,
-        invert: bool,
-    ) -> Self {
-        self.value = self.value.invert(invert);
-        self
-    }
-    pub fn clamp(
-        mut self,
-        range: RangeInclusive<f32>,
-    ) -> Self {
-        self.value = self.value.clamp(range);
-        self
-    }
-    pub fn threshold(
-        mut self,
-        threshold: f32,
-    ) -> Self {
-        self.value = self.value.threshold(threshold);
-        self
-    }
-    pub fn when(
-        self,
-        preconditions: impl Into<Preconditions>,
-    ) -> AxisBinding1D {
-        AxisBinding1D::from(self).when(preconditions)
-    }
-    pub fn priority(
-        self,
-        priority: i32,
-    ) -> AxisBinding1D {
-        AxisBinding1D::from(self).priority(priority)
+    promote_to_binding! {
+        AxisBinding1D;
+        when(preconditions: impl Into<Preconditions>);
+        priority(priority: i32);
     }
     fn with_value(
         mut self,
@@ -237,35 +191,35 @@ impl AxisInput1D {
         &self.value
     }
 }
-impl From<AxisSource1D> for AxisInput1D {
-    fn from(value: AxisSource1D) -> Self {
-        Self::new(value)
-    }
+impl_from_widening_chain! {
+    AxisSource1D => AxisInput1D |value| { Self::new(value) }
+    => AxisBinding1D |value| {
+        Self {
+            kind: AxisBindingKind1D::Input(value),
+            options: BindingOptions::default(),
+        }
+    };
 }
-impl From<TriggerInput> for AxisInput1D {
-    fn from(value: TriggerInput) -> Self {
-        Self::trigger(value)
-    }
+impl_from_widening_chain! {
+    TriggerInput => AxisInput1D |value| { Self::trigger(value) };
 }
-impl From<TriggerSource> for AxisInput1D {
-    fn from(value: TriggerSource) -> Self {
-        Self::trigger(value)
-    }
+impl_from_widening_via! {
+    TriggerInput => AxisInput1D => [AxisBinding1D];
 }
-impl From<GamepadTrigger> for AxisInput1D {
-    fn from(value: GamepadTrigger) -> Self {
-        Self::trigger(value)
-    }
+impl_from_widening_via! {
+    TriggerSource => TriggerInput => [AxisInput1D, AxisBinding1D];
 }
-impl From<SustainedButtonInput> for AxisInput1D {
-    fn from(value: SustainedButtonInput) -> Self {
-        Self::trigger(value)
-    }
+impl_from_widening_via! {
+    GamepadTrigger => TriggerInput => [AxisInput1D, AxisBinding1D];
 }
-impl From<ButtonSource> for AxisInput1D {
-    fn from(value: ButtonSource) -> Self {
-        Self::trigger(value)
-    }
+impl_from_widening_chain! {
+    SustainedButtonInput => AxisInput1D |value| { Self::trigger(value) };
+}
+impl_from_widening_via! {
+    SustainedButtonInput => AxisInput1D => [AxisBinding1D];
+}
+impl_from_widening_via! {
+    ButtonSource => SustainedButtonInput => [AxisInput1D, AxisBinding1D];
 }
 pub fn stick_axis(
     stick: GamepadStick,
@@ -474,44 +428,5 @@ impl AxisBindingRuntime1D {
                 self.value.process(value)
             },
         }
-    }
-}
-
-impl From<AxisInput1D> for AxisBinding1D {
-    fn from(value: AxisInput1D) -> Self {
-        Self {
-            kind: AxisBindingKind1D::Input(value),
-            options: BindingOptions::default(),
-        }
-    }
-}
-impl From<AxisSource1D> for AxisBinding1D {
-    fn from(value: AxisSource1D) -> Self {
-        Self::from(AxisInput1D::from(value))
-    }
-}
-impl From<TriggerInput> for AxisBinding1D {
-    fn from(value: TriggerInput) -> Self {
-        Self::from(AxisInput1D::from(value))
-    }
-}
-impl From<TriggerSource> for AxisBinding1D {
-    fn from(value: TriggerSource) -> Self {
-        Self::from(AxisInput1D::from(value))
-    }
-}
-impl From<GamepadTrigger> for AxisBinding1D {
-    fn from(value: GamepadTrigger) -> Self {
-        Self::from(AxisInput1D::from(value))
-    }
-}
-impl From<SustainedButtonInput> for AxisBinding1D {
-    fn from(value: SustainedButtonInput) -> Self {
-        Self::from(AxisInput1D::from(value))
-    }
-}
-impl From<ButtonSource> for AxisBinding1D {
-    fn from(value: ButtonSource) -> Self {
-        Self::from(AxisInput1D::from(value))
     }
 }

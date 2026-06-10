@@ -247,77 +247,22 @@ impl AxisInput2D {
         self.value = value;
         self
     }
-    pub fn dead_zone(
-        mut self,
-        value: DeadZone2D,
-    ) -> Self {
-        self.value = self.value.dead_zone(value);
-        self
+    forward_option_setters! {
+        value;
+        dead_zone(value: DeadZone2D);
+        outer_dead_zone(value: f32);
+        curve(curve: AxisCurve);
+        sensitivity(sensitivity: f32);
+        invert_x(invert: bool);
+        invert_y(invert: bool);
+        clamp(clamp: AxisClamp2D);
+        normalize() => normalize(true);
+        threshold(threshold: f32);
     }
-    pub fn outer_dead_zone(
-        mut self,
-        value: f32,
-    ) -> Self {
-        self.value = self.value.outer_dead_zone(value);
-        self
-    }
-    pub fn curve(
-        mut self,
-        curve: AxisCurve,
-    ) -> Self {
-        self.value = self.value.curve(curve);
-        self
-    }
-    pub fn sensitivity(
-        mut self,
-        sensitivity: f32,
-    ) -> Self {
-        self.value = self.value.sensitivity(sensitivity);
-        self
-    }
-    pub fn invert_x(
-        mut self,
-        invert: bool,
-    ) -> Self {
-        self.value = self.value.invert_x(invert);
-        self
-    }
-    pub fn invert_y(
-        mut self,
-        invert: bool,
-    ) -> Self {
-        self.value = self.value.invert_y(invert);
-        self
-    }
-    pub fn clamp(
-        mut self,
-        clamp: AxisClamp2D,
-    ) -> Self {
-        self.value = self.value.clamp(clamp);
-        self
-    }
-    pub fn normalize(mut self) -> Self {
-        self.value = self.value.normalize(true);
-        self
-    }
-    pub fn threshold(
-        mut self,
-        threshold: f32,
-    ) -> Self {
-        self.value = self.value.threshold(threshold);
-        self
-    }
-    pub fn when(
-        self,
-        preconditions: impl Into<Preconditions>,
-    ) -> AxisBinding2D {
-        AxisBinding2D::from(self).when(preconditions)
-    }
-    pub fn priority(
-        self,
-        priority: i32,
-    ) -> AxisBinding2D {
-        AxisBinding2D::from(self).priority(priority)
+    promote_to_binding! {
+        AxisBinding2D;
+        when(preconditions: impl Into<Preconditions>);
+        priority(priority: i32);
     }
     pub fn kind(&self) -> &AxisInputKind2D {
         &self.kind
@@ -326,15 +271,15 @@ impl AxisInput2D {
         &self.value
     }
 }
-impl From<AxisSource2D> for AxisInput2D {
-    fn from(value: AxisSource2D) -> Self {
-        Self::new(value)
-    }
-}
-impl From<GamepadStick> for AxisInput2D {
-    fn from(value: GamepadStick) -> Self {
-        Self::new(value)
-    }
+impl_from_widening_chain! {
+    GamepadStick => AxisSource2D |value| { Self::stick(value) }
+    => AxisInput2D |value| { Self::new(value) }
+    => AxisBinding2D |value| {
+        Self {
+            kind: AxisBindingKind2D::Input(value),
+            options: BindingOptions::default(),
+        }
+    };
 }
 pub fn stick(stick: GamepadStick) -> AxisInput2D {
     AxisInput2D::new(stick)
@@ -546,30 +491,6 @@ impl AxisBindingRuntime2D {
                 self.value.process([value[0] / seconds, value[1] / seconds])
             },
         }
-    }
-}
-
-impl From<AxisInput2D> for AxisBinding2D {
-    fn from(value: AxisInput2D) -> Self {
-        Self {
-            kind: AxisBindingKind2D::Input(value),
-            options: BindingOptions::default(),
-        }
-    }
-}
-impl From<AxisSource2D> for AxisBinding2D {
-    fn from(value: AxisSource2D) -> Self {
-        Self::from(AxisInput2D::from(value))
-    }
-}
-impl From<GamepadStick> for AxisSource2D {
-    fn from(value: GamepadStick) -> Self {
-        Self::stick(value)
-    }
-}
-impl From<GamepadStick> for AxisBinding2D {
-    fn from(value: GamepadStick) -> Self {
-        Self::from(AxisInput2D::from(value))
     }
 }
 

@@ -44,40 +44,26 @@ pub enum ThresholdSource {
     Axis1D(AxisInput1D),
     Axis2D(AxisInput2D),
 }
-impl From<TriggerInput> for ThresholdSource {
-    fn from(value: TriggerInput) -> Self {
-        Self::Trigger(value)
-    }
+impl_from_widening_chain! {
+    TriggerInput => ThresholdSource |value| { Self::Trigger(value) };
 }
-impl From<TriggerSource> for ThresholdSource {
-    fn from(value: TriggerSource) -> Self {
-        Self::Trigger(value.into())
-    }
+impl_from_widening_via! {
+    TriggerSource => TriggerInput => [ThresholdSource];
 }
-impl From<GamepadTrigger> for ThresholdSource {
-    fn from(value: GamepadTrigger) -> Self {
-        Self::Trigger(value.into())
-    }
+impl_from_widening_via! {
+    GamepadTrigger => TriggerInput => [ThresholdSource];
 }
-impl From<AxisSource1D> for ThresholdSource {
-    fn from(value: AxisSource1D) -> Self {
-        Self::Axis1D(value.into())
-    }
+impl_from_widening_chain! {
+    AxisInput1D => ThresholdSource |value| { Self::Axis1D(value) };
 }
-impl From<AxisInput1D> for ThresholdSource {
-    fn from(value: AxisInput1D) -> Self {
-        Self::Axis1D(value)
-    }
+impl_from_widening_via! {
+    AxisSource1D => AxisInput1D => [ThresholdSource];
 }
-impl From<AxisSource2D> for ThresholdSource {
-    fn from(value: AxisSource2D) -> Self {
-        Self::Axis2D(value.into())
-    }
+impl_from_widening_chain! {
+    AxisInput2D => ThresholdSource |value| { Self::Axis2D(value) };
 }
-impl From<AxisInput2D> for ThresholdSource {
-    fn from(value: AxisInput2D) -> Self {
-        Self::Axis2D(value)
-    }
+impl_from_widening_via! {
+    AxisSource2D => AxisInput2D => [ThresholdSource];
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -85,15 +71,11 @@ pub enum StepSource {
     Delta1D(DeltaSource1D),
     Delta2D(DeltaSource2D),
 }
-impl From<DeltaSource1D> for StepSource {
-    fn from(value: DeltaSource1D) -> Self {
-        Self::Delta1D(value)
-    }
+impl_from_widening_chain! {
+    DeltaSource1D => StepSource |value| { Self::Delta1D(value) };
 }
-impl From<DeltaSource2D> for StepSource {
-    fn from(value: DeltaSource2D) -> Self {
-        Self::Delta2D(value)
-    }
+impl_from_widening_chain! {
+    DeltaSource2D => StepSource |value| { Self::Delta2D(value) };
 }
 impl StepSource {
     pub(crate) fn value(
@@ -137,20 +119,14 @@ pub enum ButtonSource {
     Mouse(MouseButton),
     Gamepad(GamepadButton),
 }
-impl From<KeyCode> for ButtonSource {
-    fn from(value: KeyCode) -> Self {
-        Self::Key(value)
-    }
+impl_from_widening_chain! {
+    KeyCode => ButtonSource |value| { Self::Key(value) };
 }
-impl From<MouseButton> for ButtonSource {
-    fn from(value: MouseButton) -> Self {
-        Self::Mouse(value)
-    }
+impl_from_widening_chain! {
+    MouseButton => ButtonSource |value| { Self::Mouse(value) };
 }
-impl From<GamepadButton> for ButtonSource {
-    fn from(value: GamepadButton) -> Self {
-        Self::Gamepad(value)
-    }
+impl_from_widening_chain! {
+    GamepadButton => ButtonSource |value| { Self::Gamepad(value) };
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -174,23 +150,16 @@ impl SustainedButtonInput {
             hysteresis,
         }
     }
-    pub fn when(
-        self,
-        preconditions: impl Into<Preconditions>,
-    ) -> ButtonBinding {
-        ButtonInput::from(self).when(preconditions)
-    }
-    pub fn priority(
-        self,
-        priority: i32,
-    ) -> ButtonBinding {
-        ButtonInput::from(self).priority(priority)
+    promote_to_binding! {
+        ButtonBinding;
+        when(preconditions: impl Into<Preconditions>);
+        priority(priority: i32);
     }
 }
-impl From<ButtonSource> for SustainedButtonInput {
-    fn from(value: ButtonSource) -> Self {
-        Self::Source(value)
-    }
+impl_from_widening_chain! {
+    ButtonSource => SustainedButtonInput |value| { Self::Source(value) }
+    => ButtonInput |value| { Self::Sustained(value) }
+    => ButtonBinding |value| { Self::press(value) };
 }
 #[derive(Debug, Clone, PartialEq)]
 pub enum ButtonInput {
@@ -207,27 +176,10 @@ impl ButtonInput {
     ) -> Self {
         Self::PerStep(PerStepSource::new(source, threshold))
     }
-    pub fn when(
-        self,
-        preconditions: impl Into<Preconditions>,
-    ) -> ButtonBinding {
-        ButtonBinding::from(self).when(preconditions)
-    }
-    pub fn priority(
-        self,
-        priority: i32,
-    ) -> ButtonBinding {
-        ButtonBinding::from(self).priority(priority)
-    }
-}
-impl From<SustainedButtonInput> for ButtonInput {
-    fn from(value: SustainedButtonInput) -> Self {
-        Self::Sustained(value)
-    }
-}
-impl From<ButtonSource> for ButtonInput {
-    fn from(value: ButtonSource) -> Self {
-        Self::Sustained(value.into())
+    promote_to_binding! {
+        ButtonBinding;
+        when(preconditions: impl Into<Preconditions>);
+        priority(priority: i32);
     }
 }
 pub fn key(code: KeyCode) -> SustainedButtonInput {
@@ -440,21 +392,6 @@ impl ButtonBinding {
     }
     pub fn options(&self) -> &ButtonBindingOptions {
         &self.options
-    }
-}
-impl From<ButtonInput> for ButtonBinding {
-    fn from(value: ButtonInput) -> Self {
-        Self::press(value)
-    }
-}
-impl From<SustainedButtonInput> for ButtonBinding {
-    fn from(value: SustainedButtonInput) -> Self {
-        Self::press(value)
-    }
-}
-impl From<ButtonSource> for ButtonBinding {
-    fn from(value: ButtonSource) -> Self {
-        Self::press(value)
     }
 }
 #[derive(Debug, Clone, PartialEq)]

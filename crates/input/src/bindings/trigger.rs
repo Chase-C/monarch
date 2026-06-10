@@ -110,10 +110,15 @@ fn validate_trigger_dead_zones(
 pub enum TriggerSource {
     GamepadTrigger(GamepadTrigger),
 }
-impl From<GamepadTrigger> for TriggerSource {
-    fn from(value: GamepadTrigger) -> Self {
-        Self::GamepadTrigger(value)
-    }
+impl_from_widening_chain! {
+    GamepadTrigger => TriggerSource |value| { Self::GamepadTrigger(value) }
+    => TriggerInput |value| { Self::new(value) }
+    => TriggerBinding |value| {
+        Self {
+            input: value,
+            options: BindingOptions::default(),
+        }
+    };
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -147,59 +152,19 @@ impl TriggerInput {
             value: TriggerOptions::default(),
         }
     }
-    pub fn dead_zone(
-        mut self,
-        value: f32,
-    ) -> Self {
-        self.value = self.value.dead_zone(value);
-        self
+    forward_option_setters! {
+        value;
+        dead_zone(value: f32);
+        outer_dead_zone(value: f32);
+        curve(curve: AxisCurve);
+        sensitivity(sensitivity: f32);
+        clamp(range: RangeInclusive<f32>);
+        threshold(threshold: f32);
     }
-    pub fn outer_dead_zone(
-        mut self,
-        value: f32,
-    ) -> Self {
-        self.value = self.value.outer_dead_zone(value);
-        self
-    }
-    pub fn curve(
-        mut self,
-        curve: AxisCurve,
-    ) -> Self {
-        self.value = self.value.curve(curve);
-        self
-    }
-    pub fn sensitivity(
-        mut self,
-        sensitivity: f32,
-    ) -> Self {
-        self.value = self.value.sensitivity(sensitivity);
-        self
-    }
-    pub fn clamp(
-        mut self,
-        range: RangeInclusive<f32>,
-    ) -> Self {
-        self.value = self.value.clamp(range);
-        self
-    }
-    pub fn threshold(
-        mut self,
-        threshold: f32,
-    ) -> Self {
-        self.value = self.value.threshold(threshold);
-        self
-    }
-    pub fn when(
-        self,
-        preconditions: impl Into<Preconditions>,
-    ) -> TriggerBinding {
-        TriggerBinding::from(self).when(preconditions)
-    }
-    pub fn priority(
-        self,
-        priority: i32,
-    ) -> TriggerBinding {
-        TriggerBinding::from(self).priority(priority)
+    promote_to_binding! {
+        TriggerBinding;
+        when(preconditions: impl Into<Preconditions>);
+        priority(priority: i32);
     }
     pub fn kind(&self) -> &TriggerInputKind {
         &self.kind
@@ -208,25 +173,11 @@ impl TriggerInput {
         &self.value
     }
 }
-impl From<TriggerSource> for TriggerInput {
-    fn from(value: TriggerSource) -> Self {
-        Self::new(value)
-    }
+impl_from_widening_chain! {
+    SustainedButtonInput => TriggerInput |value| { Self::with_kind(TriggerInputKind::Button(value)) };
 }
-impl From<GamepadTrigger> for TriggerInput {
-    fn from(value: GamepadTrigger) -> Self {
-        Self::new(value)
-    }
-}
-impl From<SustainedButtonInput> for TriggerInput {
-    fn from(value: SustainedButtonInput) -> Self {
-        Self::with_kind(TriggerInputKind::Button(value))
-    }
-}
-impl From<ButtonSource> for TriggerInput {
-    fn from(value: ButtonSource) -> Self {
-        Self::from(SustainedButtonInput::from(value))
-    }
+impl_from_widening_via! {
+    ButtonSource => SustainedButtonInput => [TriggerInput, TriggerBinding];
 }
 
 pub fn trigger(trigger: GamepadTrigger) -> TriggerInput {
@@ -331,33 +282,8 @@ impl TriggerBinding {
         &self.options
     }
 }
-impl From<TriggerInput> for TriggerBinding {
-    fn from(value: TriggerInput) -> Self {
-        Self {
-            input: value,
-            options: BindingOptions::default(),
-        }
-    }
-}
-impl From<TriggerSource> for TriggerBinding {
-    fn from(value: TriggerSource) -> Self {
-        Self::from(TriggerInput::from(value))
-    }
-}
-impl From<GamepadTrigger> for TriggerBinding {
-    fn from(value: GamepadTrigger) -> Self {
-        Self::from(TriggerInput::from(value))
-    }
-}
-impl From<SustainedButtonInput> for TriggerBinding {
-    fn from(value: SustainedButtonInput) -> Self {
-        Self::from(TriggerInput::from(value))
-    }
-}
-impl From<ButtonSource> for TriggerBinding {
-    fn from(value: ButtonSource) -> Self {
-        Self::from(TriggerInput::from(value))
-    }
+impl_from_widening_via! {
+    SustainedButtonInput => TriggerInput => [TriggerBinding];
 }
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TriggerBindingRuntime {

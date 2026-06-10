@@ -7,16 +7,27 @@ error[E0277]: the trait bound `AxisBinding2D: From<DeltaSource2D>` is not satisf
     |                  required by a bound introduced by this call
     |
 help: the following other types implement trait `From<T>`
-   --> src/bindings/axis2d.rs
+   --> src/bindings/macros.rs
     |
-    | impl From<AxisInput2D> for AxisBinding2D {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `AxisBinding2D` implements `From<AxisInput2D>`
+ 52 |           impl From<$source> for $target {
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `AxisBinding2D` implements `From<AxisInput2D>`
 ...
-    | impl From<AxisSource2D> for AxisBinding2D {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `AxisBinding2D` implements `From<AxisSource2D>`
-...
-    | impl From<GamepadStick> for AxisBinding2D {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `AxisBinding2D` implements `From<GamepadStick>`
+ 57 |               impl From<$upstream> for $target {
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |               |
+    |               `AxisBinding2D` implements `From<AxisSource2D>`
+    |               `AxisBinding2D` implements `From<GamepadStick>`
+    |
+   ::: src/bindings/axis2d.rs
+    |
+    | / impl_from_widening_chain! {
+    | |     GamepadStick => AxisSource2D |value| { Self::stick(value) }
+    | |     => AxisInput2D |value| { Self::new(value) }
+    | |     => AxisBinding2D |value| {
+...   |
+    | |     };
+    | | }
+    | |_- in this macro invocation
     = note: required for `DeltaSource2D` to implement `Into<AxisBinding2D>`
 note: required by a bound in `Axis2DActionBuilder::<'a, A>::bind`
    --> src/map/builder.rs
@@ -26,6 +37,7 @@ note: required by a bound in `Axis2DActionBuilder::<'a, A>::bind`
     |         self,
     |         binding: impl Into<AxisBinding2D>,
     |                       ^^^^^^^^^^^^^^^^^^^ required by this bound in `Axis2DActionBuilder::<'a, A>::bind`
+    = note: this error originates in the macro `impl_from_widening_chain` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `DeltaBinding2D: From<AxisInput2D>` is not satisfied
  --> tests/ui/cross_semantic_implicit_bind.rs:14:23
@@ -37,10 +49,17 @@ error[E0277]: the trait bound `DeltaBinding2D: From<AxisInput2D>` is not satisfi
     |
 help: the trait `From<AxisInput2D>` is not implemented for `DeltaBinding2D`
       but trait `From<DeltaSource2D>` is implemented for it
-   --> src/bindings/delta.rs
+   --> src/bindings/macros.rs
     |
-    | impl From<DeltaSource2D> for DeltaBinding2D {
-    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 52 |           impl From<$source> for $target {
+    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+   ::: src/bindings/delta.rs
+    |
+    | / impl_from_widening_chain! {
+    | |     DeltaSource2D => DeltaBinding2D |value| { Self::new(value, DeltaOptions2D::default()) };
+    | | }
+    | |_- in this macro invocation
     = help: for that trait implementation, expected `DeltaSource2D`, found `AxisInput2D`
     = note: required for `AxisInput2D` to implement `Into<DeltaBinding2D>`
 note: required by a bound in `Delta2DActionBuilder::<'a, A>::bind`
@@ -51,3 +70,4 @@ note: required by a bound in `Delta2DActionBuilder::<'a, A>::bind`
     |         self,
     |         binding: impl Into<DeltaBinding2D>,
     |                       ^^^^^^^^^^^^^^^^^^^^ required by this bound in `Delta2DActionBuilder::<'a, A>::bind`
+    = note: this error originates in the macro `impl_from_widening_chain` (in Nightly builds, run with -Z macro-backtrace for more info)

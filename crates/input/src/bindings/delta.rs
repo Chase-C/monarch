@@ -293,10 +293,8 @@ impl DeltaBinding1D {
         &self.options
     }
 }
-impl From<DeltaSource1D> for DeltaBinding1D {
-    fn from(value: DeltaSource1D) -> Self {
-        Self::new(value, DeltaOptions1D::default())
-    }
+impl_from_widening_chain! {
+    DeltaSource1D => DeltaBinding1D |value| { Self::new(value, DeltaOptions1D::default()) };
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -431,10 +429,8 @@ impl DeltaBinding2D {
         &self.options
     }
 }
-impl From<DeltaSource2D> for DeltaBinding2D {
-    fn from(value: DeltaSource2D) -> Self {
-        Self::new(value, DeltaOptions2D::default())
-    }
+impl_from_widening_chain! {
+    DeltaSource2D => DeltaBinding2D |value| { Self::new(value, DeltaOptions2D::default()) };
 }
 
 #[derive(Debug, Clone, PartialEq)]
