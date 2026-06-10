@@ -3,13 +3,13 @@ use std::time::Duration;
 
 use crate::bindings::button::{ButtonSource, SustainedButtonInput};
 use crate::bindings::curve::AxisCurve;
-use crate::bindings::trigger::{TriggerInput, TriggerInputState, TriggerSource};
+use crate::bindings::trigger::{TriggerInput, TriggerSource};
 use crate::physical::{GamepadStick, GamepadTrigger};
 use crate::state::InputState;
 
 use super::axis::{Axis, remap_dead_zone_magnitude, stick_axis_kind, validate_axis_dead_zones};
 use super::delta::{DeltaBinding1D, DeltaBindingRuntime1D, DeltaFrame};
-use super::{BindingOptions, BindingOptionsRuntime, Preconditions};
+use super::{BindingOptions, Preconditions};
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct AxisOptions1D {
@@ -190,6 +190,21 @@ impl AxisInput1D {
     pub fn value(&self) -> &AxisOptions1D {
         &self.value
     }
+    pub(crate) fn evaluated_value(
+        &mut self,
+        state: &InputState,
+    ) -> f32 {
+        let raw = match &mut self.kind {
+            AxisInputKind1D::Source(AxisSource1D::StickAxis { stick, axis }) => state
+                .gamepad_axis_signed_any(stick_axis_kind(*stick, *axis))
+                .clamp(-1.0, 1.0),
+            AxisInputKind1D::Axis { pos, neg } => {
+                (pos.evaluated_value(state) - neg.evaluated_value(state)).clamp(-1.0, 1.0)
+            },
+            AxisInputKind1D::Trigger(source) => source.evaluated_value(state),
+        };
+        self.value.process(raw)
+    }
 }
 impl_from_widening_chain! {
     AxisSource1D => AxisInput1D |value| { Self::new(value) }
@@ -228,52 +243,6 @@ pub fn stick_axis(
     AxisInput1D::new(AxisSource1D::stick_axis(stick, axis))
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum AxisInputStateKind1D {
-    Source(AxisSource1D),
-    Axis {
-        pos: TriggerInputState,
-        neg: TriggerInputState,
-    },
-    Trigger(TriggerInputState),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct AxisInputState1D {
-    kind: AxisInputStateKind1D,
-    value: AxisOptions1D,
-}
-impl AxisInputState1D {
-    pub(crate) fn value(
-        &mut self,
-        state: &InputState,
-    ) -> f32 {
-        let raw = match &mut self.kind {
-            AxisInputStateKind1D::Source(AxisSource1D::StickAxis { stick, axis }) => state
-                .gamepad_axis_signed_any(stick_axis_kind(*stick, *axis))
-                .clamp(-1.0, 1.0),
-            AxisInputStateKind1D::Axis { pos, neg } => (pos.value(state) - neg.value(state)).clamp(-1.0, 1.0),
-            AxisInputStateKind1D::Trigger(source) => source.value(state),
-        };
-        self.value.process(raw)
-    }
-}
-impl From<AxisInput1D> for AxisInputState1D {
-    fn from(value: AxisInput1D) -> Self {
-        let kind = match value.kind {
-            AxisInputKind1D::Source(source) => AxisInputStateKind1D::Source(source),
-            AxisInputKind1D::Axis { pos, neg } => AxisInputStateKind1D::Axis {
-                pos: TriggerInputState::from(pos),
-                neg: TriggerInputState::from(neg),
-            },
-            AxisInputKind1D::Trigger(source) => AxisInputStateKind1D::Trigger(TriggerInputState::from(source)),
-        };
-        Self {
-            kind,
-            value: value.value,
-        }
-    }
-}
 #[derive(Debug, Clone, PartialEq)]
 enum AxisBindingKind1D {
     Input(AxisInput1D),
@@ -357,35 +326,37 @@ impl AxisBinding1D {
         self
     }
 }
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 pub(crate) struct AxisBindingRuntime1D {
-    kind: AxisBindingRuntimeKind1D,
-    value: AxisOptions1D,
-    options: BindingOptionsRuntime,
+    kind: AxisRuntimeKind1D,
+    options: BindingOptions,
+    sampled: f32,
+    satisfied: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-enum AxisBindingRuntimeKind1D {
-    Input { input: AxisInputState1D, sampled: f32 },
-    Differentiated(Box<DeltaBindingRuntime1D>),
+#[derive(Debug)]
+enum AxisRuntimeKind1D {
+    Input(AxisInput1D),
+    Differentiated {
+        runtime: Box<DeltaBindingRuntime1D>,
+        value: AxisOptions1D,
+    },
 }
 
 impl From<AxisBinding1D> for AxisBindingRuntime1D {
     fn from(binding: AxisBinding1D) -> Self {
-        let value = *binding.value();
         let kind = match binding.kind {
-            AxisBindingKind1D::Input(input) => AxisBindingRuntimeKind1D::Input {
-                input: AxisInputState1D::from(input),
-                sampled: 0.0,
-            },
-            AxisBindingKind1D::Differentiated { binding, .. } => {
-                AxisBindingRuntimeKind1D::Differentiated(Box::new(DeltaBindingRuntime1D::from(*binding)))
+            AxisBindingKind1D::Input(input) => AxisRuntimeKind1D::Input(input),
+            AxisBindingKind1D::Differentiated { binding, value } => AxisRuntimeKind1D::Differentiated {
+                runtime: Box::new(DeltaBindingRuntime1D::from(*binding)),
+                value,
             },
         };
         Self {
             kind,
-            value,
-            options: BindingOptionsRuntime::from(binding.options),
+            options: binding.options,
+            sampled: 0.0,
+            satisfied: false,
         }
     }
 }
@@ -395,37 +366,40 @@ impl AxisBindingRuntime1D {
         &mut self,
         state: &InputState,
     ) {
-        self.options.sample(state);
+        self.satisfied = self.options.satisfied(state);
         match &mut self.kind {
-            AxisBindingRuntimeKind1D::Input { input, sampled } => *sampled = input.value(state),
-            AxisBindingRuntimeKind1D::Differentiated(binding) => binding.sample(state),
+            AxisRuntimeKind1D::Input(input) => self.sampled = input.evaluated_value(state),
+            AxisRuntimeKind1D::Differentiated { runtime, .. } => runtime.sample(state),
         }
     }
     pub(crate) fn value(&self) -> &AxisOptions1D {
-        &self.value
+        match &self.kind {
+            AxisRuntimeKind1D::Input(input) => input.value(),
+            AxisRuntimeKind1D::Differentiated { value, .. } => value,
+        }
     }
     pub(crate) fn is_differentiated(&self) -> bool {
-        matches!(self.kind, AxisBindingRuntimeKind1D::Differentiated(_))
+        matches!(self.kind, AxisRuntimeKind1D::Differentiated { .. })
     }
     pub(crate) fn priority(&self) -> i32 {
-        self.options.priority()
+        self.options.priority_value()
     }
     pub(crate) fn resolve(
         &self,
         delta: &DeltaFrame,
         dt: Duration,
     ) -> f32 {
-        if !self.options.satisfied() {
+        if !self.satisfied {
             return 0.0;
         }
         match &self.kind {
-            AxisBindingRuntimeKind1D::Input { sampled, .. } => *sampled,
-            AxisBindingRuntimeKind1D::Differentiated(binding) => {
+            AxisRuntimeKind1D::Input(_) => self.sampled,
+            AxisRuntimeKind1D::Differentiated { runtime, value } => {
                 if dt == Duration::ZERO {
                     return 0.0;
                 }
-                let value = binding.resolve(delta, dt) / dt.as_secs_f32();
-                self.value.process(value)
+                let sample = runtime.resolve(delta, dt) / dt.as_secs_f32();
+                value.process(sample)
             },
         }
     }

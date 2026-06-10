@@ -8,6 +8,7 @@ mod button;
 mod curve;
 mod delta;
 mod options;
+mod runtime_state;
 mod trigger;
 
 pub use axis::Axis;
@@ -26,7 +27,7 @@ pub use button::{
 pub use curve::AxisCurve;
 pub use delta::{DeltaBinding1D, DeltaBinding2D, DeltaOptions1D, DeltaOptions2D, DeltaSource1D, DeltaSource2D};
 pub(crate) use delta::{DeltaBindingRuntime1D, DeltaBindingRuntime2D, DeltaFrame};
-pub(crate) use options::BindingOptionsRuntime;
 pub use options::{BindingOptions, ButtonBindingOptions, Preconditions};
+pub(crate) use runtime_state::RuntimeState;
 pub(crate) use trigger::TriggerBindingRuntime;
 pub use trigger::{TriggerBinding, TriggerInput, TriggerOptions, TriggerSource, trigger};

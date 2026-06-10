@@ -1,6 +1,6 @@
 use crate::state::InputState;
 
-use super::button::{SustainedButtonInput, SustainedButtonInputState};
+use super::button::SustainedButtonInput;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Preconditions {
@@ -18,6 +18,16 @@ impl Preconditions {
     }
     pub fn sources(&self) -> &[SustainedButtonInput] {
         &self.sources
+    }
+    pub(crate) fn satisfied(
+        &mut self,
+        state: &InputState,
+    ) -> bool {
+        let mut satisfied = true;
+        for source in &mut self.sources {
+            satisfied &= source.pressed(state);
+        }
+        satisfied
     }
 }
 impl From<SustainedButtonInput> for Preconditions {
@@ -60,6 +70,12 @@ impl BindingOptions {
     pub fn preconditions_value(&self) -> &Preconditions {
         &self.preconditions
     }
+    pub(crate) fn satisfied(
+        &mut self,
+        state: &InputState,
+    ) -> bool {
+        self.preconditions.satisfied(state)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -96,84 +112,10 @@ impl ButtonBindingOptions {
     pub fn preconditions_value(&self) -> &Preconditions {
         &self.preconditions
     }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct PreconditionsRuntime {
-    sources: Vec<SustainedButtonInputState>,
-}
-impl PreconditionsRuntime {
-    pub(crate) fn satisfied(
-        &mut self,
-        state: &InputState,
-    ) -> bool {
-        let mut satisfied = true;
-        for source in &mut self.sources {
-            satisfied &= source.pressed(state);
-        }
-        satisfied
-    }
-}
-impl From<Preconditions> for PreconditionsRuntime {
-    fn from(value: Preconditions) -> Self {
-        Self {
-            sources: value.sources.into_iter().map(SustainedButtonInputState::from).collect(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct BindingOptionsRuntime {
-    priority: i32,
-    preconditions: PreconditionsRuntime,
-    satisfied: bool,
-}
-impl BindingOptionsRuntime {
-    pub(crate) fn sample(
-        &mut self,
-        state: &InputState,
-    ) {
-        self.satisfied = self.preconditions.satisfied(state);
-    }
-    pub(crate) fn satisfied(&self) -> bool {
-        self.satisfied
-    }
-    pub(crate) fn priority(&self) -> i32 {
-        self.priority
-    }
-}
-impl From<BindingOptions> for BindingOptionsRuntime {
-    fn from(value: BindingOptions) -> Self {
-        let satisfied = value.preconditions.sources.is_empty();
-        Self {
-            priority: value.priority,
-            preconditions: PreconditionsRuntime::from(value.preconditions),
-            satisfied,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ButtonBindingOptionsRuntime {
-    priority: i32,
-    preconditions: PreconditionsRuntime,
-}
-impl ButtonBindingOptionsRuntime {
     pub(crate) fn satisfied(
         &mut self,
         state: &InputState,
     ) -> bool {
         self.preconditions.satisfied(state)
-    }
-    pub(crate) fn priority(&self) -> i32 {
-        self.priority
-    }
-}
-impl From<ButtonBindingOptions> for ButtonBindingOptionsRuntime {
-    fn from(value: ButtonBindingOptions) -> Self {
-        Self {
-            priority: value.priority,
-            preconditions: PreconditionsRuntime::from(value.preconditions),
-        }
     }
 }

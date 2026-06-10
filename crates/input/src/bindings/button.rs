@@ -1,12 +1,13 @@
 use crate::bindings::axis::SignalValue;
-use crate::bindings::axis1d::{AxisInput1D, AxisInputState1D, AxisSource1D};
-use crate::bindings::axis2d::{AxisInput2D, AxisInputState2D, AxisSource2D};
+use crate::bindings::axis1d::{AxisInput1D, AxisSource1D};
+use crate::bindings::axis2d::{AxisInput2D, AxisSource2D};
 use crate::bindings::delta::{DeltaFrame, DeltaSource1D, DeltaSource2D};
-use crate::bindings::trigger::{TriggerInput, TriggerInputState, TriggerSource};
+use crate::bindings::trigger::{TriggerInput, TriggerSource};
 use crate::physical::{GamepadButton, GamepadTrigger, KeyCode, MouseButton};
 use crate::state::InputState;
 
-use super::options::{ButtonBindingOptions, ButtonBindingOptionsRuntime, Preconditions};
+use super::RuntimeState;
+use super::options::{ButtonBindingOptions, Preconditions};
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Hysteresis {
@@ -43,6 +44,18 @@ pub enum ThresholdSource {
     Trigger(TriggerInput),
     Axis1D(AxisInput1D),
     Axis2D(AxisInput2D),
+}
+impl ThresholdSource {
+    fn magnitude(
+        &mut self,
+        state: &InputState,
+    ) -> f32 {
+        match self {
+            Self::Trigger(source) => source.evaluated_value(state),
+            Self::Axis1D(source) => source.evaluated_value(state).abs(),
+            Self::Axis2D(source) => source.evaluated_value(state).magnitude(),
+        }
+    }
 }
 impl_from_widening_chain! {
     TriggerInput => ThresholdSource |value| { Self::Trigger(value) };
@@ -93,6 +106,7 @@ impl StepSource {
 pub struct PerStepSource {
     source: Box<StepSource>,
     threshold: f32,
+    accumulator: RuntimeState<f32>,
 }
 impl PerStepSource {
     pub fn new(
@@ -103,6 +117,7 @@ impl PerStepSource {
         Self {
             source: Box::new(source.into()),
             threshold,
+            accumulator: RuntimeState::default(),
         }
     }
     pub fn source(&self) -> &StepSource {
@@ -129,12 +144,18 @@ impl_from_widening_chain! {
     GamepadButton => ButtonSource |value| { Self::Gamepad(value) };
 }
 
+// `Threshold::active` is crate-private `RuntimeState`, which leaks into this
+// public enum: external code can still match the variant with `..` and construct
+// it through `threshold()`, but struct-literal syntax is intentionally unavailable
+// so descriptors can only be created with default runtime state.
+#[allow(private_interfaces)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum SustainedButtonInput {
     Source(ButtonSource),
     Threshold {
         source: Box<ThresholdSource>,
         hysteresis: Hysteresis,
+        active: RuntimeState<bool>,
     },
 }
 impl SustainedButtonInput {
@@ -148,6 +169,32 @@ impl SustainedButtonInput {
         Self::Threshold {
             source: Box::new(source.into()),
             hysteresis,
+            active: RuntimeState::default(),
+        }
+    }
+    pub(crate) fn pressed(
+        &mut self,
+        state: &InputState,
+    ) -> bool {
+        match self {
+            Self::Source(ButtonSource::Key(k)) => state.key_held(*k),
+            Self::Source(ButtonSource::Mouse(b)) => state.mouse_button_held(*b),
+            Self::Source(ButtonSource::Gamepad(b)) => state.gamepad_button_held_any(*b),
+            Self::Threshold {
+                source,
+                hysteresis,
+                active,
+            } => {
+                let magnitude = source.magnitude(state);
+                if active.0 {
+                    if magnitude <= hysteresis.release() {
+                        active.0 = false;
+                    }
+                } else if magnitude > hysteresis.press() {
+                    active.0 = true;
+                }
+                active.0
+            },
         }
     }
     promote_to_binding! {
@@ -176,6 +223,37 @@ impl ButtonInput {
     ) -> Self {
         Self::PerStep(PerStepSource::new(source, threshold))
     }
+    pub(crate) fn pressed(
+        &mut self,
+        state: &InputState,
+    ) -> bool {
+        match self {
+            Self::Sustained(source) => source.pressed(state),
+            Self::PerStep(_) => false,
+        }
+    }
+    pub(crate) fn steps(
+        &mut self,
+        delta: &DeltaFrame,
+    ) -> usize {
+        match self {
+            Self::PerStep(source) => {
+                source.accumulator.0 += source.source.value(delta);
+                let mut steps = 0;
+                while source.accumulator.0.abs() >= source.threshold {
+                    steps += 1;
+                    source.accumulator.0 -= source.threshold.copysign(source.accumulator.0);
+                }
+                steps
+            },
+            Self::Sustained(_) => 0,
+        }
+    }
+    pub(crate) fn clear_pending(&mut self) {
+        if let Self::PerStep(source) = self {
+            source.accumulator.0 = 0.0;
+        }
+    }
     promote_to_binding! {
         ButtonBinding;
         when(preconditions: impl Into<Preconditions>);
@@ -192,157 +270,6 @@ pub fn mouse_button(button: MouseButton) -> SustainedButtonInput {
 
 pub fn gamepad_button(button: GamepadButton) -> SustainedButtonInput {
     ButtonSource::Gamepad(button).into()
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum SustainedButtonInputState {
-    Source(ButtonSource),
-    Threshold {
-        source: Box<ThresholdSourceState>,
-        hysteresis: Hysteresis,
-        active: bool,
-    },
-}
-impl SustainedButtonInputState {
-    pub(crate) fn pressed(
-        &mut self,
-        state: &InputState,
-    ) -> bool {
-        match self {
-            Self::Source(ButtonSource::Key(k)) => state.key_held(*k),
-            Self::Source(ButtonSource::Mouse(b)) => state.mouse_button_held(*b),
-            Self::Source(ButtonSource::Gamepad(b)) => state.gamepad_button_held_any(*b),
-            Self::Threshold {
-                source,
-                hysteresis,
-                active,
-            } => {
-                let magnitude = source.magnitude(state);
-                if *active {
-                    if magnitude <= hysteresis.release() {
-                        *active = false;
-                    }
-                } else if magnitude > hysteresis.press() {
-                    *active = true;
-                }
-                *active
-            },
-        }
-    }
-}
-impl From<SustainedButtonInput> for SustainedButtonInputState {
-    fn from(value: SustainedButtonInput) -> Self {
-        match value {
-            SustainedButtonInput::Source(source) => Self::Source(source),
-            SustainedButtonInput::Threshold { source, hysteresis } => Self::Threshold {
-                source: Box::new(ThresholdSourceState::from(*source)),
-                hysteresis,
-                active: false,
-            },
-        }
-    }
-}
-impl From<ButtonSource> for SustainedButtonInputState {
-    fn from(value: ButtonSource) -> Self {
-        Self::from(SustainedButtonInput::from(value))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum ButtonInputState {
-    Sustained(SustainedButtonInputState),
-    PerStep {
-        source: Box<StepSource>,
-        threshold: f32,
-        accumulator: f32,
-    },
-}
-impl ButtonInputState {
-    pub(crate) fn pressed(
-        &mut self,
-        state: &InputState,
-    ) -> bool {
-        match self {
-            Self::Sustained(source) => source.pressed(state),
-            Self::PerStep { .. } => false,
-        }
-    }
-    pub(crate) fn steps(
-        &mut self,
-        delta: &DeltaFrame,
-    ) -> usize {
-        match self {
-            Self::PerStep {
-                source,
-                threshold,
-                accumulator,
-            } => {
-                *accumulator += source.value(delta);
-                let mut steps = 0;
-                while accumulator.abs() >= *threshold {
-                    steps += 1;
-                    *accumulator -= (*threshold).copysign(*accumulator);
-                }
-                steps
-            },
-            Self::Sustained(_) => 0,
-        }
-    }
-    pub(crate) fn clear_pending(&mut self) {
-        if let Self::PerStep { accumulator, .. } = self {
-            *accumulator = 0.0;
-        }
-    }
-}
-impl From<ButtonInput> for ButtonInputState {
-    fn from(value: ButtonInput) -> Self {
-        match value {
-            ButtonInput::Sustained(source) => Self::Sustained(SustainedButtonInputState::from(source)),
-            ButtonInput::PerStep(per_step) => Self::PerStep {
-                source: per_step.source,
-                threshold: per_step.threshold,
-                accumulator: 0.0,
-            },
-        }
-    }
-}
-impl From<SustainedButtonInput> for ButtonInputState {
-    fn from(value: SustainedButtonInput) -> Self {
-        Self::from(ButtonInput::from(value))
-    }
-}
-impl From<ButtonSource> for ButtonInputState {
-    fn from(value: ButtonSource) -> Self {
-        Self::from(ButtonInput::from(value))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum ThresholdSourceState {
-    Trigger(TriggerInputState),
-    Axis1D(AxisInputState1D),
-    Axis2D(AxisInputState2D),
-}
-impl ThresholdSourceState {
-    fn magnitude(
-        &mut self,
-        state: &InputState,
-    ) -> f32 {
-        match self {
-            Self::Trigger(source) => source.value(state),
-            Self::Axis1D(source) => source.value(state).abs(),
-            Self::Axis2D(source) => source.value(state).magnitude(),
-        }
-    }
-}
-impl From<ThresholdSource> for ThresholdSourceState {
-    fn from(value: ThresholdSource) -> Self {
-        match value {
-            ThresholdSource::Trigger(source) => Self::Trigger(TriggerInputState::from(source)),
-            ThresholdSource::Axis1D(source) => Self::Axis1D(AxisInputState1D::from(source)),
-            ThresholdSource::Axis2D(source) => Self::Axis2D(AxisInputState2D::from(source)),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -394,22 +321,17 @@ impl ButtonBinding {
         &self.options
     }
 }
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum ButtonPatternRuntime {
-    Press(ButtonInputState),
-}
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 pub(crate) struct ButtonBindingRuntime {
-    pattern: ButtonPatternRuntime,
-    options: ButtonBindingOptionsRuntime,
+    binding: ButtonBinding,
     previous_down: bool,
     active: bool,
     declaration_order: usize,
 }
 impl ButtonBindingRuntime {
     pub(crate) fn priority(&self) -> i32 {
-        self.options.priority()
+        self.binding.options.priority_value()
     }
     pub(crate) fn declaration_order(&self) -> usize {
         self.declaration_order
@@ -421,19 +343,16 @@ impl ButtonBindingRuntime {
         self.declaration_order = declaration_order;
     }
     pub(crate) fn clear_pending(&mut self) {
-        match &mut self.pattern {
-            ButtonPatternRuntime::Press(source) => source.clear_pending(),
-        }
+        let ButtonPattern::Press(source) = &mut self.binding.pattern;
+        source.clear_pending();
     }
     pub(crate) fn update_current(
         &mut self,
         state: &InputState,
     ) -> bool {
-        let source = match &mut self.pattern {
-            ButtonPatternRuntime::Press(source) => source,
-        };
+        let ButtonPattern::Press(source) = &mut self.binding.pattern;
         let down = source.pressed(state);
-        let gated = self.options.satisfied(state);
+        let gated = self.binding.options.satisfied(state);
         let edge = down && !self.previous_down;
         self.active = down && gated && (self.active || edge);
         self.previous_down = down;
@@ -444,10 +363,8 @@ impl ButtonBindingRuntime {
         state: &InputState,
         delta: &DeltaFrame,
     ) -> usize {
-        let source = match &mut self.pattern {
-            ButtonPatternRuntime::Press(source) => source,
-        };
-        if self.options.satisfied(state) {
+        let ButtonPattern::Press(source) = &mut self.binding.pattern;
+        if self.binding.options.satisfied(state) {
             source.steps(delta)
         } else {
             source.clear_pending();
@@ -456,13 +373,9 @@ impl ButtonBindingRuntime {
     }
 }
 impl From<ButtonBinding> for ButtonBindingRuntime {
-    fn from(value: ButtonBinding) -> Self {
-        let pattern = match value.pattern {
-            ButtonPattern::Press(source) => ButtonPatternRuntime::Press(ButtonInputState::from(source)),
-        };
+    fn from(binding: ButtonBinding) -> Self {
         Self {
-            pattern,
-            options: ButtonBindingOptionsRuntime::from(value.options),
+            binding,
             previous_down: false,
             active: false,
             declaration_order: 0,
