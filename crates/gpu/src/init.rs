@@ -72,7 +72,7 @@ impl<G: GpuState> GpuContext<G> {
         let surface_details = self
             .instance
             .query_surface_details(self.device_id, &self.surface)
-            .map_err(GpuInitError::SwapchainCreation)?;
+            .map_err(GpuInitError::SurfaceQuery)?;
         let resolved = resolve_swapchain_config(config, &surface_details, extent)?;
         let old_swapchain = Some(self.swapchain.clone());
         let new_swapchain = self
@@ -110,7 +110,13 @@ pub fn initialize<G: GpuState>(
     let instance = <G::Api as Api>::initialize(InstanceCreateDesc {
         application_name: &config.application_name,
         application_version: config.application_version,
-        raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
+        raw_display_handle: Some(
+            window
+                .display_handle()
+                .map_err(crate::types::InstanceError::WindowHandle)
+                .map_err(GpuInitError::InstanceCreation)?
+                .as_raw(),
+        ),
         enable_validation: config.enable_validation,
     })
     .map_err(GpuInitError::InstanceCreation)?;
@@ -121,7 +127,7 @@ pub fn initialize<G: GpuState>(
     // 3. Enumerate devices and select the best one
     let devices = instance
         .enumerate_devices(Some(&surface))
-        .map_err(GpuInitError::DeviceCreation)?;
+        .map_err(GpuInitError::DeviceEnumeration)?;
     let device_idx = select_device(&devices, &config.extensions).map_err(GpuInitError::NoSuitableDevice)?;
     let selected = &devices[device_idx];
 

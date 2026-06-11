@@ -2,10 +2,7 @@ use ash::khr::swapchain;
 use ash::vk;
 use log::debug;
 
-use std::{
-    error::Error,
-    sync::{Arc, RwLock, atomic},
-};
+use std::sync::{Arc, RwLock, atomic};
 
 use super::{VulkanApi, instance::DeviceContext, surface::SurfaceShared};
 use crate::{gpu::Swapchain, types};
@@ -53,32 +50,29 @@ impl SwapchainShared {
     pub(crate) fn acquire_image(
         &self,
         acquire_semaphore: &vk::Semaphore,
-    ) -> Result<SwapchainImage, Box<dyn Error>> {
+    ) -> Result<SwapchainImage, types::SwapchainError> {
         let (image_index, _) = unsafe {
             self.swapchain_loader
-                .acquire_next_image(self.swapchain, u64::MAX, *acquire_semaphore, vk::Fence::null())?
+                .acquire_next_image(self.swapchain, u64::MAX, *acquire_semaphore, vk::Fence::null())
+                .map_err(types::SwapchainError::from_vk)?
         };
 
-        let mut images = self
-            .images
-            .write()
-            .map_err(|_| "Failed to acquire write lock on swapchain images")?;
+        let mut images = self.images.write().expect("swapchain images lock poisoned");
 
         if let Some(index) = images.iter().position(|image| image.image_index == image_index) {
             Ok(images.swap_remove(index))
         } else {
-            Err("Unable to find swapchain image for index ".to_owned() + &image_index.to_string())?
+            Err(types::SwapchainError::InvalidHandle {
+                kind: types::ResourceKind::SwapchainImage,
+            })
         }
     }
 
     pub(crate) fn push_image(
         &self,
         image: SwapchainImage,
-    ) -> Result<(), Box<dyn Error>> {
-        let mut images = self
-            .images
-            .write()
-            .map_err(|_| "Failed to acquire write lock on swapchain images")?;
+    ) -> Result<(), types::SwapchainError> {
+        let mut images = self.images.write().expect("swapchain images lock poisoned");
 
         images.push(image);
         Ok(())
@@ -92,7 +86,7 @@ impl Drop for SwapchainShared {
         }
 
         debug!("Dropping Vulkan swapchain");
-        let images = self.images.read().unwrap();
+        let images = self.images.read().expect("swapchain images lock poisoned");
         unsafe {
             self.device.handles.device.device_wait_idle().unwrap();
             for image in images.iter() {

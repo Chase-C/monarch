@@ -17,13 +17,10 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 use std::{
     borrow::Cow,
-    error::Error,
     ffi::{CStr, CString},
     os::raw::c_char,
     sync::{Arc, RwLock, atomic},
 };
-
-use thiserror::Error;
 
 use crate::{
     Api, DeviceResources, Instance,
@@ -136,24 +133,8 @@ impl Default for VulkanResources {
     }
 }
 
-#[derive(Error, Debug)]
-pub enum DeviceCreationError {
-    #[error("Required device extension '{extension}' is not supported by this physical device")]
-    MissingExtension { extension: String },
-    #[error("Multiple required device extensions are not supported: {extensions:?}")]
-    MissingExtensions { extensions: Vec<String> },
-    #[error("Required device feature '{feature}' is not supported by this physical device")]
-    MissingFeature { feature: String },
-    #[error("Multiple required device features are not supported: {features:?}")]
-    MissingFeatures { features: Vec<String> },
-    #[error("Vulkan device creation failed: {source}")]
-    VulkanDeviceCreation { source: ash::vk::Result },
-    #[error("Failed to enumerate device extensions: {source}")]
-    ExtensionEnumeration { source: ash::vk::Result },
-}
-
 impl VulkanInstance {
-    pub fn initialize(create_desc: InstanceCreateDesc) -> Result<Self, Box<dyn Error>> {
+    pub fn initialize(create_desc: InstanceCreateDesc) -> Result<Self, InstanceError> {
         let app_name = CString::new(create_desc.application_name)?;
         let engine_name = CString::new("Monarch")?;
 
@@ -172,9 +153,13 @@ impl VulkanInstance {
 
         let layers_names_raw: Vec<*const c_char> = layer_names.iter().map(|raw_name| raw_name.as_ptr()).collect();
 
-        let mut extension_names = create_desc.raw_display_handle.map_or(Vec::new(), |handle| {
-            ash_window::enumerate_required_extensions(handle).unwrap().to_vec()
-        });
+        let mut extension_names = if let Some(handle) = create_desc.raw_display_handle {
+            ash_window::enumerate_required_extensions(handle)
+                .map_err(InstanceError::WindowSystemExtensions)?
+                .to_vec()
+        } else {
+            Vec::new()
+        };
 
         extension_names.push(debug_utils::NAME.as_ptr());
 
@@ -207,11 +192,7 @@ impl VulkanInstance {
             .pfn_user_callback(Some(vulkan_debug_callback));
 
         let debug_utils_loader = debug_utils::Instance::new(&entry, &instance);
-        let debug_callback = unsafe {
-            debug_utils_loader
-                .create_debug_utils_messenger(&debug_info, None)
-                .unwrap()
-        };
+        let debug_callback = unsafe { debug_utils_loader.create_debug_utils_messenger(&debug_info, None)? };
 
         Ok(VulkanInstance {
             renderer: Arc::new(InstanceShared {
@@ -347,22 +328,21 @@ impl Instance for VulkanInstance {
     fn create_surface<W: HasWindowHandle + HasDisplayHandle>(
         &self,
         window_handle: &W,
-    ) -> Result<VulkanSurface, Box<dyn Error>> {
+    ) -> Result<VulkanSurface, InstanceError> {
         let surface = unsafe {
             ash_window::create_surface(
                 &self.renderer.entry,
                 &self.renderer.instance,
                 window_handle
                     .display_handle()
-                    .map_err(|e| format!("Failed to get display handle: {:?}", e))?
+                    .map_err(InstanceError::WindowHandle)?
                     .as_raw(),
                 window_handle
                     .window_handle()
-                    .map_err(|e| format!("Failed to get window handle: {:?}", e))?
+                    .map_err(InstanceError::WindowHandle)?
                     .as_raw(),
                 None,
-            )
-            .unwrap()
+            )?
         };
 
         Ok(VulkanSurface {
@@ -377,13 +357,8 @@ impl Instance for VulkanInstance {
     fn enumerate_devices(
         &self,
         surface: Option<&VulkanSurface>,
-    ) -> Result<Vec<DeviceDetails>, Box<dyn Error>> {
-        let physical_devices = unsafe {
-            self.renderer
-                .instance
-                .enumerate_physical_devices()
-                .expect("Physical device error")
-        };
+    ) -> Result<Vec<DeviceDetails>, InstanceError> {
+        let physical_devices = unsafe { self.renderer.instance.enumerate_physical_devices()? };
 
         let details = physical_devices
             .iter()
@@ -404,37 +379,37 @@ impl Instance for VulkanInstance {
                     .get_physical_device_features2(*device, &mut features2);
 
                 let supports_mesh = mesh_shader_features.mesh_shader != 0;
-                let surface_details = surface.map(|surface| {
+                let surface_details = if let Some(surface) = surface {
                     let formats = surface
                         .shared
                         .surface_loader
                         .get_physical_device_surface_formats(*device, surface.shared.surface)
-                        .unwrap();
+                        .map_err(|source| InstanceError::SurfaceQuery { source })?;
                     let capabilities = surface
                         .shared
                         .surface_loader
                         .get_physical_device_surface_capabilities(*device, surface.shared.surface)
-                        .unwrap();
+                        .map_err(|source| InstanceError::SurfaceQuery { source })?;
                     let present_modes = surface
                         .shared
                         .surface_loader
                         .get_physical_device_surface_present_modes(*device, surface.shared.surface)
-                        .unwrap();
+                        .map_err(|source| InstanceError::SurfaceQuery { source })?;
 
                     let mut present_indices = Vec::new();
-                    queue_families.iter().enumerate().for_each(|(idx, _queue)| {
+                    for (idx, _) in queue_families.iter().enumerate() {
                         let supports_surface = surface
                             .shared
                             .surface_loader
                             .get_physical_device_surface_support(*device, idx as u32, surface.shared.surface)
-                            .unwrap();
+                            .map_err(|source| InstanceError::SurfaceQuery { source })?;
 
                         if supports_surface {
                             present_indices.push(idx as u32);
                         }
-                    });
+                    }
 
-                    SurfaceDetails {
+                    Some(SurfaceDetails {
                         present_indices,
                         supported_formats: formats.iter().map(|format| format.format.into()).collect(),
                         supported_usage: capabilities.supported_usage_flags.into(),
@@ -444,8 +419,10 @@ impl Instance for VulkanInstance {
                         min_extent: capabilities.min_image_extent.into(),
                         max_extent: capabilities.max_image_extent.into(),
                         current_extent: capabilities.current_extent.into(),
-                    }
-                });
+                    })
+                } else {
+                    None
+                };
 
                 let device_name: String = device_properties
                     .device_name
@@ -480,7 +457,7 @@ impl Instance for VulkanInstance {
                     })
                     .collect();
 
-                DeviceDetails {
+                Ok(DeviceDetails {
                     device_name,
                     device_type: device_properties.device_type.into(),
                     device_id: device_properties.device_id,
@@ -502,9 +479,9 @@ impl Instance for VulkanInstance {
 
                     surface_details,
                     queue_families: queue_family_info,
-                }
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>, InstanceError>>()?;
 
         Ok(details)
     }
@@ -512,19 +489,14 @@ impl Instance for VulkanInstance {
     fn create_device(
         &self,
         create_desc: DeviceCreateDesc,
-    ) -> Result<DeviceResources<Self::A>, Box<dyn Error>> {
+    ) -> Result<DeviceResources<Self::A>, DeviceCreationError> {
         let DeviceCreateDesc {
             device_id,
             dispatcher_descs,
             extensions,
         } = create_desc;
 
-        let physical_devices = unsafe {
-            self.renderer
-                .instance
-                .enumerate_physical_devices()
-                .expect("Physical device error")
-        };
+        let physical_devices = unsafe { self.renderer.instance.enumerate_physical_devices()? };
 
         let physical_device = physical_devices
             .iter()
@@ -604,10 +576,12 @@ impl Instance for VulkanInstance {
                         queue_index: queue_slots[idx].queue_index,
                     })
                 } else {
-                    Err("Unable to find suitable queue for dispatcher".into())
+                    Err(DeviceCreationError::MissingQueue {
+                        capabilities: desc.capabilities,
+                    })
                 }
             })
-            .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+            .collect::<Result<Vec<_>, DeviceCreationError>>()?;
 
         // (Queue Family, Vec<(Queue Index, Queue Priority)>)
         let mut queue_priorities = (0..queue_families)
@@ -652,8 +626,7 @@ impl Instance for VulkanInstance {
             timeline_semaphore::NAME.as_ptr(),
         ];
 
-        Self::validate_device_extensions(&self.renderer.instance, *physical_device, &required_extensions)
-            .map_err(|e| Box::new(e) as Box<dyn Error>)?;
+        Self::validate_device_extensions(&self.renderer.instance, *physical_device, &required_extensions)?;
 
         // Check availability of optional extensions and update flags accordingly
         let available_extensions = unsafe {
@@ -695,9 +668,9 @@ impl Instance for VulkanInstance {
                     debug!("Mesh shader extension available and enabled (required)");
                     true
                 } else {
-                    return Err(Box::new(DeviceCreationError::MissingExtension {
+                    return Err(DeviceCreationError::MissingExtension {
                         extension: mesh_shader_name,
-                    }));
+                    });
                 }
             },
         };
@@ -785,8 +758,7 @@ impl Instance for VulkanInstance {
             self.renderer
                 .instance
                 .create_device(*physical_device, &device_create_info, None)
-                .map_err(|source| DeviceCreationError::VulkanDeviceCreation { source })
-                .map_err(|e| Box::new(e) as Box<dyn Error>)?
+                .map_err(|source| DeviceCreationError::VulkanDeviceCreation { source })?
         };
 
         let _memory_properties = unsafe {
@@ -809,7 +781,8 @@ impl Instance for VulkanInstance {
             &device,
             *physical_device,
             enable_acceleration_structures,
-        )?;
+        )
+        .map_err(DeviceCreationError::DescriptorBuffer)?;
 
         debug!("Descriptor buffer properties: {:?}", descriptor_buffer_props);
 
@@ -852,17 +825,16 @@ impl Instance for VulkanInstance {
         })));
 
         // Create descriptors - this also creates the descriptor buffers
-        let descriptors = Arc::new(RwLock::new(BindlessDescriptors::new_from_handles(
-            &handles,
-            &allocator,
-            descriptor_buffer_props.clone(),
-        )?));
+        let descriptors = Arc::new(RwLock::new(
+            BindlessDescriptors::new_from_handles(&handles, &allocator, descriptor_buffer_props.clone())
+                .map_err(DeviceCreationError::DescriptorBuffer)?,
+        ));
 
         // Extract immutable descriptor config from the created descriptors
         let descriptor_config = {
             let desc = descriptors
                 .read()
-                .map_err(|_| "Failed to lock descriptors for reading")?;
+                .expect("descriptor lock poisoned while extracting config");
             DescriptorConfig {
                 samplers_address: desc.samplers.device_address,
                 sampled_images_address: desc.sampled_images.device_address,
@@ -931,11 +903,14 @@ impl Instance for VulkanInstance {
 
                     let image_acquired = unsafe { device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)? };
 
-                    let temp_allocator = RwLock::new(temp_allocator::TempAllocator::new(
-                        16 * 1024 * 1024, // 16MB blocks
-                        device_shared.clone(),
-                        allocator.clone(),
-                    )?);
+                    let temp_allocator = RwLock::new(
+                        temp_allocator::TempAllocator::new(
+                            16 * 1024 * 1024, // 16MB blocks
+                            device_shared.clone(),
+                            allocator.clone(),
+                        )
+                        .map_err(DeviceCreationError::TempAllocator)?,
+                    );
 
                     Ok(Mutex::new(Some(VulkanCommandBuffer {
                         shared: Arc::new(CommandBufferShared {
@@ -955,7 +930,7 @@ impl Instance for VulkanInstance {
                             }),
                         }),
                     })))
-                }) as [Result<_, Box<dyn Error>>; NUM_COMMAND_BUFFERS];
+                }) as [Result<_, DeviceCreationError>; NUM_COMMAND_BUFFERS];
 
                 if command_buffers.iter().any(|res| res.is_err()) {
                     return Err(command_buffers.into_iter().find_map(|res| res.err()).unwrap());
@@ -984,7 +959,7 @@ impl Instance for VulkanInstance {
                     }),
                 })
             })
-            .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+            .collect::<Result<Vec<_>, DeviceCreationError>>()?;
 
         Ok(DeviceResources {
             resource_manager,
@@ -999,23 +974,31 @@ impl Instance for VulkanInstance {
     fn create_swapchain(
         &self,
         create_desc: SwapchainCreateDesc<Self::A>,
-    ) -> Result<<Self::A as Api>::Swapchain, Box<dyn Error>> {
+    ) -> Result<<Self::A as Api>::Swapchain, SwapchainError> {
         let resource_manager = create_desc.resource_manager;
         let surface = create_desc.surface;
         let old_swapchain = create_desc.old_swapchain;
 
         let surface_formats = unsafe {
-            surface.shared.surface_loader.get_physical_device_surface_formats(
-                resource_manager.device.handles.physical_device,
-                surface.shared.surface,
-            )?
+            surface
+                .shared
+                .surface_loader
+                .get_physical_device_surface_formats(
+                    resource_manager.device.handles.physical_device,
+                    surface.shared.surface,
+                )
+                .map_err(|source| SwapchainError::SurfaceQuery { source })?
         };
 
         let surface_capabilities = unsafe {
-            surface.shared.surface_loader.get_physical_device_surface_capabilities(
-                resource_manager.device.handles.physical_device,
-                surface.shared.surface,
-            )?
+            surface
+                .shared
+                .surface_loader
+                .get_physical_device_surface_capabilities(
+                    resource_manager.device.handles.physical_device,
+                    surface.shared.surface,
+                )
+                .map_err(|source| SwapchainError::SurfaceQuery { source })?
         };
 
         let selected_format = surface_formats
@@ -1049,7 +1032,13 @@ impl Instance for VulkanInstance {
 
         let swapchain_create_info = if let Some(old_swapchain) = old_swapchain {
             unsafe {
-                for image in old_swapchain.shared.images.write().unwrap().iter() {
+                for image in old_swapchain
+                    .shared
+                    .images
+                    .write()
+                    .expect("swapchain images lock poisoned while recreating swapchain")
+                    .iter()
+                {
                     resource_manager
                         .device
                         .handles
@@ -1064,9 +1053,9 @@ impl Instance for VulkanInstance {
             swapchain_builder
         };
 
-        let swapchain = unsafe { swapchain_loader.create_swapchain(&swapchain_create_info, None).unwrap() };
+        let swapchain = unsafe { swapchain_loader.create_swapchain(&swapchain_create_info, None)? };
 
-        let present_images = unsafe { swapchain_loader.get_swapchain_images(swapchain).unwrap() };
+        let present_images = unsafe { swapchain_loader.get_swapchain_images(swapchain)? };
         let swapchain_images: Vec<_> = present_images
             .iter()
             .enumerate()
@@ -1102,7 +1091,7 @@ impl Instance for VulkanInstance {
                     .device
                     .resources
                     .write()
-                    .map_err(|_| "Failed to lock resource registry for writing")?;
+                    .expect("resource registry lock poisoned while creating swapchain");
 
                 let key = resources.textures.insert(TextureMetadata {
                     image: *image,
@@ -1131,7 +1120,7 @@ impl Instance for VulkanInstance {
                     image_rendered,
                 })
             })
-            .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+            .collect::<Result<Vec<_>, SwapchainError>>()?;
 
         Ok(VulkanSwapchain {
             shared: Arc::new(SwapchainShared {
@@ -1152,13 +1141,8 @@ impl Instance for VulkanInstance {
         &self,
         device_id: DeviceId,
         surface: &VulkanSurface,
-    ) -> Result<SurfaceDetails, Box<dyn Error>> {
-        let physical_devices = unsafe {
-            self.renderer
-                .instance
-                .enumerate_physical_devices()
-                .expect("Physical device error")
-        };
+    ) -> Result<SurfaceDetails, InstanceError> {
+        let physical_devices = unsafe { self.renderer.instance.enumerate_physical_devices()? };
 
         let physical_device = physical_devices
             .iter()

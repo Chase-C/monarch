@@ -12,16 +12,14 @@
 
 use ash::vk;
 use presser::Slab;
-use std::{
-    error::Error,
-    sync::{Arc, RwLock},
-};
+use std::sync::{Arc, RwLock};
 
 use crate::{
     allocate::{
         self,
         allocation::{Allocation, MappedAllocation},
     },
+    types::ResourceError,
     vulkan::allocate::{VulkanAllocator, VulkanMemory},
 };
 
@@ -81,7 +79,7 @@ impl BindlessDescriptors {
         handles: &DeviceHandles,
         allocator: &Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
         properties: DescriptorBufferProperties,
-    ) -> Result<Self, Box<dyn Error>> {
+    ) -> Result<Self, ResourceError> {
         let (samplers, sampler_offset) = unsafe {
             let layout_size = handles
                 .descriptor_buffer_ext
@@ -349,7 +347,7 @@ impl DescriptorBufferProperties {
         device: &ash::Device,
         physical_device: vk::PhysicalDevice,
         enable_acceleration_structures: bool,
-    ) -> Result<Self, Box<dyn Error>> {
+    ) -> Result<Self, ResourceError> {
         let mut props = vk::PhysicalDeviceDescriptorBufferPropertiesEXT::default();
         let mut props2 = vk::PhysicalDeviceProperties2::default().push_next(&mut props);
         unsafe { instance.get_physical_device_properties2(physical_device, &mut props2) };
@@ -470,7 +468,7 @@ impl DescriptorSetBuffer {
         size: u64,
         usage: vk::BufferUsageFlags,
         descriptor_set_layout: vk::DescriptorSetLayout,
-    ) -> Result<Self, Box<dyn Error>> {
+    ) -> Result<Self, ResourceError> {
         let buffer_create_info = vk::BufferCreateInfo::default()
             .size(size)
             .usage(usage | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS)
@@ -478,7 +476,7 @@ impl DescriptorSetBuffer {
 
         let buffer = unsafe { handles.device.create_buffer(&buffer_create_info, None)? };
 
-        let mut allocator = allocator.write().unwrap();
+        let mut allocator = allocator.write().expect("allocator lock poisoned");
         // Use dedicated allocation to ensure correct memory type for descriptor buffers
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
             name: "Descriptor Buffer",
@@ -499,7 +497,7 @@ impl DescriptorSetBuffer {
                 .get_buffer_device_address(&vk::BufferDeviceAddressInfo::default().buffer(buffer))
         };
 
-        let mapped_slab = allocation.mapped_slab().ok_or("Failed to map buffer memory")?;
+        let mapped_slab = allocation.mapped_slab().ok_or(ResourceError::BufferNotMappable)?;
         let size = allocation.size() as u64;
 
         Ok(DescriptorSetBuffer {
@@ -516,8 +514,8 @@ impl DescriptorSetBuffer {
         &self,
         device: &ash::Device,
         allocator: Arc<RwLock<allocate::Allocator<VulkanAllocator>>>,
-    ) -> Result<(), Box<dyn Error>> {
-        let mut allocator = allocator.write().unwrap();
+    ) -> Result<(), ResourceError> {
+        let mut allocator = allocator.write().expect("allocator lock poisoned");
         allocator.free(self.allocation.clone())?;
 
         unsafe {

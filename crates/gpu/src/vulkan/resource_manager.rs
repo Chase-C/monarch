@@ -1,6 +1,6 @@
 use ash::{util::read_spv, vk};
 use slotmap::Key;
-use std::{error::Error, ffi::CString, io::Cursor, sync::Arc};
+use std::{ffi::CString, io::Cursor, sync::Arc};
 
 use log::debug;
 
@@ -25,7 +25,7 @@ impl ResourceManager for VulkanResourceManager {
     fn create_shader(
         &mut self,
         shader_desc: &types::ShaderDesc,
-    ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
+    ) -> Result<types::Handle<types::Shader>, types::ResourceError> {
         if shader_desc.pipeline_type == types::PipelineType::Compute {
             return self.create_compute_pipeline(shader_desc);
         }
@@ -33,7 +33,7 @@ impl ResourceManager for VulkanResourceManager {
         let graphics_state = shader_desc
             .graphics_state
             .as_ref()
-            .ok_or("Graphics pipeline missing graphics state")?;
+            .ok_or(types::ResourceError::MissingGraphicsState)?;
 
         let mut shader_modules = Vec::new();
         let mut entry_point_names = Vec::new();
@@ -57,7 +57,7 @@ impl ResourceManager for VulkanResourceManager {
                     ..Default::default()
                 })
             })
-            .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+            .collect::<Result<Vec<_>, types::ResourceError>>()?;
 
         let vertex_input_state_info = vk::PipelineVertexInputStateCreateInfo::default();
         let vertex_input_assembly_state_info = vk::PipelineInputAssemblyStateCreateInfo::default()
@@ -229,7 +229,7 @@ impl ResourceManager for VulkanResourceManager {
                 .handles
                 .device
                 .create_graphics_pipelines(vk::PipelineCache::null(), &[graphic_pipeline_info], None)
-                .expect("Unable to create graphics pipeline")
+                .map_err(|(_, source)| types::ResourceError::ShaderCreation { source })?
         };
 
         let graphics_pipeline = graphics_pipelines[0];
@@ -246,12 +246,14 @@ impl ResourceManager for VulkanResourceManager {
     fn destroy_shader(
         &mut self,
         shader: types::Handle<types::Shader>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::ResourceError> {
         let mut resources = self.device.resources.write().unwrap();
         let shader_metadata = resources
             .shaders
             .remove(shader.data())
-            .ok_or("Unable to find shader for destruction")?;
+            .ok_or(types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Shader,
+            })?;
 
         unsafe {
             self.device
@@ -269,7 +271,7 @@ impl ResourceManager for VulkanResourceManager {
     fn create_sampler(
         &mut self,
         sampler_desc: &types::SamplerDesc,
-    ) -> Result<types::Handle<types::Sampler>, Box<dyn Error>> {
+    ) -> Result<types::Handle<types::Sampler>, types::ResourceError> {
         let create_info = vk::SamplerCreateInfo::default()
             .mag_filter(sampler_desc.mag_filter.into())
             .min_filter(sampler_desc.min_filter.into())
@@ -301,7 +303,7 @@ impl ResourceManager for VulkanResourceManager {
             .device
             .descriptors
             .write()
-            .map_err(|_| "Failed to lock descriptors for writing")?;
+            .expect("descriptor lock poisoned while creating sampler");
         descriptors.write_sampler(&self.device.handles.descriptor_buffer_ext, index, sampler);
 
         Ok(types::Handle::new(key))
@@ -310,12 +312,15 @@ impl ResourceManager for VulkanResourceManager {
     fn destroy_sampler(
         &mut self,
         sampler: types::Handle<types::Sampler>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::ResourceError> {
         let mut resources = self.device.resources.write().unwrap();
-        let sampler_metadata = resources
-            .samplers
-            .remove(sampler.data())
-            .ok_or("Unable to find sampler for destruction")?;
+        let sampler_metadata =
+            resources
+                .samplers
+                .remove(sampler.data())
+                .ok_or(types::ResourceError::InvalidHandle {
+                    kind: types::ResourceKind::Sampler,
+                })?;
 
         unsafe {
             self.device
@@ -330,14 +335,14 @@ impl ResourceManager for VulkanResourceManager {
     fn sampler_bindless_index(
         &self,
         sampler: types::Handle<types::Sampler>,
-    ) -> Result<u32, Box<dyn Error>> {
+    ) -> Result<u32, types::ResourceError> {
         Ok(sampler.data().data().as_ffi() as u32)
     }
 
     fn create_buffer(
         &mut self,
         buffer_desc: &types::BufferDesc,
-    ) -> Result<types::Handle<types::Buffer>, Box<dyn Error>> {
+    ) -> Result<types::Handle<types::Buffer>, types::ResourceError> {
         let buffer_create_info = vk::BufferCreateInfo::default()
             .size(buffer_desc.size as u64)
             .usage(buffer_desc.usage.into())
@@ -386,12 +391,14 @@ impl ResourceManager for VulkanResourceManager {
     fn destroy_buffer(
         &mut self,
         buffer: types::Handle<types::Buffer>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::ResourceError> {
         let mut resources = self.device.resources.write().unwrap();
         let buffer_metadata = resources
             .buffers
             .remove(buffer.data())
-            .ok_or("Unable to find buffer for destruction")?;
+            .ok_or(types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Buffer,
+            })?;
 
         unsafe {
             self.device.handles.device.destroy_buffer(buffer_metadata.buffer, None);
@@ -407,12 +414,14 @@ impl ResourceManager for VulkanResourceManager {
     fn buffer_gpu_ptr(
         &mut self,
         buffer: types::Handle<types::Buffer>,
-    ) -> Result<u64, Box<dyn Error>> {
+    ) -> Result<u64, types::ResourceError> {
         let resource = self.device.resources.read().unwrap();
         let buffer_metadata = resource
             .buffers
             .get(buffer.data())
-            .ok_or("Unable to find buffer for GPU pointer retrieval")?;
+            .ok_or(types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Buffer,
+            })?;
 
         Ok(buffer_metadata.device_address)
     }
@@ -420,7 +429,7 @@ impl ResourceManager for VulkanResourceManager {
     fn create_texture(
         &mut self,
         texture_desc: &types::TextureDesc,
-    ) -> Result<types::Handle<types::Texture>, Box<dyn Error>> {
+    ) -> Result<types::Handle<types::Texture>, types::ResourceError> {
         let (image_type, view_type) = if texture_desc.dimensions[2] > 1 {
             (vk::ImageType::TYPE_3D, vk::ImageViewType::TYPE_3D)
         } else if texture_desc.dimensions[1] > 1 {
@@ -516,7 +525,7 @@ impl ResourceManager for VulkanResourceManager {
                 .device
                 .descriptors
                 .write()
-                .map_err(|_| "Failed to lock descriptors for writing")?;
+                .expect("descriptor lock poisoned while creating texture");
             descriptors.write_image(
                 &self.device.handles.descriptor_buffer_ext,
                 index,
@@ -535,12 +544,15 @@ impl ResourceManager for VulkanResourceManager {
     fn destroy_texture(
         &mut self,
         texture: types::Handle<types::Texture>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::ResourceError> {
         let mut resources = self.device.resources.write().unwrap();
-        let texture_metadata = resources
-            .textures
-            .remove(texture.data())
-            .ok_or("Unable to find texture for destruction")?;
+        let texture_metadata =
+            resources
+                .textures
+                .remove(texture.data())
+                .ok_or(types::ResourceError::InvalidHandle {
+                    kind: types::ResourceKind::Texture,
+                })?;
 
         unsafe {
             self.device
@@ -562,7 +574,7 @@ impl ResourceManager for VulkanResourceManager {
     fn create_semaphore(
         &mut self,
         semaphore_desc: &types::SemaphoreDesc,
-    ) -> Result<types::Handle<types::Semaphore>, Box<dyn Error>> {
+    ) -> Result<types::Handle<types::Semaphore>, types::ResourceError> {
         let mut timeline_info = vk::SemaphoreTypeCreateInfo::default()
             .semaphore_type(vk::SemaphoreType::TIMELINE)
             .initial_value(semaphore_desc.initial_value);
@@ -582,12 +594,15 @@ impl ResourceManager for VulkanResourceManager {
     fn destroy_semaphore(
         &mut self,
         semaphore: types::Handle<types::Semaphore>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::ResourceError> {
         let mut resources = self.device.resources.write().unwrap();
-        let semaphore_metadata = resources
-            .semaphores
-            .remove(semaphore.data())
-            .ok_or("Unable to find semaphore for destruction")?;
+        let semaphore_metadata =
+            resources
+                .semaphores
+                .remove(semaphore.data())
+                .ok_or(types::ResourceError::InvalidHandle {
+                    kind: types::ResourceKind::Semaphore,
+                })?;
 
         unsafe {
             self.device
@@ -602,7 +617,7 @@ impl ResourceManager for VulkanResourceManager {
     fn copy_slice_to_buffer<'a, T: Copy>(
         &self,
         copy_desc: types::SliceToBufferCopyDesc<'a, T>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::ResourceError> {
         let resources = self.device.resources.read().unwrap();
         if let Some(buffer_metadata) = resources.buffers.get(copy_desc.buffer.data()) {
             let result = buffer_metadata
@@ -612,11 +627,13 @@ impl ResourceManager for VulkanResourceManager {
 
             match result {
                 Some(Ok(_)) => Ok(()),
-                Some(Err(_)) => Err("Buffer copy failed".into()),
-                None => Err("Buffer is not mappable".into()),
+                Some(Err(_)) => Err(types::ResourceError::BufferCopyFailed),
+                None => Err(types::ResourceError::BufferNotMappable),
             }
         } else {
-            Err("Unable to find buffer for upload".into())
+            Err(types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Buffer,
+            })
         }
     }
 
@@ -627,7 +644,7 @@ impl ResourceManager for VulkanResourceManager {
     fn texture_bindless_index(
         &self,
         texture: types::Handle<types::Texture>,
-    ) -> Result<u32, Box<dyn Error>> {
+    ) -> Result<u32, types::ResourceError> {
         // The bindless index is the slotmap key's index, which corresponds to
         // where the texture descriptor was written in the descriptor buffer.
         // KeyData::as_ffi() returns (version << 32) | idx, so we mask to get just the idx.
@@ -639,12 +656,12 @@ impl VulkanResourceManager {
     fn create_compute_pipeline(
         &mut self,
         pipeline_desc: &types::ShaderDesc,
-    ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
+    ) -> Result<types::Handle<types::Shader>, types::ResourceError> {
         let compute_entry = pipeline_desc
             .stages
             .iter()
             .find(|stage| stage.stage == types::ShaderStage::Compute)
-            .ok_or("Compute pipeline missing compute shader")?;
+            .ok_or(types::ResourceError::MissingComputeShader)?;
 
         let mut spv = Cursor::new(&compute_entry.byte_code);
         let code = read_spv(&mut spv)?;
@@ -669,7 +686,7 @@ impl VulkanResourceManager {
                 .handles
                 .device
                 .create_compute_pipelines(vk::PipelineCache::null(), &[compute_pipeline_create_info], None)
-                .map_err(|e| format!("Unable to create compute pipeline: {:?}", e))?
+                .map_err(|(_, source)| types::ResourceError::ShaderCreation { source })?
         };
 
         let compute_pipeline = compute_pipelines[0];

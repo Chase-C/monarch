@@ -10,13 +10,13 @@ use monarch_gpu::{self as gpu, Buffer, Handle, traits::ResourceManager};
 #[derive(Debug, thiserror::Error)]
 pub enum LightError {
     #[error("Light buffer creation failed: {0}")]
-    BufferCreation(String),
+    BufferCreation(#[source] gpu::ResourceError),
 
     #[error("Light buffer upload failed: {0}")]
-    Upload(String),
+    Upload(#[source] gpu::ResourceError),
 
     #[error("Light GPU address retrieval failed: {0}")]
-    GpuAddress(String),
+    GpuAddress(#[source] gpu::ResourceError),
 }
 
 /// Directional light descriptor (sun, moon).
@@ -258,16 +258,14 @@ impl<'a> LightingDesc<'a> {
                 location: gpu::MemoryLocation::CpuToGpu,
                 ..Default::default()
             })
-            .map_err(|e| LightError::BufferCreation(e.to_string()))?;
+            .map_err(LightError::BufferCreation)?;
         rm.copy_slice_to_buffer(gpu::SliceToBufferCopyDesc {
             slice: std::slice::from_ref(&gpu_lights),
             buffer,
             offset: 0,
         })
-        .map_err(|e| LightError::Upload(e.to_string()))?;
-        let gpu_ptr = rm
-            .buffer_gpu_ptr(buffer)
-            .map_err(|e| LightError::GpuAddress(e.to_string()))?;
+        .map_err(LightError::Upload)?;
+        let gpu_ptr = rm.buffer_gpu_ptr(buffer).map_err(LightError::GpuAddress)?;
         Ok((buffer, gpu_ptr))
     }
 
@@ -283,6 +281,6 @@ impl<'a> LightingDesc<'a> {
             buffer,
             offset: 0,
         })
-        .map_err(|e| LightError::Upload(e.to_string()))
+        .map_err(LightError::Upload)
     }
 }

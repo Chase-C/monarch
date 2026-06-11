@@ -253,8 +253,9 @@ pub fn stage_and_upload<A: Api>(
     Ok(())
 }
 
-/// Convert a `Box<dyn Error>` to `Box<dyn Error + Send + Sync>`.
-fn boxed_send_sync(e: Box<dyn Error>) -> Box<dyn Error + Send + Sync> {
-    // Box<dyn Error> may not be Send+Sync; wrap the message.
-    e.to_string().into()
+fn boxed_send_sync<E>(e: E) -> Box<dyn Error + Send + Sync>
+where
+    E: Error + Send + Sync + 'static,
+{
+    Box::new(e)
 }

@@ -2,7 +2,6 @@
 //! Note: This module is infrastructure for future per-frame allocations.
 #![allow(dead_code)]
 
-use std::error::Error;
 use std::sync::Arc;
 
 use crate::{
@@ -42,7 +41,7 @@ impl TempAllocator {
         block_size: u32,
         device: Arc<DeviceContext>,
         allocator: Arc<std::sync::RwLock<Allocator<VulkanAllocator>>>,
-    ) -> Result<Self, Box<dyn Error>> {
+    ) -> Result<Self, types::ResourceError> {
         let mut temp_allocator = Self {
             blocks: Vec::new(),
             unused: Vec::new(),
@@ -81,9 +80,12 @@ impl TempAllocator {
     pub(crate) fn allocate(
         &mut self,
         size: u32,
-    ) -> Result<TempBuffer, Box<dyn Error>> {
+    ) -> Result<TempBuffer, types::ResourceError> {
         if size > self.block_size {
-            return Err(format!("Requested size {} exceeds block size {}", size, self.block_size).into());
+            return Err(types::ResourceError::TempAllocationTooLarge {
+                requested: size,
+                block_size: self.block_size,
+            });
         }
 
         let align_mask = self.alignment - 1;
@@ -107,7 +109,10 @@ impl TempAllocator {
             self.byte_offset = aligned_end;
         }
 
-        let current_block = self.blocks.last().ok_or("No available memory block")?;
+        let current_block = self
+            .blocks
+            .last()
+            .expect("block list empty after ensuring a block exists");
         Ok(TempBuffer {
             buffer: current_block.buffer,
             data: MappedAllocation {
@@ -126,7 +131,7 @@ impl TempAllocator {
         }
     }
 
-    fn create_memory_block(&self) -> Result<MemoryBlock, Box<dyn Error>> {
+    fn create_memory_block(&self) -> Result<MemoryBlock, types::ResourceError> {
         // Create a new memory block when needed
         // Include SHADER_DEVICE_ADDRESS for consistency with bindless architecture
         let buffer_create_info = vk::BufferCreateInfo::default()
@@ -136,7 +141,7 @@ impl TempAllocator {
 
         let buffer = unsafe { self.device.handles.device.create_buffer(&buffer_create_info, None)? };
 
-        let mut allocator = self.allocator.write().unwrap();
+        let mut allocator = self.allocator.write().expect("allocator lock poisoned");
         let allocation = allocator.allocate(AllocationCreateDesc {
             name: "Temp Buffer Block",
             location: MemoryLocation::CpuToGpu,
@@ -161,11 +166,13 @@ impl TempAllocator {
         };
 
         // Get mapped pointer before moving allocation into metadata
-        let mapped_slab = allocation.mapped_slab().ok_or("Temp buffer is not mappable")?;
+        let mapped_slab = allocation
+            .mapped_slab()
+            .ok_or(types::ResourceError::BufferNotMappable)?;
 
         let mem_reqs = unsafe { self.device.handles.device.get_buffer_memory_requirements(buffer) };
 
-        let mut resources = self.device.resources.write().unwrap();
+        let mut resources = self.device.resources.write().expect("resource registry lock poisoned");
         let key = resources.buffers.insert(BufferMetadata {
             buffer,
             allocation,

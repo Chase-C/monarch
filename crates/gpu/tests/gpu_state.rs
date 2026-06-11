@@ -3,8 +3,6 @@
 use monarch_gpu::{
     self as gpu, DeviceCapabilities, DispatchCapabilities, GpuState, Priority, QueueFamilyInfo, RejectionReason,
 };
-use std::error::Error;
-
 // --- Minimal Mock API ---
 
 #[derive(Clone, Debug)]
@@ -27,7 +25,7 @@ impl gpu::Api for MockApi {
     type Swapchain = MockSwapchain;
     type Dispatcher = MockDispatcher;
     type CommandBuffer = MockCommandBuffer;
-    fn initialize(_: gpu::InstanceCreateDesc) -> Result<Self::Instance, Box<dyn Error>> {
+    fn initialize(_: gpu::InstanceCreateDesc) -> Result<Self::Instance, gpu::InstanceError> {
         unimplemented!()
     }
 }
@@ -37,32 +35,32 @@ impl gpu::Instance for MockInstance {
     fn create_surface<W: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle>(
         &self,
         _: &W,
-    ) -> Result<MockSurface, Box<dyn Error>> {
+    ) -> Result<MockSurface, gpu::InstanceError> {
         unimplemented!()
     }
     fn enumerate_devices(
         &self,
         _: Option<&MockSurface>,
-    ) -> Result<Vec<gpu::DeviceDetails>, Box<dyn Error>> {
+    ) -> Result<Vec<gpu::DeviceDetails>, gpu::InstanceError> {
         unimplemented!()
     }
     fn create_device(
         &self,
         _: gpu::DeviceCreateDesc,
-    ) -> Result<gpu::DeviceResources<MockApi>, Box<dyn Error>> {
+    ) -> Result<gpu::DeviceResources<MockApi>, gpu::DeviceCreationError> {
         unimplemented!()
     }
     fn create_swapchain(
         &self,
         _: gpu::SwapchainCreateDesc<MockApi>,
-    ) -> Result<MockSwapchain, Box<dyn Error>> {
+    ) -> Result<MockSwapchain, gpu::SwapchainError> {
         unimplemented!()
     }
     fn query_surface_details(
         &self,
         _: gpu::DeviceId,
         _: &MockSurface,
-    ) -> Result<gpu::SurfaceDetails, Box<dyn Error>> {
+    ) -> Result<gpu::SurfaceDetails, gpu::InstanceError> {
         unimplemented!()
     }
 }
@@ -86,85 +84,85 @@ impl gpu::ResourceManager for MockResourceManager {
     fn create_shader(
         &mut self,
         _: &gpu::ShaderDesc,
-    ) -> Result<gpu::Handle<gpu::Shader>, Box<dyn Error>> {
+    ) -> Result<gpu::Handle<gpu::Shader>, gpu::ResourceError> {
         unimplemented!()
     }
     fn create_buffer(
         &mut self,
         _: &gpu::BufferDesc,
-    ) -> Result<gpu::Handle<gpu::Buffer>, Box<dyn Error>> {
+    ) -> Result<gpu::Handle<gpu::Buffer>, gpu::ResourceError> {
         unimplemented!()
     }
     fn create_texture(
         &mut self,
         _: &gpu::TextureDesc,
-    ) -> Result<gpu::Handle<gpu::Texture>, Box<dyn Error>> {
+    ) -> Result<gpu::Handle<gpu::Texture>, gpu::ResourceError> {
         unimplemented!()
     }
     fn create_sampler(
         &mut self,
         _: &gpu::SamplerDesc,
-    ) -> Result<gpu::Handle<gpu::Sampler>, Box<dyn Error>> {
+    ) -> Result<gpu::Handle<gpu::Sampler>, gpu::ResourceError> {
         unimplemented!()
     }
     fn create_semaphore(
         &mut self,
         _: &gpu::SemaphoreDesc,
-    ) -> Result<gpu::Handle<gpu::Semaphore>, Box<dyn Error>> {
+    ) -> Result<gpu::Handle<gpu::Semaphore>, gpu::ResourceError> {
         unimplemented!()
     }
     fn destroy_shader(
         &mut self,
         _: gpu::Handle<gpu::Shader>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::ResourceError> {
         unimplemented!()
     }
     fn destroy_buffer(
         &mut self,
         _: gpu::Handle<gpu::Buffer>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::ResourceError> {
         unimplemented!()
     }
     fn destroy_texture(
         &mut self,
         _: gpu::Handle<gpu::Texture>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::ResourceError> {
         unimplemented!()
     }
     fn destroy_sampler(
         &mut self,
         _: gpu::Handle<gpu::Sampler>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::ResourceError> {
         unimplemented!()
     }
     fn destroy_semaphore(
         &mut self,
         _: gpu::Handle<gpu::Semaphore>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::ResourceError> {
         unimplemented!()
     }
     fn copy_slice_to_buffer<'a, T: Copy>(
         &self,
         _: gpu::SliceToBufferCopyDesc<'a, T>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::ResourceError> {
         unimplemented!()
     }
     fn buffer_gpu_ptr(
         &mut self,
         _: gpu::Handle<gpu::Buffer>,
-    ) -> Result<u64, Box<dyn Error>> {
+    ) -> Result<u64, gpu::ResourceError> {
         unimplemented!()
     }
     fn sampler_bindless_index(
         &self,
         _: gpu::Handle<gpu::Sampler>,
-    ) -> Result<u32, Box<dyn Error>> {
+    ) -> Result<u32, gpu::ResourceError> {
         unimplemented!()
     }
     fn texture_bindless_index(
         &self,
         _: gpu::Handle<gpu::Texture>,
-    ) -> Result<u32, Box<dyn Error>> {
+    ) -> Result<u32, gpu::ResourceError> {
         unimplemented!()
     }
     fn capabilities(&self) -> &DeviceCapabilities {
@@ -174,13 +172,13 @@ impl gpu::ResourceManager for MockResourceManager {
 
 impl gpu::Dispatcher for MockDispatcher {
     type A = MockApi;
-    fn begin_command_buffer(&self) -> Result<MockCommandBuffer, Box<dyn Error>> {
+    fn begin_command_buffer(&self) -> Result<MockCommandBuffer, gpu::SubmitError> {
         unimplemented!()
     }
     fn submit_command_buffer(
         &self,
         _: MockCommandBuffer,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::SubmitError> {
         unimplemented!()
     }
     fn tag(&self) -> gpu::DispatcherTag {
@@ -194,49 +192,49 @@ impl gpu::CommandBuffer for MockCommandBuffer {
     fn begin_rendering(
         &self,
         _: gpu::PassRendererDesc,
-    ) -> Result<Self::PassRenderer<'_>, Box<dyn Error>> {
+    ) -> Result<Self::PassRenderer<'_>, gpu::RecordError> {
         unimplemented!()
     }
     fn end_rendering(
         &self,
         _: Self::PassRenderer<'_>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
     fn bind_swapchain(
         &mut self,
         _: &MockSwapchain,
-    ) -> Result<gpu::Handle<gpu::Texture>, Box<dyn Error>> {
+    ) -> Result<gpu::Handle<gpu::Texture>, gpu::SwapchainError> {
         unimplemented!()
     }
     fn dispatch_compute(
         &self,
         _: gpu::ComputeDispatchDesc,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
     fn dispatch_compute_indirect(
         &self,
         _: gpu::ComputeIndirectDispatchDesc,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
     fn copy_buffer(
         &mut self,
         _: &gpu::BufferCopyDesc,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
     fn copy_texture(
         &mut self,
         _: &gpu::TextureCopyDesc,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
     fn insert_barriers(
         &self,
         _: &[gpu::BarrierDesc],
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
 }
@@ -246,25 +244,25 @@ impl gpu::PassRenderer for MockPassRenderer {
     fn draw(
         &self,
         _: &gpu::DrawDesc,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
     fn draw_indirect(
         &self,
         _: &gpu::IndirectDrawDesc,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
     fn draw_mesh(
         &self,
         _: &gpu::MeshDrawDesc,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
     fn draw_mesh_indirect(
         &self,
         _: &gpu::MeshIndirectDrawDesc,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
 }

@@ -1,11 +1,8 @@
 use ash::vk;
 use log::{debug, warn};
-use std::{
-    error::Error,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
 };
 
 use crate::{
@@ -39,18 +36,18 @@ pub(crate) struct DispatcherShared {
 impl Dispatcher for VulkanDispatcher {
     type A = VulkanApi;
 
-    fn begin_command_buffer(&self) -> Result<<Self::A as Api>::CommandBuffer, Box<dyn Error>> {
+    fn begin_command_buffer(&self) -> Result<<Self::A as Api>::CommandBuffer, types::SubmitError> {
         let frame_number = self.shared.frame_number.load(Ordering::Relaxed);
         let device = &self.shared.device.handles.device;
         let command_idx = (frame_number % NUM_COMMAND_BUFFERS as u64) as usize;
         let command_buffer = self.shared.command_buffers[command_idx]
             .lock()
-            .map_err(|_| "Failed to lock command buffer mutex")?
+            .expect("command buffer mutex poisoned")
             .take()
-            .ok_or("No available command buffer")?;
+            .ok_or(types::SubmitError::NoAvailableCommandBuffer)?;
 
         let wait_to_frame = frame_number.saturating_sub(NUM_COMMAND_BUFFERS as _);
-        let completed_frame = unsafe { device.get_semaphore_counter_value(self.shared.timeline).unwrap() };
+        let completed_frame = unsafe { device.get_semaphore_counter_value(self.shared.timeline)? };
 
         // Only block host if the GPU is falling behind
         if completed_frame < wait_to_frame {
@@ -63,7 +60,7 @@ impl Dispatcher for VulkanDispatcher {
                 completed_frame, wait_to_frame
             );
             unsafe {
-                device.wait_semaphores(&wait_info, u64::MAX).unwrap();
+                device.wait_semaphores(&wait_info, u64::MAX)?;
             }
         }
 
@@ -149,7 +146,7 @@ impl Dispatcher for VulkanDispatcher {
                 .shared
                 .mutable_state
                 .write()
-                .map_err(|_| "Failed to lock command buffer mutable state")?;
+                .expect("command buffer state lock poisoned");
 
             mutable_state.frame_number = frame_number;
             mutable_state.signal_semaphores.clear();
@@ -169,12 +166,12 @@ impl Dispatcher for VulkanDispatcher {
     fn submit_command_buffer(
         &self,
         command_buffer: <Self::A as Api>::CommandBuffer,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::SubmitError> {
         let mutable_state = command_buffer
             .shared
             .mutable_state
             .read()
-            .map_err(|_| "Failed to lock command buffer mutable state")?;
+            .expect("command buffer state lock poisoned");
 
         if let Some(swap) = mutable_state.swapchain_opt.as_ref() {
             let image_memory_barrier = vk::ImageMemoryBarrier2::default()
@@ -259,7 +256,8 @@ impl Dispatcher for VulkanDispatcher {
             unsafe {
                 swap.swapchain
                     .swapchain_loader
-                    .queue_present(self.shared.queue, &present_info)?;
+                    .queue_present(self.shared.queue, &present_info)
+                    .map_err(types::SwapchainError::from_vk)?;
             }
 
             swap.swapchain.push_image(swap.swapchain_image)?;
@@ -273,7 +271,7 @@ impl Dispatcher for VulkanDispatcher {
         let buffer_idx = command_buffer.shared.buffer_index;
         self.shared.command_buffers[buffer_idx]
             .lock()
-            .map_err(|_| "Failed to lock command buffer mutex")?
+            .expect("command buffer mutex poisoned")
             .replace(command_buffer);
 
         Ok(())

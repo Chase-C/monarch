@@ -1,5 +1,3 @@
-use std::error::Error;
-
 use ash::vk;
 
 use super::{VulkanApi, instance::DeviceContext};
@@ -17,13 +15,16 @@ impl PassRenderer for VulkanPassRenderer<'_> {
     fn draw(
         &self,
         draw_desc: &types::DrawDesc,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::RecordError> {
         let device = &self.context.handles.device;
-        let resources = self.context.resources.read().unwrap();
-        let shader_metadata = resources
-            .shaders
-            .get(draw_desc.shader.data())
-            .ok_or("Invalid shader handle")?;
+        let resources = self.context.resources.read().expect("resource registry lock poisoned");
+        let shader_metadata =
+            resources
+                .shaders
+                .get(draw_desc.shader.data())
+                .ok_or(types::RecordError::InvalidHandle {
+                    kind: types::ResourceKind::Shader,
+                })?;
 
         unsafe {
             device.cmd_bind_pipeline(
@@ -45,10 +46,13 @@ impl PassRenderer for VulkanPassRenderer<'_> {
             let index_buffer_handle = draw_desc.index_buffer.unwrap_or(self.default_index_buffer);
 
             // Look up index buffer from registry
-            let index_buffer_metadata = resources
-                .buffers
-                .get(index_buffer_handle.data())
-                .ok_or("Invalid index buffer handle")?;
+            let index_buffer_metadata =
+                resources
+                    .buffers
+                    .get(index_buffer_handle.data())
+                    .ok_or(types::RecordError::InvalidHandle {
+                        kind: types::ResourceKind::Buffer,
+                    })?;
 
             device.cmd_bind_index_buffer(
                 self.command_buffer,
@@ -73,13 +77,16 @@ impl PassRenderer for VulkanPassRenderer<'_> {
     fn draw_indirect(
         &self,
         draw_desc: &types::IndirectDrawDesc,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::RecordError> {
         let device = &self.context.handles.device;
-        let resources = self.context.resources.read().unwrap();
-        let shader_metadata = resources
-            .shaders
-            .get(draw_desc.shader.data())
-            .ok_or("Invalid shader handle")?;
+        let resources = self.context.resources.read().expect("resource registry lock poisoned");
+        let shader_metadata =
+            resources
+                .shaders
+                .get(draw_desc.shader.data())
+                .ok_or(types::RecordError::InvalidHandle {
+                    kind: types::ResourceKind::Shader,
+                })?;
 
         unsafe {
             device.cmd_bind_pipeline(
@@ -99,10 +106,13 @@ impl PassRenderer for VulkanPassRenderer<'_> {
             }
 
             if let Some(index_buffer_handle) = draw_desc.index_buffer {
-                let index_buffer_metadata = resources
-                    .buffers
-                    .get(index_buffer_handle.data())
-                    .ok_or("Invalid index buffer handle")?;
+                let index_buffer_metadata =
+                    resources
+                        .buffers
+                        .get(index_buffer_handle.data())
+                        .ok_or(types::RecordError::InvalidHandle {
+                            kind: types::ResourceKind::Buffer,
+                        })?;
 
                 device.cmd_bind_index_buffer(
                     self.command_buffer,
@@ -112,15 +122,21 @@ impl PassRenderer for VulkanPassRenderer<'_> {
                 );
             }
 
-            let draw_buffer_metadata = resources
-                .buffers
-                .get(draw_desc.draw_buffer.data())
-                .ok_or("Invalid draw buffer handle")?;
+            let draw_buffer_metadata =
+                resources
+                    .buffers
+                    .get(draw_desc.draw_buffer.data())
+                    .ok_or(types::RecordError::InvalidHandle {
+                        kind: types::ResourceKind::Buffer,
+                    })?;
 
-            let count_buffer_metadata = resources
-                .buffers
-                .get(draw_desc.count_buffer.data())
-                .ok_or("Invalid count buffer handle")?;
+            let count_buffer_metadata =
+                resources
+                    .buffers
+                    .get(draw_desc.count_buffer.data())
+                    .ok_or(types::RecordError::InvalidHandle {
+                        kind: types::ResourceKind::Buffer,
+                    })?;
 
             // Issue indirect draw with count
             device.cmd_draw_indexed_indirect_count(
@@ -140,13 +156,16 @@ impl PassRenderer for VulkanPassRenderer<'_> {
     fn draw_mesh(
         &self,
         draw_desc: &types::MeshDrawDesc,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::RecordError> {
         let device = &self.context.handles.device;
-        let resources = self.context.resources.read().unwrap();
-        let shader_metadata = resources
-            .shaders
-            .get(draw_desc.shader.data())
-            .ok_or("Invalid shader handle")?;
+        let resources = self.context.resources.read().expect("resource registry lock poisoned");
+        let shader_metadata =
+            resources
+                .shaders
+                .get(draw_desc.shader.data())
+                .ok_or(types::RecordError::InvalidHandle {
+                    kind: types::ResourceKind::Shader,
+                })?;
 
         unsafe {
             device.cmd_bind_pipeline(
@@ -174,7 +193,7 @@ impl PassRenderer for VulkanPassRenderer<'_> {
                     draw_desc.workgroups[2],
                 );
             } else {
-                return Err("Mesh shader drawing requires VK_EXT_mesh_shader extension which is not loaded".into());
+                return Err(types::RecordError::MissingMeshShaderExtension);
             }
         }
 
@@ -184,13 +203,16 @@ impl PassRenderer for VulkanPassRenderer<'_> {
     fn draw_mesh_indirect(
         &self,
         draw_desc: &types::MeshIndirectDrawDesc,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::RecordError> {
         let device = &self.context.handles.device;
-        let resources = self.context.resources.read().unwrap();
-        let shader_metadata = resources
-            .shaders
-            .get(draw_desc.shader.data())
-            .ok_or("Invalid shader handle")?;
+        let resources = self.context.resources.read().expect("resource registry lock poisoned");
+        let shader_metadata =
+            resources
+                .shaders
+                .get(draw_desc.shader.data())
+                .ok_or(types::RecordError::InvalidHandle {
+                    kind: types::ResourceKind::Shader,
+                })?;
 
         unsafe {
             device.cmd_bind_pipeline(
@@ -215,17 +237,23 @@ impl PassRenderer for VulkanPassRenderer<'_> {
                 .handles
                 .mesh_shader_ext
                 .as_ref()
-                .ok_or("Mesh shader drawing requires VK_EXT_mesh_shader extension which is not loaded")?;
+                .ok_or(types::RecordError::MissingMeshShaderExtension)?;
 
-            let draw_buffer_metadata = resources
-                .buffers
-                .get(draw_desc.draw_buffer.data())
-                .ok_or("Invalid draw buffer handle")?;
+            let draw_buffer_metadata =
+                resources
+                    .buffers
+                    .get(draw_desc.draw_buffer.data())
+                    .ok_or(types::RecordError::InvalidHandle {
+                        kind: types::ResourceKind::Buffer,
+                    })?;
 
-            let count_buffer_metadata = resources
-                .buffers
-                .get(draw_desc.count_buffer.data())
-                .ok_or("Invalid count buffer handle")?;
+            let count_buffer_metadata =
+                resources
+                    .buffers
+                    .get(draw_desc.count_buffer.data())
+                    .ok_or(types::RecordError::InvalidHandle {
+                        kind: types::ResourceKind::Buffer,
+                    })?;
 
             mesh_ext.cmd_draw_mesh_tasks_indirect_count(
                 self.command_buffer,

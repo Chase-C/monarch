@@ -150,23 +150,23 @@ pub enum MeshError {
     EmptyVertices,
 
     #[error("Vertex buffer creation failed: {0}")]
-    VertexBufferCreation(String),
+    VertexBufferCreation(#[source] monarch_gpu::ResourceError),
 
     #[error("Index buffer creation failed: {0}")]
-    IndexBufferCreation(String),
+    IndexBufferCreation(#[source] monarch_gpu::ResourceError),
 
     #[error("Invalid index data: {0}")]
     InvalidIndices(String),
 
     #[error("Mesh update failed: {0}")]
-    UpdateFailed(String),
+    UpdateFailed(#[source] monarch_gpu::ResourceError),
 
     #[error("Model buffer creation failed: {0}")]
-    ModelBufferCreation(String),
+    ModelBufferCreation(#[source] monarch_gpu::ResourceError),
 
     #[error("Model buffer upload failed: {0}")]
-    ModelUpload(String),
+    ModelUpload(#[source] monarch_gpu::ResourceError),
 
     #[error("GPU address retrieval failed: {0}")]
-    GpuAddress(String),
+    GpuAddress(#[source] monarch_gpu::ResourceError),
 }
