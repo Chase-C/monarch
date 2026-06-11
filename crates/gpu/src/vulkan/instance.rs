@@ -101,7 +101,7 @@ pub(crate) struct DeviceContext {
     pub(crate) pending_destruction: Mutex<Vec<PendingDestruction>>,
     pub(crate) dispatcher_timelines: Mutex<Vec<TimelineRef>>,
 
-    /// Allocator and descriptors - kept as Arc<RwLock<>> for now for incremental migration
+    /// Allocator and bindless descriptors shared by resource creation and command recording.
     pub(crate) allocator: Arc<RwLock<Allocator<VulkanAllocator>>>,
     pub(crate) descriptors: Arc<RwLock<BindlessDescriptors>>,
     pub(crate) default_index_buffer: OnceLock<Handle<Buffer>>,

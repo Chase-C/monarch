@@ -166,7 +166,7 @@ pub enum Filter {
     Linear,
 }
 
-/// Texture coordinate wrapping modes for UV coordinates outside [0,1]
+/// Texture coordinate wrapping modes for UV coordinates outside `[0, 1]`
 ///
 /// Defines how texture sampling behaves when coordinates exceed the texture bounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -197,7 +197,7 @@ pub enum MipmapMode {
 
 /// Border color for ClampToBorder wrap mode
 ///
-/// Defines the color used when texture coordinates fall outside [0,1]
+/// Defines the color used when texture coordinates fall outside `[0, 1]`
 /// and the wrap mode is set to ClampToBorder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum BorderColor {

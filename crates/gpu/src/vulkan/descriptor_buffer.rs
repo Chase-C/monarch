@@ -253,6 +253,7 @@ impl BindlessDescriptors {
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn write_image_descriptor(
         ext: &ash::ext::descriptor_buffer::Device,
         num_images: u32,

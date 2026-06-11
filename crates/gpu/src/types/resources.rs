@@ -97,7 +97,7 @@ where
 
 /// Marker trait for GPU resources that can be referenced by handles
 pub trait Resource {
-    /// Backend-specific handle data stored directly in Handle<T>
+    /// Backend-specific handle data stored directly in `Handle<T>`.
     type HandleData: Copy + Send + Sync + 'static;
 }
 
@@ -105,7 +105,8 @@ pub trait Resource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Buffer;
 
-// Buffers are exclusively referenced by their 64-bit device address
+// Buffer handles are resource-registry keys. Use
+// `ResourceManager::buffer_gpu_ptr` when shader-visible device addresses are needed.
 impl Resource for Buffer {
     type HandleData = slotmap::DefaultKey;
 }
@@ -114,15 +115,17 @@ impl Resource for Buffer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Texture;
 
-// Bindless resources use packed u32 (20-bit index + 12-bit generation)
+// Texture handles are resource-registry keys. Use
+// `ResourceManager::texture_bindless_index` for the shader-visible bindless index.
 impl Resource for Texture {
     type HandleData = slotmap::DefaultKey;
 }
 
 /// Marker type for GPU sampler resources.
 ///
-/// Samplers are created dynamically via [`ResourceManager::create_sampler`] and
-/// referenced by bindless index in shaders, matching how textures work.
+/// Samplers are created dynamically via [`crate::gpu::ResourceManager::create_sampler`]
+/// and referenced in shaders through the index returned by
+/// [`crate::gpu::ResourceManager::sampler_bindless_index`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Sampler;
 

@@ -74,6 +74,7 @@ impl InputState {
     ) -> bool {
         self.held_gamepad_buttons.iter().any(|(_, b)| *b == button)
     }
+    #[allow(dead_code)]
     pub(crate) fn gamepad_button_held(
         &self,
         gamepad: GamepadId,
@@ -81,6 +82,7 @@ impl InputState {
     ) -> bool {
         self.held_gamepad_buttons.contains(&(gamepad, button))
     }
+    #[allow(dead_code)]
     pub(crate) fn gamepad_axis(
         &self,
         gamepad: GamepadId,
@@ -108,15 +110,18 @@ impl InputState {
             .max_by(|left, right| left.abs().total_cmp(&right.abs()))
             .unwrap_or(0.0)
     }
+    #[allow(dead_code)]
     pub(crate) fn gamepad_connected(
         &self,
         gamepad: GamepadId,
     ) -> bool {
         self.connected_gamepads.contains(&gamepad)
     }
+    #[allow(dead_code)]
     pub(crate) fn listening_placeholder_active(&self) -> bool {
         self.listening_placeholder_active
     }
+    #[allow(dead_code)]
     pub(crate) fn raw_transient_placeholder_active(&self) -> bool {
         self.raw_transient_placeholder_active
     }

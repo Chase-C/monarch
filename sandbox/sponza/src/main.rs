@@ -231,11 +231,8 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
             None => return,
         };
 
-        match event {
-            DeviceEvent::MouseMotion { delta } => {
-                state.input.handle_cursor_moved(delta.0, delta.1);
-            },
-            _ => {},
+        if let DeviceEvent::MouseMotion { delta } = event {
+            state.input.handle_cursor_moved(delta.0, delta.1);
         }
     }
 
@@ -297,7 +294,7 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
                 state.fly_camera.update(&mut state.input, dt);
 
                 self.frame += 1;
-                if self.frame % 120 == 0 {
+                if self.frame.is_multiple_of(120) {
                     info!(
                         "Frame: {}, FPS: {:.1}, Camera: {:?}",
                         self.frame,
@@ -441,10 +438,7 @@ fn render_frame<A: gpu::Api>(state: &mut AppState<A>) -> Result<(), gpu::Swapcha
         .begin_command_buffer()
         .expect("Failed to begin command buffer");
 
-    let swapchain_image = match cmd.bind_swapchain(&state.ctx.swapchain) {
-        Ok(image) => image,
-        Err(err) => return Err(err),
-    };
+    let swapchain_image = cmd.bind_swapchain(&state.ctx.swapchain)?;
 
     let mut pass_renderer = cmd
         .begin_rendering(gpu::PassRendererDesc {

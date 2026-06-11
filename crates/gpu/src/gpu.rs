@@ -1,7 +1,7 @@
 /*!
  * # Monarch GPU API Traits
  *
- * This module defines the core trait-based architecture for the Monarch renderer.
+ * This module defines the core trait-based architecture for the Monarch GPU API.
  * It provides a high-level abstraction over GPU hardware and rendering APIs (currently Vulkan).
  *
  * ## Architecture Overview
@@ -17,28 +17,71 @@
  *
  * ## Usage Example
  *
- * ```rust,ignore
- * use monarch_gpu::{Api, VulkanApi, RendererCreateDesc};
+ * ```rust,no_run
+ * use monarch_gpu::{
+ *     Api, ColorTarget, DeviceCreateDesc, DispatchCapabilities, DispatcherDesc,
+ *     ImageUsage, InstanceCreateDesc, LoadOp, PassRendererDesc, PresentMode,
+ *     Priority, Rgba, StoreOp, SwapchainCreateDesc, VulkanApi,
+ * };
+ * use monarch_gpu::traits::{CommandBuffer, Dispatcher, Instance};
+ * use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
  *
- * // Initialize the graphics API
- * let renderer = VulkanApi::initialize(RendererCreateDesc {
- *     application_name: "My App",
- *     application_version: 1,
- *     raw_display_handle: Some(display_handle),
- *     enable_validation: true,
- * })?;
+ * fn clear_frame(
+ *     window: &(impl HasWindowHandle + HasDisplayHandle),
+ *     extent: monarch_gpu::Extent2D<u32>,
+ * ) -> Result<(), Box<dyn std::error::Error>> {
+ *     let instance = VulkanApi::initialize(InstanceCreateDesc {
+ *         application_name: "My App",
+ *         application_version: 1,
+ *         raw_display_handle: Some(window.display_handle()?.as_raw()),
+ *         enable_validation: cfg!(debug_assertions),
+ *     })?;
  *
- * // Create surface and device
- * let surface = renderer.create_surface(&window)?;
- * let device_resources = renderer.create_device(device_id, dispatcher_descs)?;
+ *     let surface = instance.create_surface(window)?;
+ *     let devices = instance.enumerate_devices(Some(&surface))?;
+ *     let device = &devices[0];
+ *     let dispatcher_descs = [DispatcherDesc {
+ *         capabilities: DispatchCapabilities::Graphics | DispatchCapabilities::Present,
+ *         priority: Priority::High,
+ *     }];
+ *     let device_resources = instance.create_device(DeviceCreateDesc {
+ *         device_id: device.device_id,
+ *         dispatcher_descs: &dispatcher_descs,
+ *         queue_families: Some(&device.queue_families),
+ *         ..Default::default()
+ *     })?;
  *
- * // Begin frame and render
- * let mut command_buffer = dispatcher.begin_command_buffer(desc)?;
- * let mut pass_renderer = command_buffer.begin_rendering(pass_desc)?;
- * pass_renderer.draw(&draw_desc)?;
- * drop(pass_renderer);
- * command_buffer.end_rendering()?;
- * dispatcher.submit_command_buffer(command_buffer)?;
+ *     let swapchain = instance.create_swapchain(SwapchainCreateDesc {
+ *         resource_manager: device_resources.resource_manager.clone(),
+ *         surface,
+ *         format: device.surface_details.as_ref().unwrap().supported_formats[0],
+ *         usage: ImageUsage::ColorAttachment,
+ *         present_mode: PresentMode::Fifo,
+ *         image_count: 2,
+ *         extent,
+ *         old_swapchain: None,
+ *     })?;
+ *
+ *     let dispatcher = &device_resources.dispatchers[0];
+ *     let mut command_buffer = dispatcher.begin_command_buffer()?;
+ *     let swapchain_image = command_buffer.bind_swapchain(&swapchain)?;
+ *     let color_targets = [ColorTarget {
+ *         load_op: LoadOp::Clear,
+ *         store_op: StoreOp::Store,
+ *         clear_color: Rgba { r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
+ *         texture: swapchain_image,
+ *     }];
+ *
+ *     let pass = command_buffer.begin_rendering(PassRendererDesc {
+ *         color_attachments: &color_targets,
+ *         ..Default::default()
+ *     })?;
+ *     drop(pass);
+ *     command_buffer.end_rendering()?;
+ *
+ *     dispatcher.submit(vec![command_buffer])?;
+ *     Ok(())
+ * }
  * ```
  */
 
@@ -54,12 +97,12 @@ use crate::types;
 ///
 /// # Associated Types
 ///
-/// - `Renderer`: Creates and manages graphics devices and surfaces
+/// - `Instance`: Creates surfaces, enumerates devices, and creates logical devices
 /// - `Surface`: Represents a drawable surface (e.g., window)
 /// - `ResourceManager`: Creates GPU resources like buffers and textures
-/// - `Swapchain`: Manages the presentation buffer chain
-/// - `Dispatcher`: Submits commands and manages frame synchronization
-/// - `Span`: Single span of rendering commands
+/// - `Swapchain`: Manages the presentation image chain
+/// - `Dispatcher`: Begins command buffers and submits frame batches
+/// - `CommandBuffer`: Records GPU commands for one frame epoch
 /// - `PassRenderer`: Records draw commands within a render pass
 pub trait Api {
     type Instance: Instance<A = Self>;
@@ -70,29 +113,29 @@ pub trait Api {
     type Dispatcher: Dispatcher<A = Self> + Clone;
     type CommandBuffer: CommandBuffer<A = Self>;
 
-    /// Initialize the graphics API and create a renderer instance.
+    /// Initialize the graphics API and create an API instance.
     ///
-    /// This is the entry point for creating a graphics context. The renderer
-    /// can then be used to enumerate devices, create surfaces, and manage
-    /// high-level rendering resources.
+    /// This is the entry point for creating a graphics context. The instance
+    /// can then be used to create surfaces, enumerate devices, create logical
+    /// devices, and create swapchains.
     ///
     /// # Arguments
     ///
-    /// * `create_desc` - Configuration for renderer initialization
+    /// * `create_desc` - Configuration for instance initialization
     ///
     /// # Returns
     ///
-    /// A renderer instance or an error if initialization fails
+    /// An API instance or a typed error if initialization fails
     fn initialize(create_desc: types::InstanceCreateDesc) -> Result<Self::Instance, types::InstanceError>;
 }
 
 /// Manages graphics devices, surfaces, and high-level resource creation.
 ///
-/// The renderer is responsible for:
-/// - Enumerating available graphics devices
+/// The instance is responsible for:
 /// - Creating surfaces for rendering targets (windows)
-/// - Creating logical devices with specified capabilities
-/// - Managing swapchains for presentation
+/// - Enumerating available graphics devices
+/// - Creating logical devices with specified dispatchers and extensions
+/// - Creating swapchains for presentation
 ///
 /// # Typical Usage Flow
 ///
@@ -256,18 +299,18 @@ pub trait Swapchain {
 pub trait ResourceManager {
     type A: Api;
 
-    /// Create a pipeline object from vertex and fragment stages.
+    /// Create a shader pipeline object.
     ///
-    /// Shaders are compiled GPU programs that process vertices and fragments.
-    /// The shader description includes SPIR-V bytecode and graphics state.
+    /// The shader description can define graphics, compute, or mesh shader stages,
+    /// plus the pipeline state required for those stages.
     ///
     /// # Arguments
     ///
-    /// * `pipeline_desc` - Pipeline configuration including bytecode and state
+    /// * `shader_desc` - Shader pipeline configuration including stages and state
     ///
     /// # Returns
     ///
-    /// Handle to the created pipeline
+    /// Handle to the created shader pipeline
     fn create_shader(
         &mut self,
         shader_desc: &types::ShaderDesc,
@@ -392,8 +435,8 @@ pub trait ResourceManager {
     ///
     /// # Arguments
     ///
-    /// * `buffer` - Target buffer handle
-    /// * `slice` - Source data slice to copy
+    /// * `copy_desc` - Copy configuration including the source slice, target buffer,
+    ///   and destination offset
     ///
     /// # Returns
     ///
@@ -442,16 +485,13 @@ pub trait Dispatcher {
 
     /// Generate a new command buffer for issuing GPU commands.
     ///
-    /// This starts a new frame and optionally acquires the next swapchain image
-    /// for presentation. The returned frame object is used to record commands.
-    ///
-    /// # Arguments
-    ///
-    /// * `desc` - Span description, optionally including swapchain
+    /// The command buffer belongs to the dispatcher's current frame epoch.
+    /// Swapchain acquisition is explicit: call [`CommandBuffer::bind_swapchain`]
+    /// on at most one command buffer in a submitted batch when the frame presents.
     ///
     /// # Returns
     ///
-    /// A frame object for recording commands
+    /// A command buffer for recording commands in the current frame epoch
     fn begin_command_buffer(&self) -> Result<<Self::A as Api>::CommandBuffer, types::SubmitError>;
 
     /// Submit an ordered batch of command buffers for one frame.
@@ -482,11 +522,12 @@ pub trait Dispatcher {
     fn tag(&self) -> types::DispatcherTag;
 }
 
-/// Represents a single span of GPU commands.
+/// Records GPU commands for a single frame epoch.
 ///
-/// Spans encapsulate all GPU work for a single span of rendering.
-/// They handle render pass management, resource barriers, and final
-/// command submission.
+/// Command buffers record render passes, compute dispatches, copies, and
+/// barriers. Presentation is associated explicitly with
+/// [`bind_swapchain`](Self::bind_swapchain), and submission is performed by
+/// [`Dispatcher::submit`] once the frame's command-buffer batch is complete.
 pub trait CommandBuffer {
     type A: Api;
     type PassRenderer<'a>: PassRenderer<A = Self::A>

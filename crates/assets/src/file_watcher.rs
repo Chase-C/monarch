@@ -54,7 +54,7 @@ impl FileWatcher {
 
         // Spawn background reader threads.
         let num_threads = std::thread::available_parallelism()
-            .map(|n| n.get().min(4).max(2))
+            .map(|n| n.get().clamp(2, 4))
             .unwrap_or(2);
 
         for _ in 0..num_threads {
@@ -155,13 +155,13 @@ impl FileWatcher {
         for event in notify_events {
             if event.kind.is_modify() || event.kind.is_create() {
                 for path in event.paths {
-                    if let Ok(canon) = path.canonicalize() {
-                        if self.index.contains_key(&canon) {
-                            if self.in_flight.contains(&canon) {
-                                self.dirty_while_in_flight.insert(canon);
-                            } else {
-                                self.dispatch_read(&canon);
-                            }
+                    if let Ok(canon) = path.canonicalize()
+                        && self.index.contains_key(&canon)
+                    {
+                        if self.in_flight.contains(&canon) {
+                            self.dirty_while_in_flight.insert(canon);
+                        } else {
+                            self.dispatch_read(&canon);
                         }
                     }
                 }
@@ -172,10 +172,10 @@ impl FileWatcher {
     /// Send a path to the background thread pool for reading and hashing.
     fn dispatch_read(
         &mut self,
-        canon: &PathBuf,
+        canon: &Path,
     ) {
-        if self.in_flight.insert(canon.clone()) {
-            let _ = self.job_tx.send(canon.clone());
+        if self.in_flight.insert(canon.to_path_buf()) {
+            let _ = self.job_tx.send(canon.to_path_buf());
         }
     }
 
@@ -183,10 +183,10 @@ impl FileWatcher {
         &mut self,
         canon: &Path,
     ) {
-        if let Some(dir) = canon.parent() {
-            if self.watched_dirs.insert(dir.to_path_buf()) {
-                let _ = self.watcher.watch(dir, notify::RecursiveMode::NonRecursive);
-            }
+        if let Some(dir) = canon.parent()
+            && self.watched_dirs.insert(dir.to_path_buf())
+        {
+            let _ = self.watcher.watch(dir, notify::RecursiveMode::NonRecursive);
         }
     }
 }

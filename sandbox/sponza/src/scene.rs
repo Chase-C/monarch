@@ -34,7 +34,7 @@ impl GltfVertex for Vertex {
 pub struct SceneMesh {
     pub instance: MeshInstance<Vertex>,
     pub material_index: Option<usize>,
-    pub model_buffer: gpu::Handle<gpu::Buffer>,
+    pub _model_buffer: gpu::Handle<gpu::Buffer>,
     pub model_gpu_ptr: u64,
     pub vertex_gpu_ptr: u64,
 }
@@ -69,7 +69,7 @@ pub fn load_scene<A: gpu::Api + 'static>(
         meshes.push(SceneMesh {
             instance,
             material_index: gltf_mesh.material_index,
-            model_buffer,
+            _model_buffer: model_buffer,
             model_gpu_ptr,
             vertex_gpu_ptr,
         });

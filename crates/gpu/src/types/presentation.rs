@@ -56,7 +56,8 @@ pub struct SurfaceDetails {
 /// Configuration for creating a new swapchain.
 ///
 /// Defines all parameters needed to create a swapchain compatible with the target surface,
-/// including format, size, and presentation behavior. Used with `Renderer::create_swapchain()`.
+/// including format, size, and presentation behavior. Used with
+/// [`Instance::create_swapchain`](crate::gpu::Instance::create_swapchain).
 pub struct SwapchainCreateDesc<A: Api> {
     /// Resource manager for handling swapchain image allocation and cleanup.
     pub resource_manager: A::ResourceManager,
@@ -64,7 +65,7 @@ pub struct SwapchainCreateDesc<A: Api> {
     pub surface: A::Surface,
     /// Pixel format for swapchain images.
     pub format: ImageFormat,
-    /// How swapchain images will be used (typically `ImageUsage::Color`).
+    /// How swapchain images will be used (typically `ImageUsage::ColorAttachment`).
     pub usage: ImageUsage,
     /// Presentation mode controlling vsync and latency behavior.
     pub present_mode: PresentMode,
@@ -97,13 +98,16 @@ impl<A: Api> SwapchainCreateDesc<A> {
     }
 }
 
-/// Configuration for starting a new span of rendering.
+/// Optional presentation target for command-buffer creation.
 ///
-/// Used with `Dispatcher::begin_span()` to acquire the next swapchain image
-/// and prepare for recording commands.
+/// The current public dispatcher API begins command buffers without a descriptor
+/// and associates presentation later with
+/// [`CommandBuffer::bind_swapchain`](crate::gpu::CommandBuffer::bind_swapchain).
+/// This descriptor is retained for backend code that still benefits from naming
+/// an optional swapchain alongside command-buffer setup.
 pub struct CommandBufferDesc<T: Swapchain> {
-    /// Swapchain to acquire the next image from for rendering.
-    /// If None, the span will not be associated with presentation.
+    /// Swapchain to acquire an image from, if command-buffer creation is coupled
+    /// to presentation in a backend path.
     pub swapchain: Option<T>,
 }
 

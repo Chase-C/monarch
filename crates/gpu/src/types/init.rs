@@ -36,7 +36,7 @@ pub struct DispatcherConfig {
 
 /// User-intent swapchain configuration.
 ///
-/// Preferences are resolved against [`SurfaceDetails`] by
+/// Preferences are resolved against [`SurfaceDetails`](crate::types::SurfaceDetails) by
 /// [`resolve_swapchain_config`](crate::init::resolve_swapchain_config).
 /// Format is strict (fail if unsupported); present mode and image count
 /// are lenient (fallback/clamp silently).
