@@ -819,7 +819,7 @@ mod tests {
         use crate::types::{
             BarrierDesc, BarrierType, BufferDesc, BufferScheme, BufferUsage, DeviceCreateDesc, DispatchCapabilities,
             DispatcherDesc, Extent3D, ImageLayout, ImageUsage, InstanceCreateDesc, MemoryLocation, PipelineStage,
-            TextureCopyDesc, TextureCopyDirection, TextureCopyRegion, TextureDesc,
+            TextureCopyDesc, TextureCopyDirection, TextureCopyRegion, TextureDesc, TextureDimension,
         };
         use crate::{Api, Dispatcher, Instance, ResourceManager};
 
@@ -870,6 +870,7 @@ mod tests {
         let texture = rm
             .create_texture(&TextureDesc {
                 debug_name: Some("round_trip_texture".to_string()),
+                dimension: TextureDimension::D2,
                 dimensions: [2, 2, 1],
                 mip_levels: 1,
                 format: types::ImageFormat::R8G8B8A8Unorm,

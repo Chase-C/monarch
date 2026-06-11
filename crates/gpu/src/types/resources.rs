@@ -248,15 +248,25 @@ impl Default for SamplerDesc {
     }
 }
 
+/// Dimensionality of a GPU texture image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextureDimension {
+    D1,
+    D2,
+    D3,
+}
+
 /// Configuration for creating GPU textures.
 ///
 /// Defines all properties needed to allocate GPU texture memory and create
-/// the underlying image resource. Supports 2D and 3D textures with mipmapping.
+/// the underlying image resource. Supports 1D, 2D, and 3D textures with mipmapping.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextureDesc {
     /// Optional debug name for identification in debugging tools
     pub debug_name: Option<String>,
-    /// Texture dimensions [width, height, depth] - use depth=1 for 2D textures
+    /// Texture dimensionality.
+    pub dimension: TextureDimension,
+    /// Texture dimensions [width, height, depth].
     pub dimensions: [u32; 3],
     /// Number of mipmap levels (1 = no mipmapping)
     pub mip_levels: u32,
@@ -270,6 +280,7 @@ impl Default for TextureDesc {
     fn default() -> Self {
         Self {
             debug_name: None,
+            dimension: TextureDimension::D2,
             dimensions: [0; 3],
             mip_levels: 1,
             format: ImageFormat::R8G8B8A8Unorm,

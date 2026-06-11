@@ -49,6 +49,31 @@ fn texture_bindless_registration(usage: types::ImageUsage) -> TextureBindlessReg
     }
 }
 
+fn texture_image_types(texture_desc: &types::TextureDesc) -> (vk::ImageType, vk::ImageViewType) {
+    assert!(
+        texture_desc.dimensions.iter().all(|extent| *extent >= 1),
+        "TextureDesc dimensions must be at least 1 in every axis"
+    );
+
+    match texture_desc.dimension {
+        types::TextureDimension::D1 => {
+            assert!(
+                texture_desc.dimensions[1] == 1 && texture_desc.dimensions[2] == 1,
+                "TextureDimension::D1 requires height == 1 and depth == 1"
+            );
+            (vk::ImageType::TYPE_1D, vk::ImageViewType::TYPE_1D)
+        },
+        types::TextureDimension::D2 => {
+            assert!(
+                texture_desc.dimensions[2] == 1,
+                "TextureDimension::D2 requires depth == 1"
+            );
+            (vk::ImageType::TYPE_2D, vk::ImageViewType::TYPE_2D)
+        },
+        types::TextureDimension::D3 => (vk::ImageType::TYPE_3D, vk::ImageViewType::TYPE_3D),
+    }
+}
+
 impl ResourceManager for VulkanResourceManager {
     type A = VulkanApi;
 
@@ -453,13 +478,7 @@ impl ResourceManager for VulkanResourceManager {
         &mut self,
         texture_desc: &types::TextureDesc,
     ) -> Result<types::Handle<types::Texture>, types::ResourceError> {
-        let (image_type, view_type) = if texture_desc.dimensions[2] > 1 {
-            (vk::ImageType::TYPE_3D, vk::ImageViewType::TYPE_3D)
-        } else if texture_desc.dimensions[1] > 1 {
-            (vk::ImageType::TYPE_2D, vk::ImageViewType::TYPE_2D)
-        } else {
-            (vk::ImageType::TYPE_1D, vk::ImageViewType::TYPE_1D)
-        };
+        let (image_type, view_type) = texture_image_types(texture_desc);
 
         let image_create_info = vk::ImageCreateInfo::default()
             .image_type(image_type)
@@ -470,7 +489,7 @@ impl ResourceManager for VulkanResourceManager {
                 depth:  texture_desc.dimensions[2],
             })
             .mip_levels(texture_desc.mip_levels)
-            .array_layers(1)  // Standard for 2D textures
+            .array_layers(1)  // Single array layer (no texture arrays/cubemaps)
             .samples(vk::SampleCountFlags::TYPE_1)
             .tiling(vk::ImageTiling::OPTIMAL)
             .usage(texture_desc.usage.into())
@@ -676,6 +695,44 @@ impl ResourceManager for VulkanResourceManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn d2_texture_dimension_uses_2d_image_and_view_for_single_row_texture() {
+        let desc = types::TextureDesc {
+            dimension: types::TextureDimension::D2,
+            dimensions: [256, 1, 1],
+            ..Default::default()
+        };
+
+        let (image_type, view_type) = texture_image_types(&desc);
+
+        assert_eq!(image_type, vk::ImageType::TYPE_2D);
+        assert_eq!(view_type, vk::ImageViewType::TYPE_2D);
+    }
+
+    #[test]
+    #[should_panic(expected = "TextureDimension::D1 requires height == 1 and depth == 1")]
+    fn d1_texture_dimension_rejects_non_1d_dimensions() {
+        let desc = types::TextureDesc {
+            dimension: types::TextureDimension::D1,
+            dimensions: [16, 16, 1],
+            ..Default::default()
+        };
+
+        let _ = texture_image_types(&desc);
+    }
+
+    #[test]
+    #[should_panic(expected = "TextureDimension::D2 requires depth == 1")]
+    fn d2_texture_dimension_rejects_depth_greater_than_one() {
+        let desc = types::TextureDesc {
+            dimension: types::TextureDimension::D2,
+            dimensions: [16, 16, 4],
+            ..Default::default()
+        };
+
+        let _ = texture_image_types(&desc);
+    }
 
     #[test]
     fn sampled_only_textures_register_sampled_descriptor_with_read_only_layout() {
