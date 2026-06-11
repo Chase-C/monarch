@@ -1,5 +1,5 @@
 use ash::vk;
-use log::{debug, warn};
+use log::{trace, warn};
 use smallvec::SmallVec;
 use std::sync::Arc;
 
@@ -951,7 +951,7 @@ mod tests {
 
 impl Drop for VulkanCommandBuffer {
     fn drop(&mut self) {
-        debug!("Dropping Vulkan command buffer");
+        trace!("Dropping Vulkan command buffer wrapper");
 
         if let Some(swap) = self.swapchain_opt.take() {
             self.dispatcher.present_abandoned_swapchain(self.frame_slot, swap);
