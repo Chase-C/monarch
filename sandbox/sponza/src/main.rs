@@ -109,8 +109,12 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
         // The swapchain extent may be clamped below the requested window size;
         // the depth buffer must match it (mirrors resize_swapchain).
         let resolved = ctx.swapchain.extent();
-        let depth_texture =
-            create_depth_texture::<A>(&mut ctx.resource_manager, &ctx.state.main, resolved.width, resolved.height);
+        let depth_texture = create_depth_texture::<A>(
+            &mut ctx.resource_manager,
+            &ctx.state.main,
+            resolved.width,
+            resolved.height,
+        );
 
         // Create default white texture
         let default = upload_texture_from_pixels::<A>(
@@ -343,7 +347,7 @@ fn create_depth_texture<A: gpu::Api>(
         })
         .expect("Failed to create depth texture");
 
-    let cmd = dispatcher
+    let mut cmd = dispatcher
         .begin_command_buffer()
         .expect("Failed to begin command buffer");
     cmd.insert_barriers(&[gpu::types::BarrierDesc {
@@ -439,21 +443,10 @@ fn render_frame<A: gpu::Api>(state: &mut AppState<A>) -> Result<(), gpu::Swapcha
 
     let swapchain_image = match cmd.bind_swapchain(&state.ctx.swapchain) {
         Ok(image) => image,
-        Err(err) => {
-            // A failed bind leaves the command buffer empty but valid; submit it
-            // so the dispatcher gets its slot back (dropping it would leak the
-            // slot and brick the dispatcher).
-            state
-                .ctx
-                .state
-                .main
-                .submit_command_buffer(cmd)
-                .expect("Failed to submit command buffer after bind_swapchain error");
-            return Err(err);
-        },
+        Err(err) => return Err(err),
     };
 
-    let pass_renderer = cmd
+    let mut pass_renderer = cmd
         .begin_rendering(gpu::PassRendererDesc {
             draw_area: gpu::DrawArea {
                 draw_count: 1,
@@ -505,7 +498,8 @@ fn render_frame<A: gpu::Api>(state: &mut AppState<A>) -> Result<(), gpu::Swapcha
             .expect("Failed to draw mesh");
     }
 
-    cmd.end_rendering(pass_renderer).expect("Failed to end rendering");
+    drop(pass_renderer);
+    cmd.end_rendering().expect("Failed to end rendering");
     state
         .ctx
         .state

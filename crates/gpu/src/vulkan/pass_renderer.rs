@@ -1,10 +1,15 @@
 use ash::vk;
+use std::sync::RwLockReadGuard;
 
-use super::{VulkanApi, instance::DeviceContext};
+use super::{
+    VulkanApi,
+    instance::{DeviceContext, VulkanResources},
+};
 use crate::{gpu::PassRenderer, types};
 
 pub struct VulkanPassRenderer<'cmd> {
     pub(crate) context: &'cmd DeviceContext,
+    pub(crate) resources: RwLockReadGuard<'cmd, VulkanResources>,
     pub(crate) command_buffer: vk::CommandBuffer,
     pub(crate) default_index_buffer: types::Handle<types::Buffer>,
 }
@@ -13,12 +18,12 @@ impl PassRenderer for VulkanPassRenderer<'_> {
     type A = VulkanApi;
 
     fn draw(
-        &self,
+        &mut self,
         draw_desc: &types::DrawDesc,
     ) -> Result<(), types::RecordError> {
         let device = &self.context.handles.device;
-        let resources = self.context.resources.read().expect("resource registry lock poisoned");
-        let shader_metadata = resources
+        let shader_metadata = self
+            .resources
             .shaders
             .get(draw_desc.shader.data())
             .and_then(Option::as_ref)
@@ -44,9 +49,8 @@ impl PassRenderer for VulkanPassRenderer<'_> {
             }
 
             let index_buffer_handle = draw_desc.index_buffer.unwrap_or(self.default_index_buffer);
-
-            // Look up index buffer from registry
-            let index_buffer_metadata = resources
+            let index_buffer_metadata = self
+                .resources
                 .buffers
                 .get(index_buffer_handle.data())
                 .and_then(Option::as_ref)
@@ -75,12 +79,12 @@ impl PassRenderer for VulkanPassRenderer<'_> {
     }
 
     fn draw_indirect(
-        &self,
+        &mut self,
         draw_desc: &types::IndirectDrawDesc,
     ) -> Result<(), types::RecordError> {
         let device = &self.context.handles.device;
-        let resources = self.context.resources.read().expect("resource registry lock poisoned");
-        let shader_metadata = resources
+        let shader_metadata = self
+            .resources
             .shaders
             .get(draw_desc.shader.data())
             .and_then(Option::as_ref)
@@ -106,7 +110,8 @@ impl PassRenderer for VulkanPassRenderer<'_> {
             }
 
             if let Some(index_buffer_handle) = draw_desc.index_buffer {
-                let index_buffer_metadata = resources
+                let index_buffer_metadata = self
+                    .resources
                     .buffers
                     .get(index_buffer_handle.data())
                     .and_then(Option::as_ref)
@@ -122,7 +127,8 @@ impl PassRenderer for VulkanPassRenderer<'_> {
                 );
             }
 
-            let draw_buffer_metadata = resources
+            let draw_buffer_metadata = self
+                .resources
                 .buffers
                 .get(draw_desc.draw_buffer.data())
                 .and_then(Option::as_ref)
@@ -130,7 +136,8 @@ impl PassRenderer for VulkanPassRenderer<'_> {
                     kind: types::ResourceKind::Buffer,
                 })?;
 
-            let count_buffer_metadata = resources
+            let count_buffer_metadata = self
+                .resources
                 .buffers
                 .get(draw_desc.count_buffer.data())
                 .and_then(Option::as_ref)
@@ -138,7 +145,6 @@ impl PassRenderer for VulkanPassRenderer<'_> {
                     kind: types::ResourceKind::Buffer,
                 })?;
 
-            // Issue indirect draw with count
             device.cmd_draw_indexed_indirect_count(
                 self.command_buffer,
                 draw_buffer_metadata.buffer,
@@ -154,12 +160,12 @@ impl PassRenderer for VulkanPassRenderer<'_> {
     }
 
     fn draw_mesh(
-        &self,
+        &mut self,
         draw_desc: &types::MeshDrawDesc,
     ) -> Result<(), types::RecordError> {
         let device = &self.context.handles.device;
-        let resources = self.context.resources.read().expect("resource registry lock poisoned");
-        let shader_metadata = resources
+        let shader_metadata = self
+            .resources
             .shaders
             .get(draw_desc.shader.data())
             .and_then(Option::as_ref)
@@ -184,7 +190,6 @@ impl PassRenderer for VulkanPassRenderer<'_> {
                 );
             }
 
-            // Use mesh shader extension to draw mesh tasks
             if let Some(mesh_ext) = &self.context.handles.mesh_shader_ext {
                 mesh_ext.cmd_draw_mesh_tasks(
                     self.command_buffer,
@@ -201,12 +206,12 @@ impl PassRenderer for VulkanPassRenderer<'_> {
     }
 
     fn draw_mesh_indirect(
-        &self,
+        &mut self,
         draw_desc: &types::MeshIndirectDrawDesc,
     ) -> Result<(), types::RecordError> {
         let device = &self.context.handles.device;
-        let resources = self.context.resources.read().expect("resource registry lock poisoned");
-        let shader_metadata = resources
+        let shader_metadata = self
+            .resources
             .shaders
             .get(draw_desc.shader.data())
             .and_then(Option::as_ref)
@@ -231,7 +236,6 @@ impl PassRenderer for VulkanPassRenderer<'_> {
                 );
             }
 
-            // Use mesh shader extension to draw mesh tasks
             let mesh_ext = self
                 .context
                 .handles
@@ -239,7 +243,8 @@ impl PassRenderer for VulkanPassRenderer<'_> {
                 .as_ref()
                 .ok_or(types::RecordError::MissingMeshShaderExtension)?;
 
-            let draw_buffer_metadata = resources
+            let draw_buffer_metadata = self
+                .resources
                 .buffers
                 .get(draw_desc.draw_buffer.data())
                 .and_then(Option::as_ref)
@@ -247,7 +252,8 @@ impl PassRenderer for VulkanPassRenderer<'_> {
                     kind: types::ResourceKind::Buffer,
                 })?;
 
-            let count_buffer_metadata = resources
+            let count_buffer_metadata = self
+                .resources
                 .buffers
                 .get(draw_desc.count_buffer.data())
                 .and_then(Option::as_ref)

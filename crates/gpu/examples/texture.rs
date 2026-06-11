@@ -556,7 +556,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     }),
                 };
 
-                let pass_renderer = command_buffer
+                let mut pass_renderer = command_buffer
                     .begin_rendering(monarch_gpu::PassRendererDesc {
                         draw_area: monarch_gpu::DrawArea {
                             draw_count: 1,
@@ -577,9 +577,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     })
                     .expect("Failed to draw");
 
-                command_buffer
-                    .end_rendering(pass_renderer)
-                    .expect("Failed to end rendering");
+                drop(pass_renderer);
+                command_buffer.end_rendering().expect("Failed to end rendering");
                 state
                     .dispatcher
                     .submit_command_buffer(command_buffer)

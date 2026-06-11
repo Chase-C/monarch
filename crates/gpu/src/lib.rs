@@ -1,7 +1,6 @@
 pub mod allocate;
 pub mod gpu;
 pub mod init;
-pub mod temp_allocator;
 pub mod types;
 pub mod vulkan;
 

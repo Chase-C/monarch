@@ -20,6 +20,16 @@ pub struct MappedAllocation {
     pub size: usize,
 }
 
+// SAFETY: `ptr` is a mapped range owned by the allocation that created this
+// slab. Moving the slab between threads does not invalidate the mapping, and
+// concurrent access is controlled by the owning resource/descriptor locks.
+unsafe impl Send for MappedAllocation {}
+
+// SAFETY: Shared references expose only the pointer value and size. Mutable
+// writes require `&mut self` through `presser::Slab` and are synchronized by
+// the structures that own mapped allocations.
+unsafe impl Sync for MappedAllocation {}
+
 impl<Memory: DeviceMemory> Allocation<Memory> {
     pub fn mapped_slab(&self) -> Option<MappedAllocation> {
         if self.size > isize::MAX as _ {

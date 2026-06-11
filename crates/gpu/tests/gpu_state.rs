@@ -1,7 +1,8 @@
 //! Integration tests for the `#[derive(GpuState)]` macro.
 
 use monarch_gpu::{
-    self as gpu, DeviceCapabilities, DispatchCapabilities, GpuState, Priority, QueueFamilyInfo, RejectionReason,
+    self as gpu, DeviceCapabilities, DispatchCapabilities, Dispatcher, GpuState, Priority, QueueFamilyInfo,
+    RejectionReason,
 };
 // --- Minimal Mock API ---
 
@@ -178,11 +179,11 @@ impl gpu::Dispatcher for MockDispatcher {
     fn begin_command_buffer(&self) -> Result<MockCommandBuffer, gpu::SubmitError> {
         unimplemented!()
     }
-    fn submit_command_buffer(
+    fn submit(
         &self,
-        _: MockCommandBuffer,
+        _: Vec<MockCommandBuffer>,
     ) -> Result<(), gpu::SubmitError> {
-        unimplemented!()
+        Ok(())
     }
     fn tag(&self) -> gpu::DispatcherTag {
         unimplemented!()
@@ -193,15 +194,12 @@ impl gpu::CommandBuffer for MockCommandBuffer {
     type A = MockApi;
     type PassRenderer<'a> = MockPassRenderer;
     fn begin_rendering(
-        &self,
+        &mut self,
         _: gpu::PassRendererDesc,
     ) -> Result<Self::PassRenderer<'_>, gpu::RecordError> {
         unimplemented!()
     }
-    fn end_rendering(
-        &self,
-        _: Self::PassRenderer<'_>,
-    ) -> Result<(), gpu::RecordError> {
+    fn end_rendering(&mut self) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
     fn bind_swapchain(
@@ -211,13 +209,13 @@ impl gpu::CommandBuffer for MockCommandBuffer {
         unimplemented!()
     }
     fn dispatch_compute(
-        &self,
+        &mut self,
         _: gpu::ComputeDispatchDesc,
     ) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
     fn dispatch_compute_indirect(
-        &self,
+        &mut self,
         _: gpu::ComputeIndirectDispatchDesc,
     ) -> Result<(), gpu::RecordError> {
         unimplemented!()
@@ -235,7 +233,7 @@ impl gpu::CommandBuffer for MockCommandBuffer {
         unimplemented!()
     }
     fn insert_barriers(
-        &self,
+        &mut self,
         _: &[gpu::BarrierDesc],
     ) -> Result<(), gpu::RecordError> {
         unimplemented!()
@@ -245,25 +243,25 @@ impl gpu::CommandBuffer for MockCommandBuffer {
 impl gpu::PassRenderer for MockPassRenderer {
     type A = MockApi;
     fn draw(
-        &self,
+        &mut self,
         _: &gpu::DrawDesc,
     ) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
     fn draw_indirect(
-        &self,
+        &mut self,
         _: &gpu::IndirectDrawDesc,
     ) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
     fn draw_mesh(
-        &self,
+        &mut self,
         _: &gpu::MeshDrawDesc,
     ) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
     fn draw_mesh_indirect(
-        &self,
+        &mut self,
         _: &gpu::MeshIndirectDrawDesc,
     ) -> Result<(), gpu::RecordError> {
         unimplemented!()
@@ -461,6 +459,12 @@ fn enum_from_dispatchers_variant_1() {
         FallbackGpu::SingleQueue { .. } => {},
         _ => panic!("Expected SingleQueue"),
     }
+}
+
+#[test]
+fn dispatcher_accepts_ordered_command_buffer_batches() {
+    let gpu = <SimpleGpu<MockApi> as GpuState>::from_dispatchers(0, vec![MockDispatcher]);
+    gpu.main.submit(vec![MockCommandBuffer, MockCommandBuffer]).unwrap();
 }
 
 #[test]

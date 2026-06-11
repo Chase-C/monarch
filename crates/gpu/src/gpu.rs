@@ -33,11 +33,12 @@
  * let device_resources = renderer.create_device(device_id, dispatcher_descs)?;
  *
  * // Begin frame and render
- * let command_buffer = dispatcher.begin_command_buffer(desc)?;
- * let pass_renderer = command_buffer.begin_rendering(pass_desc)?;
+ * let mut command_buffer = dispatcher.begin_command_buffer(desc)?;
+ * let mut pass_renderer = command_buffer.begin_rendering(pass_desc)?;
  * pass_renderer.draw(&draw_desc)?;
- * command_buffer.end_rendering(pass_renderer)?;
- * despatcher.submit(command_buffer)?;
+ * drop(pass_renderer);
+ * command_buffer.end_rendering()?;
+ * dispatcher.submit_command_buffer(command_buffer)?;
  * ```
  */
 
@@ -453,10 +454,25 @@ pub trait Dispatcher {
     /// A frame object for recording commands
     fn begin_command_buffer(&self) -> Result<<Self::A as Api>::CommandBuffer, types::SubmitError>;
 
+    /// Submit an ordered batch of command buffers for one frame.
+    ///
+    /// All command buffers must come from this dispatcher and from the same
+    /// frame epoch. A frame epoch may be submitted only once: begin every
+    /// command buffer for a frame before calling `submit`, then submit the full
+    /// batch together. At most one command buffer in the batch may bind a
+    /// swapchain. Implementations return `SubmitError` when these invariants
+    /// are violated.
+    fn submit(
+        &self,
+        command_buffers: Vec<<Self::A as Api>::CommandBuffer>,
+    ) -> Result<(), types::SubmitError>;
+
     fn submit_command_buffer(
         &self,
         command_buffer: <Self::A as Api>::CommandBuffer,
-    ) -> Result<(), types::SubmitError>;
+    ) -> Result<(), types::SubmitError> {
+        self.submit(vec![command_buffer])
+    }
 
     /// Get the unique tag identifying this dispatcher.
     ///
@@ -478,14 +494,11 @@ pub trait CommandBuffer {
         Self: 'a;
 
     fn begin_rendering(
-        &self,
+        &mut self,
         desc: types::PassRendererDesc,
     ) -> Result<Self::PassRenderer<'_>, types::RecordError>;
 
-    fn end_rendering(
-        &self,
-        pass_renderer: Self::PassRenderer<'_>,
-    ) -> Result<(), types::RecordError>;
+    fn end_rendering(&mut self) -> Result<(), types::RecordError>;
 
     fn bind_swapchain(
         &mut self,
@@ -493,12 +506,12 @@ pub trait CommandBuffer {
     ) -> Result<types::Handle<types::Texture>, types::SwapchainError>;
 
     fn dispatch_compute(
-        &self,
+        &mut self,
         desc: types::ComputeDispatchDesc,
     ) -> Result<(), types::RecordError>;
 
     fn dispatch_compute_indirect(
-        &self,
+        &mut self,
         desc: types::ComputeIndirectDispatchDesc,
     ) -> Result<(), types::RecordError>;
 
@@ -513,7 +526,7 @@ pub trait CommandBuffer {
     ) -> Result<(), types::RecordError>;
 
     fn insert_barriers(
-        &self,
+        &mut self,
         barrier_descs: &[types::BarrierDesc],
     ) -> Result<(), types::RecordError>;
 }
@@ -539,7 +552,7 @@ pub trait PassRenderer {
     ///
     /// Success or error if draw recording fails
     fn draw(
-        &self,
+        &mut self,
         draw_desc: &types::DrawDesc,
     ) -> Result<(), types::RecordError>;
 
@@ -557,7 +570,7 @@ pub trait PassRenderer {
     ///
     /// Success or error if draw recording fails
     fn draw_indirect(
-        &self,
+        &mut self,
         draw_desc: &types::IndirectDrawDesc,
     ) -> Result<(), types::RecordError>;
 
@@ -574,12 +587,12 @@ pub trait PassRenderer {
     ///
     /// Success or error if draw recording fails
     fn draw_mesh(
-        &self,
+        &mut self,
         draw_desc: &types::MeshDrawDesc,
     ) -> Result<(), types::RecordError>;
 
     fn draw_mesh_indirect(
-        &self,
+        &mut self,
         draw_desc: &types::MeshIndirectDrawDesc,
     ) -> Result<(), types::RecordError>;
 }

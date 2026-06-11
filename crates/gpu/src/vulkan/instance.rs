@@ -14,8 +14,8 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use slotmap::{DefaultKey, SlotMap};
 
 use std::collections::HashMap;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::{
     borrow::Cow,
     ffi::{CStr, CString},
@@ -28,16 +28,14 @@ use crate::{
     allocate::{Allocator, allocator::AllocatorCreateDesc},
     gpu::ResourceManager,
     init::assign_dispatcher_queues,
-    temp_allocator,
     types::*,
 };
 
 use super::{
     VulkanApi,
     allocate::VulkanAllocator,
-    command_buffer::{CommandBufferMutable, CommandBufferShared, VulkanCommandBuffer},
     descriptor_buffer::{BindlessDescriptors, DescriptorBufferProperties},
-    dispatcher::{DispatcherShared, NUM_COMMAND_BUFFERS, VulkanDispatcher},
+    dispatcher::{DispatcherShared, FRAMES_IN_FLIGHT, FrameSlot, VulkanDispatcher},
     metadata::*,
     resource_manager::VulkanResourceManager,
     surface::{SurfaceShared, VulkanSurface},
@@ -106,6 +104,7 @@ pub(crate) struct DeviceContext {
     /// Allocator and descriptors - kept as Arc<RwLock<>> for now for incremental migration
     pub(crate) allocator: Arc<RwLock<Allocator<VulkanAllocator>>>,
     pub(crate) descriptors: Arc<RwLock<BindlessDescriptors>>,
+    pub(crate) default_index_buffer: OnceLock<Handle<Buffer>>,
 
     /// Runtime capabilities
     pub(crate) capabilities: DeviceCapabilities,
@@ -881,6 +880,7 @@ impl Instance for VulkanInstance {
             dispatcher_timelines: Mutex::new(Vec::new()),
             allocator: allocator.clone(),
             descriptors: descriptors.clone(),
+            default_index_buffer: OnceLock::new(),
             capabilities: DeviceCapabilities {
                 mesh_shaders: enable_mesh_shaders,
             },
@@ -907,60 +907,24 @@ impl Instance for VulkanInstance {
             buffer: default_index_buffer,
             offset: 0,
         })?;
+        device_shared
+            .default_index_buffer
+            .set(default_index_buffer)
+            .expect("default index buffer set once");
 
         let device = &device_shared.handles.device;
         let dispatchers = dispatch_queues
             .iter()
             .map(|slot| {
                 let queue = unsafe { device.get_device_queue(slot.queue_family as _, slot.queue_index as _) };
-                let command_buffers = std::array::from_fn(|buffer_idx| {
-                    let pool_create_info = vk::CommandPoolCreateInfo::default()
-                        .queue_family_index(slot.queue_family as _)
-                        .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER);
+                let frame_slots: [Result<_, DeviceCreationError>; FRAMES_IN_FLIGHT] = std::array::from_fn(|_| {
+                    unsafe { device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None) }
+                        .map(FrameSlot::new)
+                        .map_err(DeviceCreationError::Vulkan)
+                });
 
-                    let command_pool = unsafe { device.create_command_pool(&pool_create_info, None)? };
-
-                    let buffer_create_info = vk::CommandBufferAllocateInfo::default()
-                        .command_pool(command_pool)
-                        .level(vk::CommandBufferLevel::PRIMARY)
-                        .command_buffer_count(1);
-
-                    let command_buffer = unsafe { device.allocate_command_buffers(&buffer_create_info)?[0] };
-
-                    let image_acquired = unsafe { device.create_semaphore(&vk::SemaphoreCreateInfo::default(), None)? };
-
-                    let temp_allocator = RwLock::new(
-                        temp_allocator::TempAllocator::new(
-                            16 * 1024 * 1024, // 16MB blocks
-                            device_shared.clone(),
-                            allocator.clone(),
-                        )
-                        .map_err(DeviceCreationError::TempAllocator)?,
-                    );
-
-                    Ok(Mutex::new(Some(VulkanCommandBuffer {
-                        shared: Arc::new(CommandBufferShared {
-                            device: device_shared.clone(),
-                            buffer_index: buffer_idx,
-                            family_index: slot.queue_family,
-                            command_pool,
-                            command_buffer,
-                            temp_allocator,
-                            default_index_buffer,
-                            image_acquired,
-                            mutable_state: RwLock::new(CommandBufferMutable {
-                                frame_number: 0,
-                                signal_semaphores: Vec::new(),
-                                wait_semaphores: Vec::new(),
-                                swapchain_opt: None,
-                                pending_timeline: None,
-                            }),
-                        }),
-                    })))
-                }) as [Result<_, DeviceCreationError>; NUM_COMMAND_BUFFERS];
-
-                if command_buffers.iter().any(|res| res.is_err()) {
-                    return Err(command_buffers.into_iter().find_map(|res| res.err()).unwrap());
+                if frame_slots.iter().any(|res| res.is_err()) {
+                    return Err(frame_slots.into_iter().find_map(|res| res.err()).unwrap());
                 }
 
                 let timeline = {
@@ -994,9 +958,10 @@ impl Instance for VulkanInstance {
                         _capabilities: slot.capabilities,
                         _priority: slot.priority,
                         queue,
+                        queue_lock: Mutex::new(()),
                         family_index: slot.queue_family,
                         _queue_index: slot.queue_index,
-                        command_buffers: command_buffers.map(|res| res.unwrap()),
+                        frame_slots: frame_slots.map(|res| res.unwrap()),
                     }),
                 })
             })
@@ -1111,7 +1076,7 @@ impl Instance for VulkanInstance {
             }
 
             for image in images.iter() {
-                // Up to NUM_COMMAND_BUFFERS frames referencing the old views
+                // Up to FRAMES_IN_FLIGHT frames referencing the old views
                 // may still be in flight; let the deletion queue destroy them
                 // once every dispatcher timeline passes its current frame.
                 resource_manager
@@ -1299,12 +1264,7 @@ impl DeviceContext {
             .lock()
             .expect("dispatcher timeline lock poisoned")
             .iter()
-            .map(|timeline| {
-                (
-                    timeline.semaphore,
-                    timeline.last_begun_frame.load(Ordering::Acquire),
-                )
-            })
+            .map(|timeline| (timeline.semaphore, timeline.last_begun_frame.load(Ordering::Acquire)))
             .collect();
 
         pending.push(PendingDestruction {
@@ -1341,9 +1301,7 @@ impl DeviceContext {
                         self.handles
                             .device
                             .get_semaphore_counter_value(*semaphore)
-                            .inspect_err(|e| {
-                                warn!("Failed to query timeline for deferred destruction: {:?}", e)
-                            })
+                            .inspect_err(|e| warn!("Failed to query timeline for deferred destruction: {:?}", e))
                             .ok()
                     });
                 }
@@ -1680,7 +1638,9 @@ mod tests {
             })
             .expect("Failed to fill staging buffer");
 
-        let mut command_buffer = dispatcher.begin_command_buffer().expect("Failed to begin command buffer");
+        let mut command_buffer = dispatcher
+            .begin_command_buffer()
+            .expect("Failed to begin command buffer");
         command_buffer
             .copy_buffer(&BufferCopyDesc {
                 src_buffer: staging,

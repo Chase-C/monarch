@@ -280,7 +280,7 @@ pub fn can_satisfy_dispatchers(
 /// `supports_present`.
 ///
 /// Uses backtracking search. Pure function, unit-testable without a live GPU.
-pub fn assign_dispatcher_queues(
+pub(crate) fn assign_dispatcher_queues(
     queue_families: &[QueueFamilyInfo],
     requirements: &[DispatchCapabilities],
 ) -> Option<Vec<QueueSlot>> {

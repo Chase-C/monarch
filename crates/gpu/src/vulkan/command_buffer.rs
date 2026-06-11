@@ -1,45 +1,31 @@
 use ash::vk;
 use log::{debug, warn};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
-use crate::{Api, CommandBuffer, temp_allocator, types, vulkan::instance::DeviceContext};
+use crate::{Api, CommandBuffer, types};
 
 use super::{
     VulkanApi, conversion,
+    dispatcher::{CommandPoolEntry, DispatcherShared},
     pass_renderer::VulkanPassRenderer,
     swapchain::{SwapchainImage, SwapchainShared},
 };
 
 pub struct VulkanCommandBuffer {
-    pub(crate) shared: Arc<CommandBufferShared>,
-}
-
-pub(crate) struct CommandBufferShared {
-    pub(crate) device: Arc<DeviceContext>,
-    pub(crate) buffer_index: usize,
-    pub(crate) family_index: u32,
-    pub(crate) command_pool: vk::CommandPool,
-    pub(crate) command_buffer: vk::CommandBuffer,
-    #[allow(dead_code)]
-    pub(crate) temp_allocator: RwLock<temp_allocator::TempAllocator>,
-    pub(crate) default_index_buffer: types::Handle<types::Buffer>,
-    pub(crate) image_acquired: vk::Semaphore,
-    pub(crate) mutable_state: RwLock<CommandBufferMutable>,
-}
-
-pub(crate) struct CommandBufferMutable {
+    pub(crate) dispatcher: Arc<DispatcherShared>,
     pub(crate) frame_number: u64,
+    pub(crate) frame_slot: usize,
+    pub(crate) pool: Option<CommandPoolEntry>,
     pub(crate) signal_semaphores: Vec<SemaphoreData>,
     pub(crate) wait_semaphores: Vec<SemaphoreData>,
     pub(crate) swapchain_opt: Option<SwapchainData>,
     /// The dispatcher timeline value this recording promised to signal.
     /// Set at begin, cleared at submit. If the buffer is dropped while this
     /// is still set (begun but never submitted — a legitimate error-handling
-    /// path), drop host-signals the value so deferred destruction and
-    /// teardown waits keyed on the timeline are not stuck forever.
-    /// Tracked separately from `signal_semaphores`, which also holds binary
-    /// (present) semaphores that must never be host-signaled.
+    /// path), drop host-signals the value so deferred destruction and teardown
+    /// waits keyed on the timeline are not stuck forever.
     pub(crate) pending_timeline: Option<(vk::Semaphore, u64)>,
+    pub(crate) swapchain_bound: bool,
 }
 
 pub(crate) struct SemaphoreData {
@@ -53,6 +39,30 @@ pub(crate) struct SwapchainData {
     pub(crate) swapchain_image: SwapchainImage,
 }
 
+impl VulkanCommandBuffer {
+    pub(crate) fn command_buffer(&self) -> vk::CommandBuffer {
+        self.pool
+            .as_ref()
+            .expect("command pool present while command buffer is live")
+            .command_buffer
+    }
+
+    pub(crate) fn return_pool(&mut self) {
+        if let Some(pool) = self.pool.take() {
+            self.dispatcher.return_pool(self.frame_slot, pool);
+        }
+    }
+
+    pub(crate) fn release_swapchain_claim(&mut self) {
+        if self.swapchain_bound {
+            self.dispatcher.frame_slots[self.frame_slot]
+                .swapchain_bound
+                .store(false, std::sync::atomic::Ordering::Release);
+            self.swapchain_bound = false;
+        }
+    }
+}
+
 impl CommandBuffer for VulkanCommandBuffer {
     type A = VulkanApi;
     type PassRenderer<'a>
@@ -61,18 +71,12 @@ impl CommandBuffer for VulkanCommandBuffer {
         Self: 'a;
 
     fn begin_rendering(
-        &self,
+        &mut self,
         desc: types::PassRendererDesc,
     ) -> Result<Self::PassRenderer<'_>, types::RecordError> {
-        let device = &self.shared.device.handles.device;
-        let mutable_state = self
-            .shared
-            .mutable_state
-            .read()
-            .expect("command buffer state lock poisoned");
-
+        let device = &self.dispatcher.device.handles.device;
         let resources = self
-            .shared
+            .dispatcher
             .device
             .resources
             .read()
@@ -82,7 +86,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             .draw_area
             .bounds
             .map(|bounds| bounds.into())
-            .or(mutable_state.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
+            .or(self.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
                 extent: swap.swapchain_image.image_extent,
             }))
@@ -92,7 +96,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             .draw_area
             .viewport
             .map(|viewport| viewport.into())
-            .or(mutable_state.swapchain_opt.as_ref().map(|swap| vk::Viewport {
+            .or(self.swapchain_opt.as_ref().map(|swap| vk::Viewport {
                 x: 0.0,
                 y: 0.0,
                 width: swap.swapchain_image.image_extent.width as f32,
@@ -106,7 +110,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             .draw_area
             .scissor
             .map(|scissor| scissor.into())
-            .or(mutable_state.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
+            .or(self.swapchain_opt.as_ref().map(|swap| vk::Rect2D {
                 offset: vk::Offset2D { x: 0, y: 0 },
                 extent: swap.swapchain_image.image_extent,
             }))
@@ -116,7 +120,6 @@ impl CommandBuffer for VulkanCommandBuffer {
             .color_attachments
             .iter()
             .map(|attachment| {
-                // Look up image_view from registry
                 let image_metadata = resources
                     .textures
                     .get(attachment.data())
@@ -146,7 +149,6 @@ impl CommandBuffer for VulkanCommandBuffer {
             .render_area(bounds);
 
         let attachment_info = if let Some(depth_stencil_attachment) = desc.depth_stencil_attachment {
-            // Look up image_view from registry
             let image_metadata = resources
                 .textures
                 .get(depth_stencil_attachment.data())
@@ -186,28 +188,33 @@ impl CommandBuffer for VulkanCommandBuffer {
         }
 
         unsafe {
-            device.cmd_begin_rendering(self.shared.command_buffer, &rendering_info);
-            device.cmd_set_viewport(self.shared.command_buffer, 0, &[viewport]);
-            device.cmd_set_scissor(self.shared.command_buffer, 0, &[scissor]);
+            device.cmd_begin_rendering(self.command_buffer(), &rendering_info);
+            device.cmd_set_viewport(self.command_buffer(), 0, &[viewport]);
+            device.cmd_set_scissor(self.command_buffer(), 0, &[scissor]);
         }
 
+        let default_index_buffer = *self
+            .dispatcher
+            .device
+            .default_index_buffer
+            .get()
+            .expect("default index buffer initialized");
+
         Ok(VulkanPassRenderer {
-            context: &self.shared.device,
-            command_buffer: self.shared.command_buffer,
-            default_index_buffer: self.shared.default_index_buffer,
+            context: &self.dispatcher.device,
+            resources,
+            command_buffer: self.command_buffer(),
+            default_index_buffer,
         })
     }
 
-    fn end_rendering(
-        &self,
-        _renderer: Self::PassRenderer<'_>,
-    ) -> Result<(), types::RecordError> {
+    fn end_rendering(&mut self) -> Result<(), types::RecordError> {
         unsafe {
-            self.shared
+            self.dispatcher
                 .device
                 .handles
                 .device
-                .cmd_end_rendering(self.shared.command_buffer);
+                .cmd_end_rendering(self.command_buffer());
         }
 
         Ok(())
@@ -217,7 +224,28 @@ impl CommandBuffer for VulkanCommandBuffer {
         &mut self,
         swapchain: &<Self::A as Api>::Swapchain,
     ) -> Result<types::Handle<types::Texture>, types::SwapchainError> {
-        let swapchain_image = swapchain.shared.acquire_image(&self.shared.image_acquired)?;
+        if self.dispatcher.frame_slots[self.frame_slot]
+            .swapchain_bound
+            .compare_exchange(
+                false,
+                true,
+                std::sync::atomic::Ordering::AcqRel,
+                std::sync::atomic::Ordering::Acquire,
+            )
+            .is_err()
+        {
+            return Err(types::SwapchainError::AlreadyBound);
+        }
+        self.swapchain_bound = true;
+
+        let image_acquired = self.dispatcher.frame_slots[self.frame_slot].image_acquired;
+        let swapchain_image = match swapchain.shared.acquire_image(&image_acquired) {
+            Ok(image) => image,
+            Err(err) => {
+                self.release_swapchain_claim();
+                return Err(err);
+            },
+        };
         let image_memory_barrier = vk::ImageMemoryBarrier2::default()
             .old_layout(vk::ImageLayout::UNDEFINED)
             .new_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
@@ -237,33 +265,33 @@ impl CommandBuffer for VulkanCommandBuffer {
         let dependency_info = vk::DependencyInfo::default().image_memory_barriers(&barriers);
 
         unsafe {
-            self.shared
+            self.dispatcher
                 .device
                 .handles
                 .device
-                .cmd_pipeline_barrier2(self.shared.command_buffer, &dependency_info);
+                .cmd_pipeline_barrier2(self.command_buffer(), &dependency_info);
         }
 
         let image = swapchain_image.image_handle;
-        let mut mutable_state = self
-            .shared
-            .mutable_state
-            .write()
-            .expect("command buffer state lock poisoned");
-
-        mutable_state.swapchain_opt = Some(SwapchainData {
+        self.swapchain_opt = Some(SwapchainData {
             swapchain: swapchain.shared.clone(),
             swapchain_image,
         });
 
-        mutable_state.wait_semaphores.push(SemaphoreData {
-            semaphore: self.shared.image_acquired,
+        self.wait_semaphores.push(SemaphoreData {
+            semaphore: image_acquired,
             value: 0,
             stage_mask: vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
         });
 
-        mutable_state.signal_semaphores.push(SemaphoreData {
-            semaphore: swapchain_image.image_rendered,
+        let image_rendered = self
+            .swapchain_opt
+            .as_ref()
+            .expect("swapchain just bound")
+            .swapchain_image
+            .image_rendered;
+        self.signal_semaphores.push(SemaphoreData {
+            semaphore: image_rendered,
             value: 0,
             stage_mask: vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
         });
@@ -272,7 +300,7 @@ impl CommandBuffer for VulkanCommandBuffer {
     }
 
     fn insert_barriers(
-        &self,
+        &mut self,
         barrier_descs: &[types::BarrierDesc],
     ) -> Result<(), types::RecordError> {
         let mut memory_barriers = Vec::new();
@@ -297,7 +325,7 @@ impl CommandBuffer for VulkanCommandBuffer {
                     queue_transfer,
                 } => {
                     let resources = self
-                        .shared
+                        .dispatcher
                         .device
                         .resources
                         .read()
@@ -327,27 +355,21 @@ impl CommandBuffer for VulkanCommandBuffer {
                                 kind: types::ResourceKind::Semaphore,
                             })?;
 
-                        let mut mutable_state = self
-                            .shared
-                            .mutable_state
-                            .write()
-                            .expect("command buffer state lock poisoned");
-
                         let semaphore_data = SemaphoreData {
                             semaphore: semaphore_metadata.semaphore,
-                            value: mutable_state.frame_number,
+                            value: self.frame_number,
                             stage_mask: barrier_desc.src_stage.into(),
                         };
 
-                        if queue_transfer.src_queue == self.shared.family_index {
-                            mutable_state.signal_semaphores.push(semaphore_data);
-                        } else if queue_transfer.dst_queue == self.shared.family_index {
-                            mutable_state.wait_semaphores.push(semaphore_data);
+                        if queue_transfer.src_queue == self.dispatcher.family_index {
+                            self.signal_semaphores.push(semaphore_data);
+                        } else if queue_transfer.dst_queue == self.dispatcher.family_index {
+                            self.wait_semaphores.push(semaphore_data);
                         } else {
                             return Err(types::RecordError::QueueFamilyMismatch {
                                 src: queue_transfer.src_queue,
                                 dst: queue_transfer.dst_queue,
-                                current: self.shared.family_index,
+                                current: self.dispatcher.family_index,
                             });
                         }
 
@@ -365,7 +387,7 @@ impl CommandBuffer for VulkanCommandBuffer {
                     queue_transfer,
                 } => {
                     let resources = self
-                        .shared
+                        .dispatcher
                         .device
                         .resources
                         .read()
@@ -405,27 +427,21 @@ impl CommandBuffer for VulkanCommandBuffer {
                                 kind: types::ResourceKind::Semaphore,
                             })?;
 
-                        let mut mutable_state = self
-                            .shared
-                            .mutable_state
-                            .write()
-                            .expect("command buffer state lock poisoned");
-
                         let semaphore_data = SemaphoreData {
                             semaphore: semaphore_metadata.semaphore,
-                            value: mutable_state.frame_number,
+                            value: self.frame_number,
                             stage_mask: barrier_desc.src_stage.into(),
                         };
 
-                        if queue_transfer.src_queue == self.shared.family_index {
-                            mutable_state.signal_semaphores.push(semaphore_data);
-                        } else if queue_transfer.dst_queue == self.shared.family_index {
-                            mutable_state.wait_semaphores.push(semaphore_data);
+                        if queue_transfer.src_queue == self.dispatcher.family_index {
+                            self.signal_semaphores.push(semaphore_data);
+                        } else if queue_transfer.dst_queue == self.dispatcher.family_index {
+                            self.wait_semaphores.push(semaphore_data);
                         } else {
                             return Err(types::RecordError::QueueFamilyMismatch {
                                 src: queue_transfer.src_queue,
                                 dst: queue_transfer.dst_queue,
-                                current: self.shared.family_index,
+                                current: self.dispatcher.family_index,
                             });
                         }
 
@@ -445,11 +461,11 @@ impl CommandBuffer for VulkanCommandBuffer {
             .image_memory_barriers(&image_barriers);
 
         unsafe {
-            self.shared
+            self.dispatcher
                 .device
                 .handles
                 .device
-                .cmd_pipeline_barrier2(self.shared.command_buffer, &dependency_info);
+                .cmd_pipeline_barrier2(self.command_buffer(), &dependency_info);
         }
 
         Ok(())
@@ -471,7 +487,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             .collect::<Vec<_>>();
 
         let resources = &self
-            .shared
+            .dispatcher
             .device
             .resources
             .read()
@@ -499,11 +515,11 @@ impl CommandBuffer for VulkanCommandBuffer {
             .regions(&regions);
 
         unsafe {
-            self.shared
+            self.dispatcher
                 .device
                 .handles
                 .device
-                .cmd_copy_buffer2(self.shared.command_buffer, &copy_info);
+                .cmd_copy_buffer2(self.command_buffer(), &copy_info);
         }
 
         Ok(())
@@ -514,7 +530,7 @@ impl CommandBuffer for VulkanCommandBuffer {
         upload_desc: &types::TextureCopyDesc,
     ) -> Result<(), types::RecordError> {
         let resources = &self
-            .shared
+            .dispatcher
             .device
             .resources
             .read()
@@ -589,11 +605,11 @@ impl CommandBuffer for VulkanCommandBuffer {
         let dependency_info = vk::DependencyInfo::default().image_memory_barriers(&barrier_arr);
 
         unsafe {
-            self.shared
+            self.dispatcher
                 .device
                 .handles
                 .device
-                .cmd_pipeline_barrier2(self.shared.command_buffer, &dependency_info);
+                .cmd_pipeline_barrier2(self.command_buffer(), &dependency_info);
         }
 
         let copy_regions = upload_desc
@@ -626,23 +642,23 @@ impl CommandBuffer for VulkanCommandBuffer {
             .regions(&copy_regions);
 
         unsafe {
-            self.shared
+            self.dispatcher
                 .device
                 .handles
                 .device
-                .cmd_copy_buffer_to_image2(self.shared.command_buffer, &copy_buffer_to_image_info);
+                .cmd_copy_buffer_to_image2(self.command_buffer(), &copy_buffer_to_image_info);
         }
 
         Ok(())
     }
 
     fn dispatch_compute(
-        &self,
+        &mut self,
         dispatch_desc: types::ComputeDispatchDesc,
     ) -> Result<(), types::RecordError> {
-        let device = &self.shared.device.handles.device;
+        let device = &self.dispatcher.device.handles.device;
         let resources = &self
-            .shared
+            .dispatcher
             .device
             .resources
             .read()
@@ -658,15 +674,15 @@ impl CommandBuffer for VulkanCommandBuffer {
 
         unsafe {
             device.cmd_bind_pipeline(
-                self.shared.command_buffer,
+                self.command_buffer(),
                 vk::PipelineBindPoint::COMPUTE,
                 shader_metadata.pipeline,
             );
 
             if let Some(push_data) = dispatch_desc.push_data.as_ref() {
                 device.cmd_push_constants(
-                    self.shared.command_buffer,
-                    self.shared.device.handles.pipeline_layout,
+                    self.command_buffer(),
+                    self.dispatcher.device.handles.pipeline_layout,
                     vk::ShaderStageFlags::ALL,
                     0,
                     push_data.bytes.as_slice(),
@@ -674,7 +690,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             }
 
             device.cmd_dispatch(
-                self.shared.command_buffer,
+                self.command_buffer(),
                 dispatch_desc.workgroups[0],
                 dispatch_desc.workgroups[1],
                 dispatch_desc.workgroups[2],
@@ -685,12 +701,12 @@ impl CommandBuffer for VulkanCommandBuffer {
     }
 
     fn dispatch_compute_indirect(
-        &self,
+        &mut self,
         dispatch_desc: types::ComputeIndirectDispatchDesc,
     ) -> Result<(), types::RecordError> {
-        let device = &self.shared.device.handles.device;
+        let device = &self.dispatcher.device.handles.device;
         let resources = &self
-            .shared
+            .dispatcher
             .device
             .resources
             .read()
@@ -714,15 +730,15 @@ impl CommandBuffer for VulkanCommandBuffer {
 
         unsafe {
             device.cmd_bind_pipeline(
-                self.shared.command_buffer,
+                self.command_buffer(),
                 vk::PipelineBindPoint::COMPUTE,
                 shader_metadata.pipeline,
             );
 
             if let Some(push_data) = dispatch_desc.push_data.as_ref() {
                 device.cmd_push_constants(
-                    self.shared.command_buffer,
-                    self.shared.device.handles.pipeline_layout,
+                    self.command_buffer(),
+                    self.dispatcher.device.handles.pipeline_layout,
                     vk::ShaderStageFlags::ALL,
                     0,
                     push_data.bytes.as_slice(),
@@ -730,7 +746,7 @@ impl CommandBuffer for VulkanCommandBuffer {
             }
 
             device.cmd_dispatch_indirect(
-                self.shared.command_buffer,
+                self.command_buffer(),
                 buffer_metadata.buffer,
                 dispatch_desc.indirect_offset,
             );
@@ -740,46 +756,50 @@ impl CommandBuffer for VulkanCommandBuffer {
     }
 }
 
-impl Drop for CommandBufferShared {
+impl Drop for VulkanCommandBuffer {
     fn drop(&mut self) {
         debug!("Dropping Vulkan command buffer");
 
-        // Begun but never submitted: fulfil the timeline promise from the
-        // host so waiters (deferred destruction, dispatcher teardown) are not
-        // stuck on a value the GPU will never signal. The timeline semaphore
-        // is still alive here: either its dispatcher outlives us, or its
-        // dispatcher's drop parked it in the deletion queue gated on exactly
-        // this signal.
-        let pending_timeline = self
-            .mutable_state
-            .get_mut()
-            .expect("command buffer state lock poisoned")
-            .pending_timeline
-            .take();
-        if let Some((semaphore, value)) = pending_timeline {
-            warn!("Command buffer dropped without submit, host-signaling timeline frame {}", value);
+        if let Some(swap) = self.swapchain_opt.take() {
+            self.dispatcher.present_abandoned_swapchain(self.frame_slot, swap);
+        }
+        self.release_swapchain_claim();
+
+        if let Some((semaphore, value)) = self.pending_timeline.take() {
+            warn!(
+                "Command buffer dropped without submit, host-signaling timeline frame {}",
+                value
+            );
             let already_signaled = unsafe {
-                self.device
+                self.dispatcher
+                    .device
                     .handles
                     .device
                     .get_semaphore_counter_value(semaphore)
                     .is_ok_and(|counter| counter >= value)
             };
-            if !already_signaled {
+            let signaled = if already_signaled {
+                true
+            } else {
                 let signal_info = vk::SemaphoreSignalInfo::default().semaphore(semaphore).value(value);
-                if let Err(e) = unsafe { self.device.handles.device.signal_semaphore(&signal_info) } {
-                    warn!("Failed to host-signal abandoned timeline value: {:?}", e);
+                match unsafe { self.dispatcher.device.handles.device.signal_semaphore(&signal_info) } {
+                    Ok(()) => true,
+                    Err(e) => {
+                        warn!("Failed to host-signal abandoned timeline value: {:?}", e);
+                        false
+                    },
                 }
+            };
+            if signaled {
+                self.dispatcher
+                    .last_submitted_frame
+                    .fetch_max(value, std::sync::atomic::Ordering::Release);
+                self.dispatcher
+                    .frame_number
+                    .fetch_max(value + 1, std::sync::atomic::Ordering::Relaxed);
             }
         }
 
-        // Safe without a wait: this pool's last submitted work is covered
-        // either by the dispatcher's drop (which waits on its timeline before
-        // its ring drops) or, for a checked-out buffer, by begin_command_buffer
-        // having waited for this pool's previous frame before reuse.
-        unsafe {
-            self.device.handles.device.destroy_semaphore(self.image_acquired, None);
-            self.device.handles.device.destroy_command_pool(self.command_pool, None);
-        }
+        self.return_pool();
     }
 }

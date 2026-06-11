@@ -375,7 +375,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .expect("Failed to get view-proj buffer GPU pointer");
 
             // Transition depth buffer to proper layout
-            let command_buffer = dispatcher
+            let mut command_buffer = dispatcher
                 .begin_command_buffer()
                 .expect("Failed to begin command buffer");
 
@@ -514,7 +514,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     }),
                 };
 
-                let pass_renderer = command_buffer
+                let mut pass_renderer = command_buffer
                     .begin_rendering(monarch_gpu::PassRendererDesc {
                         draw_area: monarch_gpu::DrawArea {
                             draw_count: INSTANCE_COUNT,
@@ -540,9 +540,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     })
                     .expect("Failed to draw indirect");
 
-                command_buffer
-                    .end_rendering(pass_renderer)
-                    .expect("Failed to end rendering");
+                drop(pass_renderer);
+                command_buffer.end_rendering().expect("Failed to end rendering");
                 state
                     .dispatcher
                     .submit_command_buffer(command_buffer)

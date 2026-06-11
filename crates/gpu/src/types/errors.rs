@@ -78,8 +78,14 @@ pub enum RecordError {
 
 #[derive(Debug, Error)]
 pub enum SubmitError {
-    #[error("no available command buffer")]
-    NoAvailableCommandBuffer,
+    #[error("batch command buffers must belong to one frame")]
+    MixedFrameBatch,
+    #[error("command buffer belongs to a different dispatcher")]
+    ForeignCommandBuffer,
+    #[error("frame was already submitted")]
+    FrameAlreadySubmitted,
+    #[error("at most one command buffer in a batch may bind a swapchain")]
+    MultipleSwapchainsInBatch,
     #[error("swapchain failure: {0}")]
     Swapchain(#[from] SwapchainError),
     #[error("vulkan failure: {0}")]
@@ -90,6 +96,8 @@ pub enum SubmitError {
 pub enum SwapchainError {
     #[error("swapchain is out of date")]
     OutOfDate,
+    #[error("a swapchain is already bound for this frame")]
+    AlreadyBound,
     #[error("swapchain is suboptimal")]
     Suboptimal,
     #[error("surface query failed: {source}")]

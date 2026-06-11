@@ -142,7 +142,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     .bind_swapchain(&state.swapchain)
                     .expect("Failed to bind swapchain image");
 
-                let pass_renderer = command_buffer
+                let mut pass_renderer = command_buffer
                     .begin_rendering(monarch_gpu::PassRendererDesc {
                         draw_area: monarch_gpu::DrawArea {
                             draw_count: 1,
@@ -162,9 +162,8 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     })
                     .expect("Failed to draw with mesh shader");
 
-                command_buffer
-                    .end_rendering(pass_renderer)
-                    .expect("Failed to end rendering");
+                drop(pass_renderer);
+                command_buffer.end_rendering().expect("Failed to end rendering");
                 state
                     .dispatcher
                     .submit_command_buffer(command_buffer)
