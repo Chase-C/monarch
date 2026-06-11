@@ -341,10 +341,10 @@ pub struct ImageSubresourceLayers {
     pub layer_range: Range<u32>,
 }
 
-/// Region specification for buffer-to-texture copy operations.
+/// Region specification for buffer-texture copy operations (both directions).
 ///
 /// Defines a rectangular region within a texture and corresponding buffer layout
-/// for efficient data transfer operations like texture uploads.
+/// for efficient data transfer operations like texture uploads and readback.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextureCopyRegion {
     /// Byte offset in the source/destination buffer
@@ -374,15 +374,25 @@ pub enum TextureCopyDirection {
 /// Describes a complete texture copy operation including source/target
 /// buffer, source/target texture, and one or more copy regions for partial
 /// uploads or mipmap level population.
+///
+/// `copy_texture` does not perform synchronization or layout transitions.
+/// Callers must transition `texture` to `ImageLayout::TransferDst` before
+/// `BufferToTexture`, and to `ImageLayout::TransferSrc` before
+/// `TextureToBuffer`, using `insert_barriers` or equivalent backend sync. Host
+/// readback after `TextureToBuffer` also requires waiting for GPU completion
+/// before reading the destination buffer.
+///
+/// `regions` must contain at least one entry.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TextureCopyDesc<'a> {
-    /// Direction of the copy operation
+    /// Direction of the copy operation.
     pub direction: TextureCopyDirection,
-    /// Texture to copy data from/into
+    /// Texture to copy data from/into.
     pub texture: Handle<Texture>,
-    /// Buffer to copy data from/into
+    /// Buffer to copy data from/into.
     pub buffer: Handle<Buffer>,
-    /// One or more regions to copy (supports partial uploads and mipmap levels)
+    /// One or more regions to copy (supports partial uploads and mipmap levels).
+    /// Must contain at least one entry.
     pub regions: &'a [TextureCopyRegion],
 }
 

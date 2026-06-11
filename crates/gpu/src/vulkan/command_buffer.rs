@@ -591,6 +591,11 @@ impl CommandBuffer for VulkanCommandBuffer {
                 kind: types::ResourceKind::Buffer,
             })?;
 
+        assert!(
+            !upload_desc.regions.is_empty(),
+            "TextureCopyDesc::regions must contain at least one region"
+        );
+
         let copy_regions = upload_desc
             .regions
             .iter()
@@ -879,14 +884,14 @@ mod tests {
         })
         .expect("write staging buffer");
 
-        let region = TextureCopyRegion {
+        let regions = [TextureCopyRegion {
             image_extent: Extent3D {
                 width: 2,
                 height: 2,
                 depth: 1,
             },
             ..Default::default()
-        };
+        }];
         let mut cmd = dispatcher.begin_command_buffer().expect("begin command buffer");
         cmd.insert_barriers(&[BarrierDesc {
             barrier_type: BarrierType::Image {
@@ -903,7 +908,7 @@ mod tests {
             direction: TextureCopyDirection::BufferToTexture,
             texture,
             buffer: staging,
-            regions: &[region.clone()],
+            regions: &regions,
         })
         .expect("upload texture");
         cmd.insert_barriers(&[BarrierDesc {
@@ -921,11 +926,15 @@ mod tests {
             direction: TextureCopyDirection::TextureToBuffer,
             texture,
             buffer: readback,
-            regions: &[region],
+            regions: &regions,
         })
         .expect("read back texture");
         dispatcher.submit_command_buffer(cmd).expect("submit copy commands");
 
+        // Test shortcut: wait for the transfer to finish before reading the
+        // mapped coherent readback buffer. Production readback code should use
+        // its normal GPU completion primitive, and add a buffer barrier if more
+        // GPU work depends on the transfer write before host reads it.
         unsafe {
             dispatcher
                 .shared

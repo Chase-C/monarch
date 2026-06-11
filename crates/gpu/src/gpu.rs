@@ -520,6 +520,14 @@ pub trait CommandBuffer {
         copy_desc: &types::BufferCopyDesc,
     ) -> Result<(), types::RecordError>;
 
+    /// Copy between a buffer and texture.
+    ///
+    /// This records only the copy command. Callers own synchronization: transition
+    /// the texture to `ImageLayout::TransferDst` before `BufferToTexture`, or to
+    /// `ImageLayout::TransferSrc` before `TextureToBuffer`, and wait for GPU
+    /// completion before host readback from a destination buffer.
+    ///
+    /// `copy_desc.regions` must contain at least one entry.
     fn copy_texture(
         &mut self,
         copy_desc: &types::TextureCopyDesc,
