@@ -167,10 +167,10 @@ impl Dispatcher for VulkanDispatcher {
         &self,
         command_buffer: <Self::A as Api>::CommandBuffer,
     ) -> Result<(), types::SubmitError> {
-        let mutable_state = command_buffer
+        let mut mutable_state = command_buffer
             .shared
             .mutable_state
-            .read()
+            .write()
             .expect("command buffer state lock poisoned");
 
         if let Some(swap) = mutable_state.swapchain_opt.as_ref() {
@@ -244,6 +244,7 @@ impl Dispatcher for VulkanDispatcher {
                 .queue_submit2(self.shared.queue, &[submit_info], vk::Fence::null())?;
         }
 
+        let mut swapchain_result = Ok(());
         if let Some(swap) = mutable_state.swapchain_opt.as_ref() {
             let wait_semaphors = [swap.swapchain_image.image_rendered];
             let swapchains = [swap.swapchain.swapchain];
@@ -253,15 +254,25 @@ impl Dispatcher for VulkanDispatcher {
                 .swapchains(&swapchains)
                 .image_indices(&image_indices);
 
-            unsafe {
-                swap.swapchain
-                    .swapchain_loader
-                    .queue_present(self.shared.queue, &present_info)
-                    .map_err(types::SwapchainError::from_vk)?;
-            }
+            swapchain_result = unsafe {
+                types::SwapchainError::from_present_result(
+                    swap.swapchain
+                        .swapchain_loader
+                        .queue_present(self.shared.queue, &present_info),
+                )
+            };
 
-            swap.swapchain.push_image(swap.swapchain_image)?;
+            let push_result = swap.swapchain.push_image(swap.swapchain_image);
+            if swapchain_result.is_err() {
+                if let Err(push_err) = push_result {
+                    warn!("Swapchain image not returned to rotation after present error: {push_err}");
+                }
+            } else {
+                swapchain_result = push_result;
+            }
         }
+
+        mutable_state.swapchain_opt = None;
 
         self.shared
             .frame_number
@@ -274,7 +285,7 @@ impl Dispatcher for VulkanDispatcher {
             .expect("command buffer mutex poisoned")
             .replace(command_buffer);
 
-        Ok(())
+        swapchain_result.map_err(types::SubmitError::Swapchain)
     }
 
     fn tag(&self) -> types::DispatcherTag {

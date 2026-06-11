@@ -1011,30 +1011,58 @@ impl Instance for VulkanInstance {
             .clipped(true)
             .image_array_layers(1);
 
-        let swapchain_create_info = if let Some(old_swapchain) = old_swapchain {
-            unsafe {
-                for image in old_swapchain
-                    .shared
-                    .images
-                    .write()
-                    .expect("swapchain images lock poisoned while recreating swapchain")
-                    .iter()
-                {
-                    resource_manager
-                        .device
-                        .handles
-                        .device
-                        .destroy_image_view(image.image_view, None);
-                }
-            }
-
-            old_swapchain.shared.recreated.store(true, atomic::Ordering::Relaxed);
+        let swapchain_create_info = if let Some(old_swapchain) = old_swapchain.as_ref() {
             swapchain_builder.old_swapchain(old_swapchain.shared.swapchain)
         } else {
             swapchain_builder
         };
 
         let swapchain = unsafe { swapchain_loader.create_swapchain(&swapchain_create_info, None)? };
+
+        if let Some(old_swapchain) = old_swapchain.as_ref() {
+            unsafe {
+                resource_manager.device.handles.device.device_wait_idle()?;
+
+                let images = old_swapchain
+                    .shared
+                    .images
+                    .write()
+                    .expect("swapchain images lock poisoned while recreating swapchain");
+
+                // An image still checked out via acquire_image would escape this
+                // cleanup and leak its view, semaphore, and texture entry.
+                // Recreating mid-frame is a caller bug, so fail loudly in all
+                // build profiles rather than leak silently.
+                assert_eq!(
+                    images.len(),
+                    old_swapchain.shared.image_count,
+                    "swapchain image checked out during recreation"
+                );
+
+                let mut resources = resource_manager
+                    .device
+                    .resources
+                    .write()
+                    .expect("resource registry lock poisoned while recreating swapchain");
+
+                for image in images.iter() {
+                    let removed = resources.textures.remove(image.image_handle.data());
+                    debug_assert!(removed.is_some(), "swapchain texture entry missing during recreation");
+                    resource_manager
+                        .device
+                        .handles
+                        .device
+                        .destroy_image_view(image.image_view, None);
+                    resource_manager
+                        .device
+                        .handles
+                        .device
+                        .destroy_semaphore(image.image_rendered, None);
+                }
+            }
+
+            old_swapchain.shared.recreated.store(true, atomic::Ordering::Relaxed);
+        }
 
         let present_images = unsafe { swapchain_loader.get_swapchain_images(swapchain)? };
         let swapchain_images: Vec<_> = present_images
@@ -1111,7 +1139,8 @@ impl Instance for VulkanInstance {
                 _surface: surface.shared.clone(),
                 image_format: create_desc.format.into(),
                 image_usage: create_desc.usage.into(),
-                _image_extent: create_desc.extent.into(),
+                image_extent: create_desc.extent.into(),
+                image_count: swapchain_images.len(),
                 images: RwLock::new(swapchain_images),
                 recreated: atomic::AtomicBool::new(false),
             }),

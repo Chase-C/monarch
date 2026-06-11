@@ -226,6 +226,17 @@ pub trait Swapchain {
     ///
     /// Usage flags indicating how swapchain images can be used
     fn image_usage(&self) -> types::ImageUsage;
+
+    /// Get the current extent of swapchain images.
+    ///
+    /// This is the resolved extent (clamped to surface capabilities), which
+    /// may differ from the window size passed at creation. Size attachments
+    /// that must match the swapchain (e.g. depth buffers) from this value.
+    ///
+    /// # Returns
+    ///
+    /// The extent of swapchain images in pixels
+    fn extent(&self) -> types::Extent2D<u32>;
 }
 
 /// Creates and manages GPU resources.

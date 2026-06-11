@@ -77,6 +77,9 @@ impl gpu::Swapchain for MockSwapchain {
     fn image_usage(&self) -> gpu::ImageUsage {
         unimplemented!()
     }
+    fn extent(&self) -> gpu::Extent2D<u32> {
+        unimplemented!()
+    }
 }
 
 impl gpu::ResourceManager for MockResourceManager {

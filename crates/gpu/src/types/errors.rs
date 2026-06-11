@@ -114,6 +114,40 @@ impl SwapchainError {
             other => Self::Vulkan(other),
         }
     }
+
+    pub fn from_present_result(result: Result<bool, vk::Result>) -> Result<(), Self> {
+        match result {
+            Ok(false) => Ok(()),
+            Ok(true) => Err(Self::Suboptimal),
+            Err(result) => Err(Self::from_vk(result)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn present_suboptimal_is_observable() {
+        assert!(matches!(
+            SwapchainError::from_present_result(Ok(true)),
+            Err(SwapchainError::Suboptimal)
+        ));
+    }
+
+    #[test]
+    fn present_success_is_ok() {
+        assert!(SwapchainError::from_present_result(Ok(false)).is_ok());
+    }
+
+    #[test]
+    fn present_out_of_date_is_typed() {
+        assert!(matches!(
+            SwapchainError::from_present_result(Err(vk::Result::ERROR_OUT_OF_DATE_KHR)),
+            Err(SwapchainError::OutOfDate)
+        ));
+    }
 }
 
 #[derive(Debug, Error)]
