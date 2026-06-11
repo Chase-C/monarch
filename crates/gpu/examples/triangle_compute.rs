@@ -94,22 +94,21 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let dispatcher = dispatchers.into_iter().next().unwrap();
 
             let swapchain = instance
-                .create_swapchain({
-                    let mut desc = monarch_gpu::SwapchainCreateDesc::new(resource_manager.clone(), surface.clone());
-                    desc.image_count = 4;
-                    desc.extent = monarch_gpu::Extent2D {
-                        width: WIDTH,
-                        height: HEIGHT,
-                    };
-                    desc
-                })
+                .create_swapchain(
+                    monarch_gpu::SwapchainCreateDesc::new(resource_manager.clone(), surface.clone())
+                        .with_image_count(4)
+                        .with_extent(monarch_gpu::Extent2D {
+                            width: WIDTH,
+                            height: HEIGHT,
+                        }),
+                )
                 .expect("Failed to create swapchain");
 
             // Create vertex buffer for 3 vertices
             // Each vertex has: vec2 position + vec3 color = 5 floats
             let vertex_buffer = resource_manager
                 .create_buffer(&monarch_gpu::BufferDesc {
-                    debug_name: Some("compute_triangle_vertices".to_string()),
+                    debug_name: Some("compute_triangle_vertices"),
                     size: 3 * 5 * std::mem::size_of::<f32>(), // 3 vertices * 8 floats * 4 bytes
                     usage: monarch_gpu::BufferUsage::Storage,
                     location: monarch_gpu::MemoryLocation::GpuOnly,
@@ -126,7 +125,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             let storage_texture = resource_manager
                 .create_texture(&monarch_gpu::TextureDesc {
-                    debug_name: Some("compute_storage_pattern".to_string()),
+                    debug_name: Some("compute_storage_pattern"),
                     dimensions: [WIDTH, HEIGHT, 1],
                     usage: monarch_gpu::ImageUsage::Storage | monarch_gpu::ImageUsage::Sampled,
                     ..Default::default()
@@ -147,12 +146,12 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             // Create compute shader for vertex and storage image generation (bindless)
             let compute_shader = resource_manager
                 .create_shader(&monarch_gpu::ShaderDesc {
-                    debug_name: Some("triangle_gen".to_string()),
+                    debug_name: Some("triangle_gen"),
                     pipeline_type: monarch_gpu::PipelineType::Compute,
                     stages: &[monarch_gpu::ShaderEntry {
                         stage: monarch_gpu::ShaderStage::Compute,
                         byte_code: include_bytes!("shaders/bin/triangle_compute.comp.spv"),
-                        entry_point: "main".to_string(),
+                        entry_point: "main",
                     }],
                     graphics_state: None,
                 })
@@ -162,12 +161,12 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
             let storage_shader = resource_manager
                 .create_shader(&monarch_gpu::ShaderDesc {
-                    debug_name: Some("storage_image_write".to_string()),
+                    debug_name: Some("storage_image_write"),
                     pipeline_type: monarch_gpu::PipelineType::Compute,
                     stages: &[monarch_gpu::ShaderEntry {
                         stage: monarch_gpu::ShaderStage::Compute,
                         byte_code: include_bytes!("shaders/bin/triangle_compute_storage.comp.spv"),
-                        entry_point: "main".to_string(),
+                        entry_point: "main",
                     }],
                     graphics_state: None,
                 })
@@ -178,18 +177,18 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             // Create graphics shader for rendering (bindless)
             let graphics_shader = resource_manager
                 .create_shader(&monarch_gpu::ShaderDesc {
-                    debug_name: Some("triangle_compute".to_string()),
+                    debug_name: Some("triangle_compute"),
                     pipeline_type: monarch_gpu::PipelineType::Graphics,
                     stages: &[
                         monarch_gpu::ShaderEntry {
                             stage: monarch_gpu::ShaderStage::Vertex,
                             byte_code: include_bytes!("shaders/bin/triangle_compute.vert.spv"),
-                            entry_point: "main".to_string(),
+                            entry_point: "main",
                         },
                         monarch_gpu::ShaderEntry {
                             stage: monarch_gpu::ShaderStage::Fragment,
                             byte_code: include_bytes!("shaders/bin/triangle_compute.frag.spv"),
-                            entry_point: "main".to_string(),
+                            entry_point: "main",
                         },
                     ],
                     graphics_state: Some(monarch_gpu::GraphicsStateDesc {
@@ -329,7 +328,6 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     .expect("Failed to draw");
 
                 drop(pass_renderer);
-                command_buffer.end_rendering().expect("Failed to end rendering");
                 state
                     .dispatcher
                     .submit_command_buffer(command_buffer)

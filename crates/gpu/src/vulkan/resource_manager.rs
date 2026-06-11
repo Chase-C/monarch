@@ -81,6 +81,8 @@ impl ResourceManager for VulkanResourceManager {
         &mut self,
         shader_desc: &types::ShaderDesc,
     ) -> Result<types::Handle<types::Shader>, types::ResourceError> {
+        shader_desc.validate()?;
+
         if shader_desc.pipeline_type == types::PipelineType::Compute {
             return self.create_compute_pipeline(shader_desc);
         }
@@ -99,7 +101,7 @@ impl ResourceManager for VulkanResourceManager {
                 let mut spv = Cursor::new(&entry.byte_code);
                 let code = read_spv(&mut spv)?;
                 let shader_info = vk::ShaderModuleCreateInfo::default().code(&code);
-                let entry_point_name = CString::new(entry.entry_point.clone())?;
+                let entry_point_name = CString::new(entry.entry_point)?;
                 let name_pointer = entry_point_name.as_ptr();
                 let shader_module = unsafe { self.device.handles.device.create_shader_module(&shader_info, None)? };
 
@@ -292,7 +294,7 @@ impl ResourceManager for VulkanResourceManager {
         let key = resources.shaders.insert(Some(ShaderMetadata {
             pipeline: graphics_pipeline,
             shader_modules,
-            _debug_name: Some("Pipeline".into()),
+            _debug_name: shader_desc.debug_name.map(str::to_owned),
         }));
 
         Ok(types::Handle::new(key))
@@ -342,7 +344,7 @@ impl ResourceManager for VulkanResourceManager {
         let mut resources = self.device.resources.write().unwrap();
         let key = resources.samplers.insert(Some(SamplerMetadata {
             sampler,
-            _debug_name: sampler_desc.debug_name.clone(),
+            _debug_name: sampler_desc.debug_name.map(str::to_owned),
         }));
         drop(resources);
 
@@ -406,7 +408,7 @@ impl ResourceManager for VulkanResourceManager {
 
         let mut allocator = self.device.allocator.write().unwrap();
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
-            name: &buffer_desc.debug_name.clone().unwrap_or("Unnamed Buffer".into()),
+            name: buffer_desc.debug_name.unwrap_or("Unnamed Buffer"),
             location: buffer_desc.location,
             layout: allocate::MemoryLayout::Linear,
             scheme: match buffer_desc.scheme {
@@ -436,7 +438,7 @@ impl ResourceManager for VulkanResourceManager {
             buffer,
             allocation,
             device_address,
-            _debug_name: buffer_desc.debug_name.clone(),
+            _debug_name: buffer_desc.debug_name.map(str::to_owned),
         }));
 
         Ok(types::Handle::new(key))
@@ -461,7 +463,7 @@ impl ResourceManager for VulkanResourceManager {
     }
 
     fn buffer_gpu_ptr(
-        &mut self,
+        &self,
         buffer: types::Handle<types::Buffer>,
     ) -> Result<u64, types::ResourceError> {
         let resource = self.device.resources.read().unwrap();
@@ -496,14 +498,14 @@ impl ResourceManager for VulkanResourceManager {
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .initial_layout(vk::ImageLayout::UNDEFINED);
 
-        let debug_name = texture_desc.debug_name.as_deref().unwrap_or("Unnamed Texture");
+        let debug_name = texture_desc.debug_name.unwrap_or("Unnamed Texture");
 
         let image = unsafe { self.device.handles.device.create_image(&image_create_info, None)? };
         debug!("create_texture '{}': vkCreateImage ok", debug_name);
 
         let mut allocator = self.device.allocator.write().unwrap();
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
-            name: &texture_desc.debug_name.clone().unwrap_or("Unnamed Texture".into()),
+            name: texture_desc.debug_name.unwrap_or("Unnamed Texture"),
             location: allocate::MemoryLocation::GpuOnly,
             layout: allocate::MemoryLayout::Tiled,
             scheme: allocate::AllocationScheme::ManagedImage(image),
@@ -552,7 +554,7 @@ impl ResourceManager for VulkanResourceManager {
             format: texture_desc.format.into(),
             aspect_mask: texture_desc.format.aspects().into(),
             bindless_registered,
-            _debug_name: texture_desc.debug_name.clone(),
+            _debug_name: texture_desc.debug_name.map(str::to_owned),
             swapchain_image: false,
         }));
         debug!(
@@ -618,7 +620,7 @@ impl ResourceManager for VulkanResourceManager {
         let mut resources = self.device.resources.write().unwrap();
         let key = resources.semaphores.insert(Some(SemaphoreMetadata {
             semaphore,
-            _debug_name: semaphore_desc.debug_name.clone(),
+            _debug_name: semaphore_desc.debug_name.map(str::to_owned),
         }));
 
         Ok(types::Handle::new(key))
@@ -779,7 +781,7 @@ impl VulkanResourceManager {
         let mut spv = Cursor::new(&compute_entry.byte_code);
         let code = read_spv(&mut spv)?;
         let shader_info = vk::ShaderModuleCreateInfo::default().code(&code);
-        let entry_point_name = CString::new(compute_entry.entry_point.clone())?;
+        let entry_point_name = CString::new(compute_entry.entry_point)?;
         let shader_module = unsafe { self.device.handles.device.create_shader_module(&shader_info, None)? };
 
         let shader_stage_create_info = vk::PipelineShaderStageCreateInfo {
@@ -809,7 +811,7 @@ impl VulkanResourceManager {
         let key = resources.shaders.insert(Some(ShaderMetadata {
             pipeline: compute_pipeline,
             shader_modules: vec![shader_module],
-            _debug_name: None, // TODO: Add debug name parameter to compute pipeline
+            _debug_name: pipeline_desc.debug_name.map(str::to_owned),
         }));
 
         Ok(types::Handle::new(key))

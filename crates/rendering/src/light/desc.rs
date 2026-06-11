@@ -252,7 +252,7 @@ impl<'a> LightingDesc<'a> {
         let gpu_lights = GpuLightArray::from_desc(self);
         let buffer = rm
             .create_buffer(&gpu::BufferDesc {
-                debug_name: Some("lights".to_string()),
+                debug_name: Some("lights"),
                 size: std::mem::size_of::<GpuLightArray>(),
                 usage: gpu::BufferUsage::Storage,
                 location: gpu::MemoryLocation::CpuToGpu,

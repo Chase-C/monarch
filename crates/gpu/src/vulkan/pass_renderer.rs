@@ -14,6 +14,14 @@ pub struct VulkanPassRenderer<'cmd> {
     pub(crate) default_index_buffer: types::Handle<types::Buffer>,
 }
 
+impl Drop for VulkanPassRenderer<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            self.context.handles.device.cmd_end_rendering(self.command_buffer);
+        }
+    }
+}
+
 impl PassRenderer for VulkanPassRenderer<'_> {
     type A = VulkanApi;
 

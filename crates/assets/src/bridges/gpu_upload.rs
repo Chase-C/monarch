@@ -154,7 +154,7 @@ pub fn upload_texture_from_pixels<A: Api>(
 ) -> Result<GpuTexture, Box<dyn Error + Send + Sync>> {
     let texture = rm
         .create_texture(&TextureDesc {
-            debug_name: debug_name.map(|s| s.to_string()),
+            debug_name,
             dimensions: [width, height, 1],
             format,
             usage: ImageUsage::Sampled | ImageUsage::Storage | ImageUsage::TransferDst,

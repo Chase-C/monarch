@@ -154,9 +154,9 @@ impl Resource for Semaphore {
 /// Defines how the GPU samples textures during rendering, including filtering,
 /// coordinate wrapping, and optional depth comparison for shadow mapping.
 #[derive(Debug, Clone, PartialEq)]
-pub struct SamplerDesc {
+pub struct SamplerDesc<'a> {
     /// Optional debug name for identification in debugging tools
-    pub debug_name: Option<String>,
+    pub debug_name: Option<&'a str>,
     /// Magnification filter when texture is larger than rendered size
     pub mag_filter: Filter,
     /// Minification filter when texture is smaller than rendered size
@@ -177,7 +177,7 @@ pub struct SamplerDesc {
     pub border_color: BorderColor,
 }
 
-impl SamplerDesc {
+impl SamplerDesc<'_> {
     const BASE: Self = Self {
         debug_name: None,
         mag_filter: Filter::Linear,
@@ -245,7 +245,7 @@ impl SamplerDesc {
     }
 }
 
-impl Default for SamplerDesc {
+impl Default for SamplerDesc<'_> {
     fn default() -> Self {
         Self::linear_repeat()
     }
@@ -264,9 +264,9 @@ pub enum TextureDimension {
 /// Defines all properties needed to allocate GPU texture memory and create
 /// the underlying image resource. Supports 1D, 2D, and 3D textures with mipmapping.
 #[derive(Debug, Clone, PartialEq)]
-pub struct TextureDesc {
+pub struct TextureDesc<'a> {
     /// Optional debug name for identification in debugging tools
-    pub debug_name: Option<String>,
+    pub debug_name: Option<&'a str>,
     /// Texture dimensionality.
     pub dimension: TextureDimension,
     /// Texture dimensions [width, height, depth].
@@ -279,7 +279,7 @@ pub struct TextureDesc {
     pub usage: ImageUsage,
 }
 
-impl Default for TextureDesc {
+impl Default for TextureDesc<'_> {
     fn default() -> Self {
         Self {
             debug_name: None,
@@ -292,6 +292,11 @@ impl Default for TextureDesc {
     }
 }
 
+/// Buffer allocation strategy.
+///
+/// `Managed` suballocates from pooled memory and is the default for most buffers.
+/// `Dedicated` requests a standalone allocation for unusually large buffers or
+/// resources that benefit from driver-dedicated memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BufferScheme {
     Dedicated,
@@ -304,9 +309,9 @@ pub enum BufferScheme {
 /// usage patterns, and memory location strategy. Supports vertex data, uniforms,
 /// staging buffers, and compute storage.
 #[derive(Debug, Clone, PartialEq)]
-pub struct BufferDesc {
+pub struct BufferDesc<'a> {
     /// Optional debug name for identification in debugging tools
-    pub debug_name: Option<String>,
+    pub debug_name: Option<&'a str>,
     /// Size of the buffer in bytes
     pub size: usize,
     /// Intended usage patterns (vertex, uniform, storage, transfer operations)
@@ -317,7 +322,7 @@ pub struct BufferDesc {
     pub scheme: BufferScheme,
 }
 
-impl Default for BufferDesc {
+impl Default for BufferDesc<'_> {
     fn default() -> Self {
         Self {
             debug_name: None,
@@ -334,9 +339,9 @@ impl Default for BufferDesc {
 /// Timeline semaphores provide fine-grained synchronization between GPU operations
 /// and CPU-GPU coordination with incrementing counter values.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct SemaphoreDesc {
+pub struct SemaphoreDesc<'a> {
     /// Optional debug name for identification in debugging tools
-    pub debug_name: Option<String>,
+    pub debug_name: Option<&'a str>,
     /// Initial timeline value (typically 0)
     pub initial_value: u64,
 }

@@ -141,12 +141,7 @@ impl Drop for SwapchainShared {
         // require external synchronization on the queue, which teardown
         // provides: nothing may submit to a queue while its swapchain drops.
         self.device.wait_for_dispatchers();
-        for queue in self
-            .present_queues
-            .lock()
-            .expect("present queue list poisoned")
-            .iter()
-        {
+        for queue in self.present_queues.lock().expect("present queue list poisoned").iter() {
             if let Err(e) = unsafe { self.device.handles.device.queue_wait_idle(*queue) } {
                 warn!("Failed waiting for present queue idle during swapchain drop: {:?}", e);
             }

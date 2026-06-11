@@ -33,10 +33,10 @@ mod tests {
         let stages = [ShaderEntry {
             stage: ShaderStage::Compute,
             byte_code: &compute_shader_bytecode,
-            entry_point: "main".to_string(),
+            entry_point: "main",
         }];
         let shader_desc = ShaderDesc {
-            debug_name: Some("test_compute".to_string()),
+            debug_name: Some("test_compute"),
             pipeline_type: PipelineType::Compute,
             stages: &stages,
             graphics_state: None,

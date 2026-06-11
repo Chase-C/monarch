@@ -72,31 +72,30 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             info!("Mesh shaders are available and enabled on this device");
 
             let swapchain = instance
-                .create_swapchain({
-                    let mut desc = monarch_gpu::SwapchainCreateDesc::new(resource_manager.clone(), surface.clone());
-                    desc.image_count = 4;
-                    desc.extent = monarch_gpu::Extent2D {
-                        width: 720,
-                        height: 480,
-                    };
-                    desc
-                })
+                .create_swapchain(
+                    monarch_gpu::SwapchainCreateDesc::new(resource_manager.clone(), surface.clone())
+                        .with_image_count(4)
+                        .with_extent(monarch_gpu::Extent2D {
+                            width: 720,
+                            height: 480,
+                        }),
+                )
                 .expect("Failed to create swapchain");
 
             let shader = resource_manager
                 .create_shader(&monarch_gpu::ShaderDesc {
-                    debug_name: Some("triangle_mesh".to_string()),
+                    debug_name: Some("triangle_mesh"),
                     pipeline_type: monarch_gpu::PipelineType::Mesh,
                     stages: &[
                         monarch_gpu::ShaderEntry {
                             stage: monarch_gpu::ShaderStage::Mesh,
                             byte_code: include_bytes!("shaders/bin/triangle_mesh.mesh.spv"),
-                            entry_point: "main".to_string(),
+                            entry_point: "main",
                         },
                         monarch_gpu::ShaderEntry {
                             stage: monarch_gpu::ShaderStage::Fragment,
                             byte_code: include_bytes!("shaders/bin/triangle_mesh.frag.spv"),
-                            entry_point: "main".to_string(),
+                            entry_point: "main",
                         },
                     ],
                     graphics_state: Some(monarch_gpu::GraphicsStateDesc {
@@ -166,7 +165,6 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     .expect("Failed to draw with mesh shader");
 
                 drop(pass_renderer);
-                command_buffer.end_rendering().expect("Failed to end rendering");
                 state
                     .dispatcher
                     .submit_command_buffer(command_buffer)

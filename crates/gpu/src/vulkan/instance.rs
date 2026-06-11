@@ -12,8 +12,7 @@ use log::{debug, error, trace, warn};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use slotmap::{DefaultKey, SlotMap};
-
-use std::collections::HashMap;
+use smallvec::{SmallVec, smallvec};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::{
@@ -27,7 +26,7 @@ use crate::{
     Api, DeviceResources, Instance,
     allocate::{Allocator, allocator::AllocatorCreateDesc},
     gpu::ResourceManager,
-    init::assign_dispatcher_queues,
+    init::{assign_dispatcher_queues, resolve_extent},
     types::*,
 };
 
@@ -73,6 +72,9 @@ pub(crate) struct DescriptorConfig {
     pub(crate) sampled_images_address: vk::DeviceAddress,
     pub(crate) storage_images_address: vk::DeviceAddress,
     pub(crate) accel_structs_address: Option<vk::DeviceAddress>,
+    pub(crate) descriptor_bindings: SmallVec<[(vk::DeviceAddress, vk::BufferUsageFlags); 4]>,
+    pub(crate) buffer_indices: SmallVec<[u32; 4]>,
+    pub(crate) offsets: SmallVec<[u64; 4]>,
     /// Per-set binding 0 offsets
     pub(crate) sampler_offset: u64,
     pub(crate) sampled_image_offset: u64,
@@ -859,11 +861,37 @@ impl Instance for VulkanInstance {
             let desc = descriptors
                 .read()
                 .expect("descriptor lock poisoned while extracting config");
+            let mut descriptor_bindings = smallvec![
+                (
+                    desc.samplers.device_address,
+                    vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT,
+                ),
+                (
+                    desc.sampled_images.device_address,
+                    vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT,
+                ),
+                (
+                    desc.storage_images.device_address,
+                    vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT,
+                ),
+            ];
+            let mut buffer_indices = smallvec![0, 1, 2];
+            let mut offsets = smallvec![0, 0, 0];
+            let accel_structs_address = desc.acceleration_structures.as_ref().map(|a| a.device_address);
+            if let Some(address) = accel_structs_address {
+                descriptor_bindings.push((address, vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT));
+                buffer_indices.push(3);
+                offsets.push(0);
+            }
+
             DescriptorConfig {
                 samplers_address: desc.samplers.device_address,
                 sampled_images_address: desc.sampled_images.device_address,
                 storage_images_address: desc.storage_images.device_address,
-                accel_structs_address: desc.acceleration_structures.as_ref().map(|a| a.device_address),
+                accel_structs_address,
+                descriptor_bindings,
+                buffer_indices,
+                offsets,
                 sampler_offset: desc.sampler_offset,
                 sampled_image_offset: desc.sampled_image_offset,
                 storage_image_offset: desc.storage_image_offset,
@@ -894,7 +922,7 @@ impl Instance for VulkanInstance {
 
         let buffer_size = DEFAULT_INDEX_COUNT * std::mem::size_of::<u32>();
         let default_index_buffer = resource_manager.create_buffer(&BufferDesc {
-            debug_name: Some("Default Index Buffer".into()),
+            debug_name: Some("Default Index Buffer"),
             size: buffer_size,
             usage: BufferUsage::Index,
             location: MemoryLocation::CpuToGpu,
@@ -1022,16 +1050,24 @@ impl Instance for VulkanInstance {
             },
         );
 
+        let image_extent: vk::Extent2D = resolve_extent(
+            create_desc.extent,
+            surface_capabilities.min_image_extent.into(),
+            surface_capabilities.max_image_extent.into(),
+            surface_capabilities.current_extent.into(),
+        )
+        .into();
+
         let swapchain_loader = swapchain::Device::new(&self.renderer.instance, &resource_manager.device.handles.device);
         let swapchain_builder = vk::SwapchainCreateInfoKHR::default()
             .surface(surface.shared.surface)
             .min_image_count(image_count)
             .image_color_space(selected_format.color_space)
             .image_format(create_desc.format.into())
-            .image_extent(create_desc.extent.into())
+            .image_extent(image_extent)
             .image_usage(create_desc.usage.into())
             .image_sharing_mode(vk::SharingMode::EXCLUSIVE)
-            .pre_transform(vk::SurfaceTransformFlagsKHR::IDENTITY)
+            .pre_transform(surface_capabilities.current_transform)
             .composite_alpha(vk::CompositeAlphaFlagsKHR::OPAQUE)
             .present_mode(create_desc.present_mode.into())
             .clipped(true)
@@ -1156,7 +1192,7 @@ impl Instance for VulkanInstance {
                     image: *image,
                     image_handle: Handle::new(key),
                     image_view,
-                    image_extent: create_desc.extent.into(),
+                    image_extent,
                     image_index: idx as _,
                     image_rendered,
                 })
@@ -1171,7 +1207,7 @@ impl Instance for VulkanInstance {
                 _surface: surface.shared.clone(),
                 image_format: create_desc.format.into(),
                 image_usage: create_desc.usage.into(),
-                image_extent: create_desc.extent.into(),
+                image_extent,
                 image_count: swapchain_images.len(),
                 images: RwLock::new(swapchain_images),
                 recreated: atomic::AtomicBool::new(false),
@@ -1296,31 +1332,37 @@ impl DeviceContext {
             // Query each referenced timeline once per pass. All readiness is
             // evaluated before anything is destroyed: a ready entry may *be* a
             // dispatcher timeline that other entries' snapshots still query.
-            let mut counters: HashMap<vk::Semaphore, Option<u64>> = HashMap::new();
+            let mut counters: SmallVec<[(vk::Semaphore, Option<u64>); 4]> = SmallVec::new();
             if !force {
                 for (semaphore, _) in pending.iter().flat_map(|entry| entry.timelines.iter()) {
-                    counters.entry(*semaphore).or_insert_with(|| unsafe {
+                    if counters.iter().any(|(known, _)| known == semaphore) {
+                        continue;
+                    }
+                    let value = unsafe {
                         self.handles
                             .device
                             .get_semaphore_counter_value(*semaphore)
                             .inspect_err(|e| warn!("Failed to query timeline for deferred destruction: {:?}", e))
                             .ok()
-                    });
+                    };
+                    counters.push((*semaphore, value));
                 }
             }
 
-            let entries = std::mem::take(&mut *pending);
-            let (ready, remaining): (Vec<_>, Vec<_>) = entries.into_iter().partition(|entry| {
-                force
-                    || entry.timelines.iter().all(|(semaphore, value)| {
-                        counters
-                            .get(semaphore)
-                            .copied()
-                            .flatten()
-                            .is_some_and(|counter| counter >= *value)
-                    })
-            });
-            *pending = remaining;
+            // Preserve the old partition-based destruction order in case future
+            // deferred entries carry parent/child links.
+            let ready: SmallVec<[PendingDestruction; 8]> = pending
+                .extract_if(.., |entry| {
+                    force
+                        || entry.timelines.iter().all(|(semaphore, value)| {
+                            counters
+                                .iter()
+                                .find(|(known, _)| known == semaphore)
+                                .and_then(|(_, counter)| *counter)
+                                .is_some_and(|counter| counter >= *value)
+                        })
+                })
+                .collect();
             ready
         };
 
@@ -1615,7 +1657,7 @@ mod tests {
         const SIZE: usize = 1024;
         let staging = resource_manager
             .create_buffer(&BufferDesc {
-                debug_name: Some("destroy_after_submit staging".into()),
+                debug_name: Some("destroy_after_submit staging"),
                 size: SIZE,
                 usage: BufferUsage::TransferSrc,
                 location: crate::allocate::MemoryLocation::CpuToGpu,
@@ -1624,7 +1666,7 @@ mod tests {
             .expect("Failed to create staging buffer");
         let destination = resource_manager
             .create_buffer(&BufferDesc {
-                debug_name: Some("destroy_after_submit destination".into()),
+                debug_name: Some("destroy_after_submit destination"),
                 size: SIZE,
                 usage: BufferUsage::TransferDst | BufferUsage::Storage,
                 location: crate::allocate::MemoryLocation::GpuOnly,

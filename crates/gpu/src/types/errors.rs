@@ -46,6 +46,8 @@ pub enum ResourceError {
     MissingGraphicsState,
     #[error("compute pipeline missing compute shader stage")]
     MissingComputeShader,
+    #[error("invalid shader descriptor: {0}")]
+    ShaderDesc(#[from] crate::types::ShaderDescError),
     #[error("invalid shader bytecode: {0}")]
     ShaderBytecode(#[from] std::io::Error),
     #[error("invalid shader entry point: {0}")]

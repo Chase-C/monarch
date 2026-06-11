@@ -116,7 +116,10 @@ impl GenAllocator {
     ///
     /// The slot's generation is incremented (wrapping 255 → 1),
     /// invalidating any existing references to this index.
-    pub fn deallocate(&mut self, index: GenIndex) -> bool {
+    pub fn deallocate(
+        &mut self,
+        index: GenIndex,
+    ) -> bool {
         let idx = index.index() as usize;
         if idx >= self.slots.len() {
             return false;
@@ -129,11 +132,7 @@ impl GenAllocator {
 
         slot.occupied = false;
         // Bump generation, wrapping 255 → 1 (skip 0)
-        slot.generation = if slot.generation == 255 {
-            1
-        } else {
-            slot.generation + 1
-        };
+        slot.generation = if slot.generation == 255 { 1 } else { slot.generation + 1 };
         slot.next_free = self.free_head;
         self.free_head = idx as u32;
         self.len -= 1;
@@ -142,7 +141,10 @@ impl GenAllocator {
 
     /// Returns `true` if the index refers to a currently live slot.
     #[inline]
-    pub fn is_live(&self, index: GenIndex) -> bool {
+    pub fn is_live(
+        &self,
+        index: GenIndex,
+    ) -> bool {
         let idx = index.index() as usize;
         if idx >= self.slots.len() {
             return false;
@@ -181,11 +183,7 @@ impl GenAllocator {
         for (i, slot) in self.slots.iter_mut().enumerate() {
             if slot.occupied {
                 // Bump generation for occupied slots
-                slot.generation = if slot.generation == 255 {
-                    1
-                } else {
-                    slot.generation + 1
-                };
+                slot.generation = if slot.generation == 255 { 1 } else { slot.generation + 1 };
             }
             slot.occupied = false;
             slot.next_free = if i + 1 < slot_count {

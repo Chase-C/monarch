@@ -76,8 +76,7 @@
  *         color_attachments: &color_targets,
  *         ..Default::default()
  *     })?;
- *     drop(pass);
- *     command_buffer.end_rendering()?;
+ *     drop(pass); // ends dynamic rendering via RAII
  *
  *     dispatcher.submit(vec![command_buffer])?;
  *     Ok(())
@@ -374,7 +373,7 @@ pub trait ResourceManager {
     ) -> Result<(), types::ResourceError>;
 
     fn buffer_gpu_ptr(
-        &mut self,
+        &self,
         buffer: types::Handle<types::Buffer>,
     ) -> Result<u64, types::ResourceError>;
 
@@ -534,12 +533,14 @@ pub trait CommandBuffer {
     where
         Self: 'a;
 
+    /// Begins dynamic rendering.
+    ///
+    /// Rendering is ended by the returned pass renderer's `Drop` implementation,
+    /// so the command buffer cannot be used again until the pass goes out of scope.
     fn begin_rendering(
         &mut self,
         desc: types::PassRendererDesc,
     ) -> Result<Self::PassRenderer<'_>, types::RecordError>;
-
-    fn end_rendering(&mut self) -> Result<(), types::RecordError>;
 
     fn bind_swapchain(
         &mut self,

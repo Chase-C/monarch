@@ -337,7 +337,7 @@ impl Camera {
         let gpu_camera = GpuCamera::from_camera(self);
         let buffer = rm
             .create_buffer(&gpu::BufferDesc {
-                debug_name: Some("camera".to_string()),
+                debug_name: Some("camera"),
                 size: std::mem::size_of::<GpuCamera>(),
                 usage: gpu::BufferUsage::Storage,
                 location: gpu::MemoryLocation::CpuToGpu,

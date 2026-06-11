@@ -86,7 +86,7 @@ impl<V: VertexFormat> MeshInstance<V> {
         let gpu_model = GpuModel::from_transform(self.transform);
         let buffer = rm
             .create_buffer(&gpu::BufferDesc {
-                debug_name: Some("model".to_string()),
+                debug_name: Some("model"),
                 size: std::mem::size_of::<GpuModel>(),
                 usage: gpu::BufferUsage::Storage,
                 location: gpu::MemoryLocation::CpuToGpu,

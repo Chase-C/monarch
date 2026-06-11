@@ -1,5 +1,6 @@
 use ash::vk;
 use log::{debug, warn};
+use smallvec::SmallVec;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -97,7 +98,7 @@ impl DispatcherShared {
     fn create_pool(&self) -> Result<CommandPoolEntry, vk::Result> {
         let pool_create_info = vk::CommandPoolCreateInfo::default()
             .queue_family_index(self.family_index)
-            .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER);
+            .flags(vk::CommandPoolCreateFlags::empty());
 
         let command_pool = unsafe {
             self.device
@@ -141,7 +142,9 @@ impl DispatcherShared {
 
         let record_result = (|| -> Result<(), vk::Result> {
             unsafe {
-                device.begin_command_buffer(cleanup_pool.command_buffer, &vk::CommandBufferBeginInfo::default())?;
+                let begin_info =
+                    vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+                device.begin_command_buffer(cleanup_pool.command_buffer, &begin_info)?;
 
                 let image_memory_barrier = vk::ImageMemoryBarrier2::default()
                     .old_layout(vk::ImageLayout::UNDEFINED)
@@ -280,37 +283,24 @@ impl Dispatcher for VulkanDispatcher {
         };
 
         unsafe {
-            device.reset_command_pool(pool.command_pool, vk::CommandPoolResetFlags::RELEASE_RESOURCES)?;
-            device.begin_command_buffer(pool.command_buffer, &vk::CommandBufferBeginInfo::default())?;
+            device.reset_command_pool(pool.command_pool, vk::CommandPoolResetFlags::empty())?;
+            let begin_info = vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+            device.begin_command_buffer(pool.command_buffer, &begin_info)?;
         }
 
-        // Build descriptor buffer binding infos using immutable descriptor_config (no lock needed).
+        // Build descriptor buffer binding infos from immutable descriptor_config (no lock needed).
         let config = &self.shared.device.descriptor_config;
-
-        let mut binding_infos = vec![
-            vk::DescriptorBufferBindingInfoEXT::default()
-                .address(config.samplers_address)
-                .usage(vk::BufferUsageFlags::SAMPLER_DESCRIPTOR_BUFFER_EXT),
-            vk::DescriptorBufferBindingInfoEXT::default()
-                .address(config.sampled_images_address)
-                .usage(vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT),
-            vk::DescriptorBufferBindingInfoEXT::default()
-                .address(config.storage_images_address)
-                .usage(vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT),
-        ];
-
-        let mut buffer_indices: Vec<u32> = vec![0, 1, 2];
-        let mut offsets: Vec<u64> = vec![0, 0, 0];
-
-        if let Some(accel_address) = config.accel_structs_address {
-            binding_infos.push(
+        let binding_infos = config
+            .descriptor_bindings
+            .iter()
+            .map(|(address, usage)| {
                 vk::DescriptorBufferBindingInfoEXT::default()
-                    .address(accel_address)
-                    .usage(vk::BufferUsageFlags::RESOURCE_DESCRIPTOR_BUFFER_EXT),
-            );
-            buffer_indices.push(3);
-            offsets.push(0);
-        }
+                    .address(*address)
+                    .usage(*usage)
+            })
+            .collect::<SmallVec<[_; 4]>>();
+        let buffer_indices = config.buffer_indices.as_slice();
+        let offsets = config.offsets.as_slice();
 
         unsafe {
             self.shared
@@ -328,8 +318,8 @@ impl Dispatcher for VulkanDispatcher {
                     vk::PipelineBindPoint::GRAPHICS,
                     self.shared.device.handles.pipeline_layout,
                     0,
-                    &buffer_indices,
-                    &offsets,
+                    buffer_indices,
+                    offsets,
                 );
 
             self.shared
@@ -341,8 +331,8 @@ impl Dispatcher for VulkanDispatcher {
                     vk::PipelineBindPoint::COMPUTE,
                     self.shared.device.handles.pipeline_layout,
                     0,
-                    &buffer_indices,
-                    &offsets,
+                    buffer_indices,
+                    offsets,
                 );
         }
 
@@ -357,8 +347,8 @@ impl Dispatcher for VulkanDispatcher {
             frame_number,
             frame_slot,
             pool: Some(pool),
-            wait_semaphores: Vec::new(),
-            signal_semaphores: Vec::new(),
+            wait_semaphores: SmallVec::new(),
+            signal_semaphores: SmallVec::new(),
             swapchain_opt: None,
             pending_timeline: Some((self.shared.timeline, frame_number)),
             swapchain_bound: false,
@@ -426,8 +416,8 @@ impl Dispatcher for VulkanDispatcher {
                 }
             }
 
-            let mut wait_infos = Vec::new();
-            let mut signal_infos = Vec::new();
+            let mut wait_infos = SmallVec::<[vk::SemaphoreSubmitInfo; 4]>::new();
+            let mut signal_infos = SmallVec::<[vk::SemaphoreSubmitInfo; 4]>::new();
             for command_buffer in command_buffers.iter() {
                 wait_infos.extend(command_buffer.wait_semaphores.iter().map(|semaphore_data| {
                     vk::SemaphoreSubmitInfo::default()
@@ -454,7 +444,7 @@ impl Dispatcher for VulkanDispatcher {
                 .map(|command_buffer| {
                     vk::CommandBufferSubmitInfo::default().command_buffer(command_buffer.command_buffer())
                 })
-                .collect::<Vec<_>>();
+                .collect::<SmallVec<[_; 4]>>();
 
             let submit_info = vk::SubmitInfo2::default()
                 .wait_semaphore_infos(&wait_infos)
@@ -524,7 +514,9 @@ impl Dispatcher for VulkanDispatcher {
                 command_buffer.return_pool();
             }
 
-            self.shared.last_submitted_frame.fetch_max(frame_number, Ordering::Release);
+            self.shared
+                .last_submitted_frame
+                .fetch_max(frame_number, Ordering::Release);
             self.shared.frame_number.fetch_max(frame_number + 1, Ordering::Relaxed);
 
             swapchain_result.map_err(types::SubmitError::Swapchain)
@@ -663,10 +655,12 @@ mod tests {
         let dispatcher = device_resources.dispatchers[0].clone();
         let buffer_pairs = (0..3)
             .map(|i| {
+                let src_name = format!("parallel_src_{i}");
+                let dst_name = format!("parallel_dst_{i}");
                 let src = device_resources
                     .resource_manager
                     .create_buffer(&BufferDesc {
-                        debug_name: Some(format!("parallel_src_{i}")),
+                        debug_name: Some(&src_name),
                         size: 4,
                         usage: BufferUsage::TransferSrc,
                         location: MemoryLocation::CpuToGpu,
@@ -676,7 +670,7 @@ mod tests {
                 let dst = device_resources
                     .resource_manager
                     .create_buffer(&BufferDesc {
-                        debug_name: Some(format!("parallel_dst_{i}")),
+                        debug_name: Some(&dst_name),
                         size: 4,
                         usage: BufferUsage::TransferDst | BufferUsage::Storage,
                         location: MemoryLocation::GpuOnly,

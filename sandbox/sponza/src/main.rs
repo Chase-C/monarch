@@ -167,18 +167,18 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
         let shader = ctx
             .resource_manager
             .create_shader(&gpu::ShaderDesc {
-                debug_name: Some("sponza_shader".to_string()),
+                debug_name: Some("sponza_shader"),
                 pipeline_type: gpu::PipelineType::Graphics,
                 stages: &[
                     gpu::ShaderEntry {
                         stage: gpu::ShaderStage::Vertex,
                         byte_code: include_bytes!("../shaders/bin/sponza.vert.spv"),
-                        entry_point: "main".to_string(),
+                        entry_point: "main",
                     },
                     gpu::ShaderEntry {
                         stage: gpu::ShaderStage::Fragment,
                         byte_code: include_bytes!("../shaders/bin/sponza.frag.spv"),
-                        entry_point: "main".to_string(),
+                        entry_point: "main",
                     },
                 ],
                 graphics_state: Some(gpu::GraphicsStateDesc {
@@ -336,7 +336,7 @@ fn create_depth_texture<A: gpu::Api>(
 ) -> gpu::Handle<gpu::Texture> {
     let depth_texture = resource_manager
         .create_texture(&gpu::TextureDesc {
-            debug_name: Some("depth_buffer".to_string()),
+            debug_name: Some("depth_buffer"),
             dimensions: [width, height, 1],
             format: gpu::ImageFormat::D32Float,
             usage: gpu::ImageUsage::DepthStencilAttachment,
@@ -499,7 +499,6 @@ fn render_frame<A: gpu::Api>(state: &mut AppState<A>) -> Result<(), gpu::Swapcha
     }
 
     drop(pass_renderer);
-    cmd.end_rendering().expect("Failed to end rendering");
     state
         .ctx
         .state

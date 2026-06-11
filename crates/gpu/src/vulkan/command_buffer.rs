@@ -1,5 +1,6 @@
 use ash::vk;
 use log::{debug, warn};
+use smallvec::SmallVec;
 use std::sync::Arc;
 
 use crate::{Api, CommandBuffer, types};
@@ -16,8 +17,8 @@ pub struct VulkanCommandBuffer {
     pub(crate) frame_number: u64,
     pub(crate) frame_slot: usize,
     pub(crate) pool: Option<CommandPoolEntry>,
-    pub(crate) signal_semaphores: Vec<SemaphoreData>,
-    pub(crate) wait_semaphores: Vec<SemaphoreData>,
+    pub(crate) signal_semaphores: SmallVec<[SemaphoreData; 2]>,
+    pub(crate) wait_semaphores: SmallVec<[SemaphoreData; 2]>,
     pub(crate) swapchain_opt: Option<SwapchainData>,
     /// The dispatcher timeline value this recording promised to signal.
     /// Set at begin, cleared at submit. If the buffer is dropped while this
@@ -193,7 +194,7 @@ impl CommandBuffer for VulkanCommandBuffer {
 
                 Ok(color_attachment_info(image_metadata.image_view, attachment))
             })
-            .collect::<Result<Vec<_>, types::RecordError>>()?;
+            .collect::<Result<SmallVec<[_; 4]>, types::RecordError>>()?;
 
         let mut rendering_info = vk::RenderingInfo::default()
             .color_attachments(&color_attachments)
@@ -245,18 +246,6 @@ impl CommandBuffer for VulkanCommandBuffer {
             command_buffer: self.command_buffer(),
             default_index_buffer,
         })
-    }
-
-    fn end_rendering(&mut self) -> Result<(), types::RecordError> {
-        unsafe {
-            self.dispatcher
-                .device
-                .handles
-                .device
-                .cmd_end_rendering(self.command_buffer());
-        }
-
-        Ok(())
     }
 
     fn bind_swapchain(
@@ -332,7 +321,9 @@ impl CommandBuffer for VulkanCommandBuffer {
         self.signal_semaphores.push(SemaphoreData {
             semaphore: image_rendered,
             value: 0,
-            stage_mask: vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+            // Present must wait until every submitted command that touched the
+            // swapchain image is complete, including compute or transfer work.
+            stage_mask: vk::PipelineStageFlags2::ALL_COMMANDS,
         });
 
         Ok(image)
@@ -342,9 +333,15 @@ impl CommandBuffer for VulkanCommandBuffer {
         &mut self,
         barrier_descs: &[types::BarrierDesc],
     ) -> Result<(), types::RecordError> {
-        let mut memory_barriers = Vec::new();
-        let mut buffer_barriers = Vec::new();
-        let mut image_barriers = Vec::new();
+        let mut memory_barriers = SmallVec::<[vk::MemoryBarrier2; 4]>::new();
+        let mut buffer_barriers = SmallVec::<[vk::BufferMemoryBarrier2; 4]>::new();
+        let mut image_barriers = SmallVec::<[vk::ImageMemoryBarrier2; 4]>::new();
+        let resources = self
+            .dispatcher
+            .device
+            .resources
+            .read()
+            .expect("resource registry lock poisoned");
 
         for barrier_desc in barrier_descs {
             match &barrier_desc.barrier_type {
@@ -352,8 +349,8 @@ impl CommandBuffer for VulkanCommandBuffer {
                     let barrier = vk::MemoryBarrier2::default()
                         .src_stage_mask(barrier_desc.src_stage.into())
                         .dst_stage_mask(barrier_desc.dst_stage.into())
-                        .src_access_mask(conversion::build_access_flags(barrier_desc.src_stage, *src_access))
-                        .dst_access_mask(conversion::build_access_flags(barrier_desc.dst_stage, *dst_access));
+                        .src_access_mask(conversion::build_src_access_flags(barrier_desc.src_stage, *src_access))
+                        .dst_access_mask(conversion::build_dst_access_flags(barrier_desc.dst_stage, *dst_access));
 
                     memory_barriers.push(barrier);
                 },
@@ -363,13 +360,6 @@ impl CommandBuffer for VulkanCommandBuffer {
                     dst_access,
                     queue_transfer,
                 } => {
-                    let resources = self
-                        .dispatcher
-                        .device
-                        .resources
-                        .read()
-                        .expect("resource registry lock poisoned");
-
                     let buffer_metadata = resources.buffers.get(buffer.data()).and_then(Option::as_ref).ok_or(
                         types::RecordError::InvalidHandle {
                             kind: types::ResourceKind::Buffer,
@@ -380,8 +370,8 @@ impl CommandBuffer for VulkanCommandBuffer {
                         .buffer(buffer_metadata.buffer)
                         .src_stage_mask(barrier_desc.src_stage.into())
                         .dst_stage_mask(barrier_desc.dst_stage.into())
-                        .src_access_mask(conversion::build_access_flags(barrier_desc.src_stage, *src_access))
-                        .dst_access_mask(conversion::build_access_flags(barrier_desc.dst_stage, *dst_access))
+                        .src_access_mask(conversion::build_src_access_flags(barrier_desc.src_stage, *src_access))
+                        .dst_access_mask(conversion::build_dst_access_flags(barrier_desc.dst_stage, *dst_access))
                         .offset(0)
                         .size(vk::WHOLE_SIZE);
 
@@ -425,21 +415,14 @@ impl CommandBuffer for VulkanCommandBuffer {
                     new_layout,
                     queue_transfer,
                 } => {
-                    let resources = self
-                        .dispatcher
-                        .device
-                        .resources
-                        .read()
-                        .expect("resource registry lock poisoned");
-
                     let image_metadata = resources.textures.get(texture.data()).and_then(Option::as_ref).ok_or(
                         types::RecordError::InvalidHandle {
                             kind: types::ResourceKind::Texture,
                         },
                     )?;
 
-                    let (src_access_mask, old_layout) = conversion::build_image_access_and_layout(*old_layout);
-                    let (dst_access_mask, new_layout) = conversion::build_image_access_and_layout(*new_layout);
+                    let (src_access_mask, old_layout) = conversion::build_src_image_access_and_layout(*old_layout);
+                    let (dst_access_mask, new_layout) = conversion::build_dst_image_access_and_layout(*new_layout);
 
                     let mut barrier = vk::ImageMemoryBarrier2::default()
                         .image(image_metadata.image)
@@ -523,7 +506,7 @@ impl CommandBuffer for VulkanCommandBuffer {
                     .dst_offset(region.dst_offset)
                     .size(region.size)
             })
-            .collect::<Vec<_>>();
+            .collect::<SmallVec<[_; 8]>>();
 
         let resources = &self
             .dispatcher
@@ -617,7 +600,7 @@ impl CommandBuffer for VulkanCommandBuffer {
                         z: region.image_offset.depth,
                     })
             })
-            .collect::<Vec<_>>();
+            .collect::<SmallVec<[_; 8]>>();
 
         match upload_desc.direction {
             types::TextureCopyDirection::BufferToTexture => {
@@ -851,7 +834,7 @@ mod tests {
         ];
         let staging = rm
             .create_buffer(&BufferDesc {
-                debug_name: Some("round_trip_staging".to_string()),
+                debug_name: Some("round_trip_staging"),
                 size: pixels.len(),
                 usage: BufferUsage::TransferSrc,
                 location: MemoryLocation::CpuToGpu,
@@ -860,7 +843,7 @@ mod tests {
             .expect("create staging buffer");
         let readback = rm
             .create_buffer(&BufferDesc {
-                debug_name: Some("round_trip_readback".to_string()),
+                debug_name: Some("round_trip_readback"),
                 size: pixels.len(),
                 usage: BufferUsage::TransferDst,
                 location: MemoryLocation::GpuToCpu,
@@ -869,7 +852,7 @@ mod tests {
             .expect("create readback buffer");
         let texture = rm
             .create_texture(&TextureDesc {
-                debug_name: Some("round_trip_texture".to_string()),
+                debug_name: Some("round_trip_texture"),
                 dimension: TextureDimension::D2,
                 dimensions: [2, 2, 1],
                 mip_levels: 1,

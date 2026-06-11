@@ -193,6 +193,22 @@ pub fn initialize<G: GpuState>(
 // Pure functions
 // ---------------------------------------------------------------------------
 
+pub(crate) fn resolve_extent(
+    requested: Extent2D<u32>,
+    min: Extent2D<u32>,
+    max: Extent2D<u32>,
+    current: Extent2D<u32>,
+) -> Extent2D<u32> {
+    if current.width != u32::MAX {
+        current
+    } else {
+        Extent2D {
+            width: requested.width.max(min.width).min(max.width),
+            height: requested.height.max(min.height).min(max.height),
+        }
+    }
+}
+
 /// Resolve user swapchain preferences against surface capabilities.
 ///
 /// Pure function, unit-testable without a live GPU.
@@ -234,20 +250,13 @@ pub fn resolve_swapchain_config(
             .min(surface.max_image_count)
     };
 
-    // Extent: clamp to surface min/max
-    let clamped_extent = Extent2D {
-        width: extent.width.max(surface.min_extent.width).min(surface.max_extent.width),
-        height: extent
-            .height
-            .max(surface.min_extent.height)
-            .min(surface.max_extent.height),
-    };
+    let resolved_extent = resolve_extent(extent, surface.min_extent, surface.max_extent, surface.current_extent);
 
     Ok(ResolvedSwapchainConfig {
         format: config.format,
         present_mode,
         image_count,
-        extent: clamped_extent,
+        extent: resolved_extent,
         usage: config.usage,
     })
 }
@@ -440,8 +449,8 @@ mod tests {
                 height: 4096,
             },
             current_extent: Extent2D {
-                width: 800,
-                height: 600,
+                width: u32::MAX,
+                height: u32::MAX,
             },
         }
     }
@@ -581,6 +590,27 @@ mod tests {
         let resolved = result.unwrap();
         assert_eq!(resolved.extent.width, 4096);
         assert_eq!(resolved.extent.height, 4096);
+    }
+
+    #[test]
+    fn resolve_fixed_current_extent_overrides_requested_extent() {
+        let mut surface = test_surface();
+        surface.current_extent = Extent2D {
+            width: 1024,
+            height: 768,
+        };
+
+        let result = resolve_swapchain_config(
+            &default_sc_config(),
+            &surface,
+            Extent2D {
+                width: 8000,
+                height: 8000,
+            },
+        );
+        let resolved = result.unwrap();
+        assert_eq!(resolved.extent.width, 1024);
+        assert_eq!(resolved.extent.height, 768);
     }
 
     #[test]

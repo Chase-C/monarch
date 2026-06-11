@@ -1,6 +1,5 @@
 use crate::{
     Api,
-    gpu::Swapchain,
     types::{
         primitives::Extent2D,
         rendering::{ImageFormat, ImageUsage},
@@ -96,26 +95,20 @@ impl<A: Api> SwapchainCreateDesc<A> {
             old_swapchain: None,
         }
     }
-}
 
-/// Optional presentation target for command-buffer creation.
-///
-/// The current public dispatcher API begins command buffers without a descriptor
-/// and associates presentation later with
-/// [`CommandBuffer::bind_swapchain`](crate::gpu::CommandBuffer::bind_swapchain).
-/// This descriptor is retained for backend code that still benefits from naming
-/// an optional swapchain alongside command-buffer setup.
-pub struct CommandBufferDesc<T: Swapchain> {
-    /// Swapchain to acquire an image from, if command-buffer creation is coupled
-    /// to presentation in a backend path.
-    pub swapchain: Option<T>,
-}
+    pub fn with_extent(
+        mut self,
+        extent: Extent2D<u32>,
+    ) -> Self {
+        self.extent = extent;
+        self
+    }
 
-impl<T> Default for CommandBufferDesc<T>
-where
-    T: Swapchain,
-{
-    fn default() -> Self {
-        Self { swapchain: None }
+    pub fn with_image_count(
+        mut self,
+        image_count: u32,
+    ) -> Self {
+        self.image_count = image_count;
+        self
     }
 }

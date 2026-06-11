@@ -117,20 +117,6 @@ bitflags! {
     }
 }
 
-/// Memory layout states for textures during rendering operations
-///
-/// Textures must transition between layouts for optimal access patterns.
-/// The GPU automatically handles layout transitions during render passes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TextureLayout {
-    /// Undefined layout (initial state, transition required)
-    Undefined,
-    /// Optimal for presentation or color attachment access
-    RenderTarget,
-    /// Optimal for depth/stencil attachment access
-    DepthStencil,
-}
-
 /// Operations to perform when loading attachment data at render pass start
 ///
 /// Controls how existing data in render targets is handled when beginning rendering.
@@ -492,7 +478,9 @@ pub struct Viewport {
 /// Used to optimize rendering by limiting work to specific screen regions.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DrawArea {
-    /// Expected number of draw calls in this area (used for optimization hints)
+    /// Number of draw instances covered by this render area. The Vulkan backend
+    /// currently uses explicit draw-command counts instead; this is retained as
+    /// frontend metadata for higher-level batching.
     pub draw_count: u32,
     /// Optional render area bounds to limit rendering work (pixels outside are undefined)
     pub bounds: Option<Rect2D<i32, u32>>,

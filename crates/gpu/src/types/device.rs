@@ -209,7 +209,7 @@ impl<'a> Default for InstanceCreateDesc<'a> {
             application_name: "Monarch Application",
             application_version: 1,
             raw_display_handle: None,
-            enable_validation: true,
+            enable_validation: cfg!(debug_assertions),
         }
     }
 }

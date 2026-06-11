@@ -152,7 +152,7 @@ impl gpu::ResourceManager for MockResourceManager {
         unimplemented!()
     }
     fn buffer_gpu_ptr(
-        &mut self,
+        &self,
         _: gpu::Handle<gpu::Buffer>,
     ) -> Result<u64, gpu::ResourceError> {
         unimplemented!()
@@ -197,9 +197,6 @@ impl gpu::CommandBuffer for MockCommandBuffer {
         &mut self,
         _: gpu::PassRendererDesc,
     ) -> Result<Self::PassRenderer<'_>, gpu::RecordError> {
-        unimplemented!()
-    }
-    fn end_rendering(&mut self) -> Result<(), gpu::RecordError> {
         unimplemented!()
     }
     fn bind_swapchain(
