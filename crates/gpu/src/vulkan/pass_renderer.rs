@@ -2,11 +2,11 @@ use std::error::Error;
 
 use ash::vk;
 
-use super::{VulkanApi, instance::DeviceShared};
+use super::{VulkanApi, instance::DeviceContext};
 use crate::{gpu::PassRenderer, types};
 
 pub struct VulkanPassRenderer<'cmd> {
-    pub(crate) context: &'cmd DeviceShared,
+    pub(crate) context: &'cmd DeviceContext,
     pub(crate) command_buffer: vk::CommandBuffer,
     pub(crate) default_index_buffer: types::Handle<types::Buffer>,
 }

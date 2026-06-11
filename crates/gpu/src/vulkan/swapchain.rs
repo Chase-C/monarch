@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, RwLock, atomic},
 };
 
-use super::{VulkanApi, instance::DeviceShared, surface::SurfaceShared};
+use super::{VulkanApi, instance::DeviceContext, surface::SurfaceShared};
 use crate::{gpu::Swapchain, types};
 
 #[derive(Clone)]
@@ -16,7 +16,7 @@ pub struct VulkanSwapchain {
 }
 
 pub(crate) struct SwapchainShared {
-    pub(crate) device: Arc<DeviceShared>,
+    pub(crate) device: Arc<DeviceContext>,
     pub(crate) _surface: Arc<SurfaceShared>,
     pub(crate) swapchain_loader: swapchain::Device,
     pub(crate) swapchain: vk::SwapchainKHR,

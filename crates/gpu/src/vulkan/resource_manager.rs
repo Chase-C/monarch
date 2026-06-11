@@ -8,7 +8,7 @@ use crate::{allocate, gpu::ResourceManager, types};
 
 use super::{
     VulkanApi,
-    instance::DeviceShared,
+    instance::DeviceContext,
     metadata::{BufferMetadata, SamplerMetadata, SemaphoreMetadata, ShaderMetadata, TextureMetadata},
 };
 
@@ -16,7 +16,7 @@ use super::{
 /// Accesses allocator and descriptors through the DeviceContext.
 #[derive(Clone)]
 pub struct VulkanResourceManager {
-    pub(crate) device: Arc<DeviceShared>,
+    pub(crate) device: Arc<DeviceContext>,
 }
 
 impl ResourceManager for VulkanResourceManager {
@@ -685,128 +685,3 @@ impl VulkanResourceManager {
         Ok(types::Handle::new(key))
     }
 }
-
-/*
-impl ResourceManagerShared {
-    #[allow(dead_code)]
-    fn _create_temp_buffer(
-        &mut self,
-        _bytes: u32,
-    ) -> Result<temp_allocator::TempBuffer, Box<dyn Error>> {
-        todo!()
-        let block_size = self.temp_allocators[1].block_size as u64;
-        self.temp_allocators[1].allocate(
-            bytes,
-            256,
-            || {
-                let buffer_create_info = vk::BufferCreateInfo::builder()
-                    .size(block_size)
-                    .usage(types::BufferUsage::TransferSrc.into())
-                    .sharing_mode(vk::SharingMode::EXCLUSIVE);
-
-                let buffer = unsafe {
-                    self.device.create_buffer(&buffer_create_info, None)?
-                };
-
-                let allocation = self.device.allocator.allocate(allocate::AllocationCreateDesc {
-                    name:     &"Monarch Temp Buffer",
-                    location: types::MemoryLocation::CpuToGpu.into(),
-                    layout:   allocate::MemoryLayout::Linear,
-                    scheme:   allocate::AllocationScheme::ManagedBuffer(buffer),
-                })?;
-
-                unsafe {
-                    self.device.bind_buffer_memory(
-                        buffer,
-                        allocation.memory().device_memory,
-                        allocation.offset() as _,
-                    )?
-                };
-
-                let size      = allocation.size() as u64;
-                let vk_buffer = VkBuffer { buffer, allocation: Some(allocation), size };
-                let data      = vk_buffer.allocation.as_ref().unwrap().mapped_slab().ok_or("Buffer is not mappable")?;
-                let key       = self.resources.write().unwrap().buffers.insert(vk_buffer);
-
-                Ok(temp_allocator::MemoryBlock {
-                    buffer: types::Handle::new(key),
-                    data,
-                })
-            },
-        )
-    }
-        */
-
-/*
-    fn upload_texture(
-        &mut self,
-        upload_desc: &types::TextureUploadDesc,
-    ) -> Result<(), Box<dyn Error>> {
-        // Access texture metadata for any operations needed
-        let _texture_metadata = self.dispatcher.device.resources.textures
-            .get(&(upload_desc.texture.data() as [u64; 2])[0])
-            .ok_or("Unable to find texture for upload")?;
-
-        /*
-        let staging_buffer = self.create_buffer(&types::BufferDesc {
-            _debug_name: Some("Staging Buffer".into()),
-            size:       upload_desc.data.len() as _,
-            usage:      types::BufferUsage::TransferSrc,
-            location:   types::MemoryLocation::CpuToGpu,
-        })?;
-
-        let staging_buffer = resources.buffers.get(staging_buffer.key).unwrap();
-
-        if let Some(staging_ptr) = staging_buffer.allocation.as_ref().and_then(|alloc| alloc.mapped_ptr()) {
-            unsafe {
-                std::ptr::copy_nonoverlapping(
-                    data.as_ptr(),
-                    staging_ptr.as_ptr(),
-                    data.len(),
-                );
-            }
-        } else {
-            return Err("Buffer is not mappable".into());
-        }
-        */
-
-        //let mut command_buffer = self.begin_single_time_commands()?;
-
-        let mut barrier = vk::ImageMemoryBarrier::default()
-            .image(texture.image)
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask: vk::ImageAspectFlags::COLOR,
-                base_mip_level: 0,
-                level_count: 1,
-                base_array_layer: 0,
-                layer_count: 1,
-            });
-
-        barrier = barrier
-            .src_access_mask(vk::AccessFlags::empty())
-            .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)
-            .old_layout(vk::ImageLayout::UNDEFINED)
-            .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL);
-
-        unsafe {
-            self.dispatcher.device.device.cmd_pipeline_barrier(
-                command_buffer,
-                vk::PipelineStageFlags::TOP_OF_PIPE,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[barrier.build()],
-            );
-        }
-
-        let mut region = vk::BufferImageCopy::default()
-            .buffer_offset(0)
-            .buffer_row_length(0)
-            .buffer_image_height(0)
-            .image_subresource(vk::ImageSub);
-    }
-}
-    */

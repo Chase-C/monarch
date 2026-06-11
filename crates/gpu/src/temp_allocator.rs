@@ -10,7 +10,7 @@ use crate::{
         AllocationCreateDesc, AllocationScheme, Allocator, MemoryLayout, MemoryLocation, allocation::MappedAllocation,
     },
     types,
-    vulkan::{allocate::VulkanAllocator, instance::DeviceShared, metadata::BufferMetadata},
+    vulkan::{allocate::VulkanAllocator, instance::DeviceContext, metadata::BufferMetadata},
 };
 
 use ash::vk;
@@ -33,14 +33,14 @@ pub(crate) struct TempAllocator {
     pub(crate) block_size: u32,
     pub(crate) byte_offset: u32,
     pub(crate) alignment: u32,
-    pub(crate) device: Arc<DeviceShared>,
+    pub(crate) device: Arc<DeviceContext>,
     pub(crate) allocator: Arc<std::sync::RwLock<Allocator<VulkanAllocator>>>,
 }
 
 impl TempAllocator {
     pub(crate) fn new(
         block_size: u32,
-        device: Arc<DeviceShared>,
+        device: Arc<DeviceContext>,
         allocator: Arc<std::sync::RwLock<Allocator<VulkanAllocator>>>,
     ) -> Result<Self, Box<dyn Error>> {
         let mut temp_allocator = Self {
@@ -64,7 +64,7 @@ impl TempAllocator {
 
     /// Creates an empty TempAllocator without initial blocks for use as dummy/replacement
     pub(crate) fn dummy(
-        device: Arc<DeviceShared>,
+        device: Arc<DeviceContext>,
         allocator: Arc<std::sync::RwLock<Allocator<VulkanAllocator>>>,
     ) -> Self {
         Self {

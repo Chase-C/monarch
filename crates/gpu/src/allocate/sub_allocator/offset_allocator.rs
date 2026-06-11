@@ -1,6 +1,7 @@
 // Rust port of Sebastian Aaltonen's OffsetAllocator
 // Original: (C) Sebastian Aaltonen 2023, MIT License
 
+use crate::allocate::small_float::SmallFloat;
 use log::debug;
 use std::fmt;
 use thiserror::Error;
@@ -9,12 +10,9 @@ mod config {
     /// Config values for small_float representation
     pub const MANTISSA_BITS: u32 = 3;
     pub const MANTISSA_VALUE: u32 = 1 << MANTISSA_BITS;
-    pub const MANTISSA_MASK: u32 = MANTISSA_VALUE - 1;
 
     /// Number of top-level bins (covers large size ranges)
     pub const NUM_TOP_BINS: usize = 32;
-    /// Number of leaf bins per top bin (fine-grained size categorization)
-    pub const BINS_PER_LEAF: u32 = 8;
     /// Bit shift to extract top bin index from combined bin index
     pub const TOP_BINS_INDEX_SHIFT: u32 = MANTISSA_BITS;
     /// Bit mask to extract leaf bin index from combined bin index
@@ -116,79 +114,6 @@ pub enum OffsetAllocError {
     /// Invalid allocation size (typically 0 or exceeding total capacity)
     #[error("Invalid allocation size: {requested_size} bytes (max: {max_size} bytes)")]
     InvalidSize { requested_size: u32, max_size: u32 },
-}
-
-/// Small-float conversion utilities.
-///
-/// Bin sizes follow a floating-point distribution (exponent + mantissa)
-/// providing piecewise linear log approximation. This ensures that for
-/// each size class, the average overhead percentage stays constant.
-mod small_float {
-    use super::*;
-
-    /// Convert a size to a bin index, rounding up.
-    /// Used when allocating to find the minimum bin that fits.
-    pub fn uint_to_float_round_up(size: u32) -> u32 {
-        let mut exp = 0u32;
-        let mut mantissa;
-
-        if size < config::MANTISSA_VALUE {
-            // Denormalized: 0..(MANTISSA_VALUE-1)
-            mantissa = size;
-        } else {
-            // Normalized: Hidden high bit always 1, not stored (like IEEE float)
-            let leading_zeros = size.leading_zeros();
-            let highest_set_bit = 31 - leading_zeros;
-            let mantissa_start_bit = highest_set_bit - config::MANTISSA_BITS;
-
-            exp = mantissa_start_bit + 1;
-            mantissa = (size >> mantissa_start_bit) & config::MANTISSA_MASK;
-
-            let low_bits_mask = (1 << mantissa_start_bit) - 1;
-
-            // Round up if any low bits are set
-            if (size & low_bits_mask) != 0 {
-                mantissa += 1;
-            }
-        }
-
-        // Using + allows mantissa overflow to carry into exponent (for round up)
-        (exp << config::MANTISSA_BITS as usize) + mantissa
-    }
-
-    /// Convert a size to a bin index, rounding down.
-    /// Used when inserting free nodes to ensure bin >= actual size.
-    pub fn uint_to_float_round_down(size: u32) -> u32 {
-        let mut exp = 0u32;
-        let mantissa;
-
-        if size < config::MANTISSA_VALUE {
-            // Denormalized: 0..(MANTISSA_VALUE-1)
-            mantissa = size;
-        } else {
-            // Normalized: Hidden high bit always 1, not stored
-            let leading_zeros = size.leading_zeros();
-            let highest_set_bit = 31 - leading_zeros;
-            let mantissa_start_bit = highest_set_bit - config::MANTISSA_BITS;
-
-            exp = mantissa_start_bit + 1;
-            mantissa = (size >> mantissa_start_bit) & config::MANTISSA_MASK;
-        }
-
-        (exp << config::MANTISSA_BITS) | mantissa
-    }
-
-    /// Convert a bin index back to the minimum size for that bin.
-    pub fn float_to_uint(float_value: u32) -> u32 {
-        let exponent = float_value >> config::MANTISSA_BITS;
-        let mantissa = float_value & config::MANTISSA_MASK;
-
-        if exponent == 0 {
-            mantissa
-        } else {
-            (mantissa | config::MANTISSA_VALUE) << (exponent - 1)
-        }
-    }
 }
 
 /// Find the lowest set bit at or after `start_bit_index`.
@@ -348,7 +273,7 @@ impl OffsetAllocator {
         }
 
         // Round up to find smallest bin that can satisfy this allocation
-        let min_bin_index = small_float::uint_to_float_round_up(size);
+        let min_bin_index = SmallFloat::from_uint_round_up(size).to_bits();
         let min_top_bin_index = min_bin_index >> config::TOP_BINS_INDEX_SHIFT;
         let min_leaf_bin_index = min_bin_index & config::LEAF_BINS_INDEX_MASK;
 
@@ -531,7 +456,7 @@ impl OffsetAllocator {
             let top_bin_index = 31 - self.used_bins_top.leading_zeros();
             let leaf_bin_index = 31 - (self.used_bins[top_bin_index as usize] as u32).leading_zeros();
             let bin_index = (top_bin_index << config::TOP_BINS_INDEX_SHIFT) | leaf_bin_index;
-            largest_free_region = small_float::float_to_uint(bin_index);
+            largest_free_region = SmallFloat::from_bits(bin_index).to_uint();
             debug_assert!(self.free_storage >= largest_free_region);
         }
 
@@ -555,7 +480,7 @@ impl OffsetAllocator {
             }
 
             report.free_regions[i] = StorageReportRegion {
-                size: small_float::float_to_uint(i as u32),
+                size: SmallFloat::from_bits(i as u32).to_uint(),
                 count,
             };
         }
@@ -570,7 +495,7 @@ impl OffsetAllocator {
         data_offset: u32,
     ) -> u32 {
         // Round down to bin index to ensure bin size >= actual size
-        let bin_index = small_float::uint_to_float_round_down(size) as usize;
+        let bin_index = SmallFloat::from_uint_round_down(size).to_bits() as usize;
         let top_bin_index = bin_index >> config::TOP_BINS_INDEX_SHIFT as usize;
         let leaf_bin_index = bin_index & config::LEAF_BINS_INDEX_MASK as usize;
 
@@ -626,7 +551,7 @@ impl OffsetAllocator {
         }
         // Hard case: first node in the bin. Find and update the bin head.
         else {
-            let bin_index = small_float::uint_to_float_round_down(data_size) as usize;
+            let bin_index = SmallFloat::from_uint_round_down(data_size).to_bits() as usize;
             let top_bin_index = bin_index >> config::TOP_BINS_INDEX_SHIFT as usize;
             let leaf_bin_index = bin_index & config::LEAF_BINS_INDEX_MASK as usize;
 
@@ -661,12 +586,11 @@ impl OffsetAllocator {
         min_leaf_bin: u32,
     ) -> Option<(u32, u32)> {
         // First, check if the minimum top bin has suitable leaf bins
-        if (self.used_bins_top & (1 << min_top_bin)) != 0 {
-            if let Some(leaf_index) =
+        if (self.used_bins_top & (1 << min_top_bin)) != 0
+            && let Some(leaf_index) =
                 find_lowest_set_bit_after(self.used_bins[min_top_bin as usize] as u32, min_leaf_bin)
-            {
-                return Some((min_top_bin, leaf_index));
-            }
+        {
+            return Some((min_top_bin, leaf_index));
         }
 
         // Search higher top bins
@@ -792,9 +716,11 @@ mod tests {
 
     #[test]
     fn small_float_round_trip() {
-        // Verify small float encoding round trips correctly for small values
+        // Verify small float encoding round trips correctly for small values,
+        // going through raw bits the same way bin indices are stored
         for i in 0..8 {
-            assert_eq!(small_float::float_to_uint(small_float::uint_to_float_round_down(i)), i);
+            let bin_index = SmallFloat::from_uint_round_down(i).to_bits();
+            assert_eq!(SmallFloat::from_bits(bin_index).to_uint(), i);
         }
     }
 

@@ -5,7 +5,7 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use crate::{Api, CommandBuffer, temp_allocator, types, vulkan::instance::DeviceShared};
+use crate::{Api, CommandBuffer, temp_allocator, types, vulkan::instance::DeviceContext};
 
 use super::{
     VulkanApi, conversion,
@@ -18,7 +18,7 @@ pub struct VulkanCommandBuffer {
 }
 
 pub(crate) struct CommandBufferShared {
-    pub(crate) device: Arc<DeviceShared>,
+    pub(crate) device: Arc<DeviceContext>,
     pub(crate) buffer_index: usize,
     pub(crate) family_index: u32,
     pub(crate) command_pool: vk::CommandPool,
@@ -158,20 +158,18 @@ impl CommandBuffer for VulkanCommandBuffer {
             None
         };
 
-        if let Some(attachment_info) = attachment_info.as_ref() {
-            if let Some(handle) = desc.depth_stencil_attachment {
-                // Look up format from registry to determine if stencil is needed
-                let image_metadata = resources
-                    .textures
-                    .get(handle.data())
-                    .ok_or("Failed to find depth attachment texture")?;
+        if let Some(attachment_info) = attachment_info.as_ref()
+            && let Some(handle) = desc.depth_stencil_attachment
+        {
+            let image_metadata = resources
+                .textures
+                .get(handle.data())
+                .ok_or("Failed to find depth attachment texture")?;
 
-                let format: crate::types::ImageFormat = image_metadata.format.into();
-                rendering_info = rendering_info.depth_attachment(attachment_info);
-                // Only set stencil attachment if the format actually has stencil components
-                if format.has_stencil() {
-                    rendering_info = rendering_info.stencil_attachment(attachment_info);
-                }
+            let format: crate::types::ImageFormat = image_metadata.format.into();
+            rendering_info = rendering_info.depth_attachment(attachment_info);
+            if format.has_stencil() {
+                rendering_info = rendering_info.stencil_attachment(attachment_info);
             }
         }
 
@@ -234,7 +232,7 @@ impl CommandBuffer for VulkanCommandBuffer {
                 .cmd_pipeline_barrier2(self.shared.command_buffer, &dependency_info);
         }
 
-        let image = swapchain_image.image_handle.clone();
+        let image = swapchain_image.image_handle;
         let mut mutable_state = self
             .shared
             .mutable_state
@@ -260,140 +258,6 @@ impl CommandBuffer for VulkanCommandBuffer {
 
         Ok(image)
     }
-
-    /*
-    fn insert_barriers(
-        &self,
-        barrier_descs: &[types::BarrierDesc],
-    ) -> Result<(), Box<dyn Error>> {
-        let barriers = barrier_descs.iter().map(|barrier_desc| {
-            let src_stage: vk::PipelineStageFlags2 = barrier_desc.src_stage.into();
-            let dst_stage: vk::PipelineStageFlags2 = barrier_desc.dst_stage.into();
-
-            let src_access_mask = {
-                let mut access_mask = vk::AccessFlags2::empty();
-
-                if barrier_desc.src_stage.contains(types::BarrierStage::Transfer) {
-                    access_mask |= vk::AccessFlags2::TRANSFER_WRITE;
-                }
-
-                if barrier_desc.src_stage.contains(types::BarrierStage::ComputeShader)
-                    || barrier_desc.src_stage.contains(types::BarrierStage::VertexShader)
-                    || barrier_desc.src_stage.contains(types::BarrierStage::FragmentShader)
-                    || barrier_desc.src_stage.contains(types::BarrierStage::MeshShader)
-                    || barrier_desc.src_stage.contains(types::BarrierStage::TaskShader)
-                    || barrier_desc.src_stage.contains(types::BarrierStage::RayTracing)
-                {
-                    access_mask |= vk::AccessFlags2::SHADER_WRITE;
-                }
-
-                if barrier_desc.src_stage.contains(types::BarrierStage::ColorOut) {
-                    access_mask |= vk::AccessFlags2::COLOR_ATTACHMENT_WRITE;
-                }
-
-                if barrier_desc.src_stage.contains(types::BarrierStage::FragmentTests) {
-                    access_mask |= vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE;
-                }
-
-                if barrier_desc.src_stage.contains(types::BarrierStage::Host) {
-                    access_mask |= vk::AccessFlags2::HOST_WRITE;
-                }
-
-                if barrier_desc.src_stage.contains(types::BarrierStage::AllCommands)
-                    || barrier_desc.src_stage.contains(types::BarrierStage::PreRaster)
-                    || barrier_desc.src_stage.contains(types::BarrierStage::AllGraphics)
-                {
-                    access_mask |= vk::AccessFlags2::MEMORY_WRITE;
-                }
-
-                access_mask
-            };
-
-            let dst_access_mask = {
-                let mut access_mask = vk::AccessFlags2::empty();
-
-                if barrier_desc.dst_stage.contains(types::BarrierStage::Transfer) {
-                    access_mask |= vk::AccessFlags2::TRANSFER_READ;
-                }
-
-                if barrier_desc.dst_stage.contains(types::BarrierStage::ComputeShader)
-                    || barrier_desc.dst_stage.contains(types::BarrierStage::VertexShader)
-                    || barrier_desc.dst_stage.contains(types::BarrierStage::FragmentShader)
-                    || barrier_desc.dst_stage.contains(types::BarrierStage::MeshShader)
-                    || barrier_desc.dst_stage.contains(types::BarrierStage::TaskShader)
-                    || barrier_desc.dst_stage.contains(types::BarrierStage::RayTracing)
-                {
-                    access_mask |= vk::AccessFlags2::SHADER_READ
-                        | vk::AccessFlags2::UNIFORM_READ
-                        | vk::AccessFlags2::INPUT_ATTACHMENT_READ;
-                }
-
-                if barrier_desc.dst_stage.contains(types::BarrierStage::VertexInput) {
-                    access_mask |= vk::AccessFlags2::VERTEX_ATTRIBUTE_READ
-                        | vk::AccessFlags2::INDEX_READ;
-                }
-
-                if barrier_desc.dst_stage.contains(types::BarrierStage::FragmentTests) {
-                    access_mask |= vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ
-                }
-
-                if barrier_desc.dst_stage.contains(types::BarrierStage::ColorOut) {
-                    access_mask |= vk::AccessFlags2::COLOR_ATTACHMENT_READ
-                        | vk::AccessFlags2::COLOR_ATTACHMENT_READ_NONCOHERENT_EXT;
-                }
-
-                if barrier_desc.dst_stage.contains(types::BarrierStage::AccelerationStruct) {
-                    access_mask |= vk::AccessFlags2::ACCELERATION_STRUCTURE_READ_KHR;
-                }
-
-                if barrier_desc.dst_stage.contains(types::BarrierStage::DrawIndirect) {
-                    access_mask |= vk::AccessFlags2::INDIRECT_COMMAND_READ;
-                }
-
-                if barrier_desc.dst_stage.contains(types::BarrierStage::Host) {
-                    access_mask |= vk::AccessFlags2::HOST_READ;
-                }
-
-                if barrier_desc.dst_stage.contains(types::BarrierStage::AllCommands)
-                    || barrier_desc.dst_stage.contains(types::BarrierStage::PreRaster)
-                    || barrier_desc.dst_stage.contains(types::BarrierStage::AllGraphics)
-                {
-                    access_mask |= vk::AccessFlags2::MEMORY_READ;
-                }
-
-                if barrier_desc.hazard_mask.contains(types::BarrierHazard::IndirectCommands) {
-                    access_mask |= vk::AccessFlags2::INDIRECT_COMMAND_READ;
-                }
-
-                if barrier_desc.hazard_mask.contains(types::BarrierHazard::Descriptors) {
-                    access_mask |= vk::AccessFlags2::DESCRIPTOR_BUFFER_READ_EXT;
-                }
-
-                if barrier_desc.hazard_mask.contains(types::BarrierHazard::DepthStencil) {
-                    access_mask |= vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ
-                        | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE;
-                }
-
-                access_mask
-            };
-
-            vk::MemoryBarrier2::default()
-                .src_stage_mask(src_stage)
-                .dst_stage_mask(dst_stage)
-                .src_access_mask(src_access_mask)
-                .dst_access_mask(dst_access_mask)
-        })
-        .collect::<Vec<_>>();
-
-        let dependency_info = vk::DependencyInfo::default().memory_barriers(&barriers);
-        unsafe {
-            self.shared.device.handles.device
-                .cmd_pipeline_barrier2(self.shared.command_buffer, &dependency_info);
-        }
-
-        Ok(())
-    }
-    */
 
     fn insert_barriers(
         &self,

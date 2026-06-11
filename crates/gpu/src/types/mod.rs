@@ -8,8 +8,6 @@ pub mod rendering;
 pub mod resources;
 pub mod shaders;
 
-// pub mod dispatch;
-
 // Re-export everything from new structure
 pub use commands::*;
 pub use device::*;

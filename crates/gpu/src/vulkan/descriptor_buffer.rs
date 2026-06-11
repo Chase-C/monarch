@@ -358,7 +358,7 @@ impl DescriptorBufferProperties {
         const MAX_IMAGES: u32 = 65536; // 2^16
         const MAX_ACCELERATION_STRUCTURES: u32 = 64;
 
-        let max_samplers = (props.max_sampler_descriptor_buffer_bindings as u32).min(MAX_SAMPLERS);
+        let max_samplers = props.max_sampler_descriptor_buffer_bindings.min(MAX_SAMPLERS);
         let num_images = props
             .max_resource_descriptor_buffer_range
             .min(MAX_IMAGES as u64)
@@ -454,7 +454,7 @@ impl DescriptorBufferProperties {
             sampled_image_size: props.sampled_image_descriptor_size,
             storage_image_size: props.storage_image_descriptor_size,
             acceleration_structure_size: props.acceleration_structure_descriptor_size,
-            offset_alignment: props.descriptor_buffer_offset_alignment as u64,
+            offset_alignment: props.descriptor_buffer_offset_alignment,
             samplers: samplers_layout,
             sampled_images: sampled_images_layout,
             storage_images: storage_images_layout,
@@ -481,7 +481,7 @@ impl DescriptorSetBuffer {
         let mut allocator = allocator.write().unwrap();
         // Use dedicated allocation to ensure correct memory type for descriptor buffers
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
-            name: "Descriptor Buffer".into(),
+            name: "Descriptor Buffer",
             location: crate::MemoryLocation::CpuToGpu,
             layout: allocate::MemoryLayout::Linear,
             scheme: allocate::AllocationScheme::DedicatedBuffer(buffer),

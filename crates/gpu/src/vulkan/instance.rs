@@ -34,7 +34,6 @@ use crate::{
 };
 
 use super::{
-    //registry::{SyncRegistry, TextureSlot},
     VulkanApi,
     allocate::VulkanAllocator,
     command_buffer::{CommandBufferMutable, CommandBufferShared, VulkanCommandBuffer},
@@ -86,8 +85,6 @@ pub(crate) struct DescriptorConfig {
 }
 
 /// Consolidated device-lifetime state. All device-related state lives here.
-/// This replaces the previous DeviceShared struct with a cleaner separation
-/// of hot-path (handles, descriptor_config) vs cold-path (resources, allocator) data.
 pub(crate) struct DeviceContext {
     /// Immutable handles for hot path (no locks needed)
     pub(crate) handles: DeviceHandles,
@@ -109,9 +106,6 @@ pub(crate) struct DeviceContext {
     #[allow(dead_code)]
     pub(crate) instance: Arc<InstanceShared>,
 }
-
-/// Type alias for backward compatibility during migration
-pub(crate) type DeviceShared = DeviceContext;
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct QueueDesc {
@@ -183,12 +177,6 @@ impl VulkanInstance {
         });
 
         extension_names.push(debug_utils::NAME.as_ptr());
-        //#[cfg(any(target_os = "macos", target_os = "ios"))]
-        //{
-        //    extension_names.push(KhrPortabilityEnumerationFn::name().as_ptr());
-        //    // Enabling this extension is a requirement when using `VK_KHR_portability_subset`
-        //    extension_names.push(KhrGetPhysicalDeviceProperties2Fn::name().as_ptr());
-        //}
 
         let create_flags = if cfg!(any(target_os = "macos", target_os = "ios")) {
             vk::InstanceCreateFlags::ENUMERATE_PORTABILITY_KHR
@@ -1270,10 +1258,10 @@ impl Drop for DeviceContext {
                         .device
                         .destroy_image_view(texture_metadata.image_view, None);
                     self.handles.device.destroy_image(texture_metadata.image, None);
-                    if let Some(allocation) = texture_metadata.allocation {
-                        if let Err(e) = allocator.free(allocation) {
-                            warn!("Failed to free texture allocation: {:?}", e);
-                        }
+                    if let Some(allocation) = texture_metadata.allocation
+                        && let Err(e) = allocator.free(allocation)
+                    {
+                        warn!("Failed to free texture allocation: {:?}", e);
                     }
                 }
             }

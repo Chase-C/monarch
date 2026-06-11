@@ -13,7 +13,7 @@ use crate::{
     vulkan::command_buffer::{SemaphoreData, VulkanCommandBuffer},
 };
 
-use super::{VulkanApi, instance::DeviceShared};
+use super::{VulkanApi, instance::DeviceContext};
 
 #[derive(Clone)]
 pub struct VulkanDispatcher {
@@ -25,7 +25,7 @@ pub(crate) const NUM_COMMAND_BUFFERS: usize = 2;
 /// State shared across dispatcher operations.
 /// Accesses allocator and descriptors through the DeviceContext.
 pub(crate) struct DispatcherShared {
-    pub(crate) device: Arc<DeviceShared>,
+    pub(crate) device: Arc<DeviceContext>,
     pub(crate) frame_number: AtomicU64,
     pub(crate) timeline: vk::Semaphore,
     pub(crate) _capabilities: types::DispatchCapabilities,

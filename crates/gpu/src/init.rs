@@ -1,14 +1,13 @@
 //! GPU initialization: trait, pure functions, and the `initialize` entry point.
 
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-use std::error::Error;
 
 use crate::gpu::{Api, Instance};
 use crate::types::{
     DeviceCapabilities, DeviceDetails, DeviceExtensions, DeviceId, DeviceRejection, DeviceRejectionReason, DeviceType,
-    DispatchCapabilities, DispatcherConfig, DispatcherDesc, ExtensionPreference, Extent2D, GpuConfig, GpuInitError,
-    ImageFormat, ImageUsage, InstanceCreateDesc, PresentMode, QueueFamilyInfo, RejectionReason,
-    ResolvedSwapchainConfig, SurfaceDetails, SwapchainConfig, SwapchainCreateDesc, VariantRejection,
+    DispatchCapabilities, DispatcherConfig, ExtensionPreference, Extent2D, GpuConfig, GpuInitError, InstanceCreateDesc,
+    PresentMode, QueueFamilyInfo, ResolvedSwapchainConfig, SurfaceDetails, SwapchainConfig, SwapchainCreateDesc,
+    VariantRejection,
 };
 
 // ---------------------------------------------------------------------------
@@ -342,7 +341,7 @@ pub fn select_device(
 
         // Rank by device type
         let rank = device_type_rank(device.device_type);
-        if best.map_or(true, |(_, best_rank)| rank > best_rank) {
+        if best.is_none_or(|(_, best_rank)| rank > best_rank) {
             best = Some((i, rank));
         }
     }
@@ -384,6 +383,7 @@ fn device_type_rank(device_type: DeviceType) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::{ImageFormat, ImageUsage};
 
     // -- resolve_swapchain_config tests --
 
