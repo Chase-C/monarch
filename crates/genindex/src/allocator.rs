@@ -9,7 +9,7 @@ const FREE_LIST_END: u32 = u32::MAX;
 #[derive(Clone)]
 struct Slot {
     /// Current generation for this slot. 0 = never allocated.
-    gen: u8,
+    generation: u8,
     /// If occupied: unused. If free: index of next free slot (or FREE_LIST_END).
     next_free: u32,
     /// Whether this slot is currently occupied.
@@ -19,7 +19,7 @@ struct Slot {
 impl Default for Slot {
     fn default() -> Self {
         Self {
-            gen: 0,
+            generation: 0,
             next_free: FREE_LIST_END,
             occupied: false,
         }
@@ -96,14 +96,14 @@ impl GenAllocator {
             self.free_head = slot.next_free;
             slot.occupied = true;
             self.len += 1;
-            GenIndex::new(idx as u32, slot.gen)
+            GenIndex::new(idx as u32, slot.generation)
         } else {
             // Allocate new slot
             let idx = self.slots.len();
             assert!(idx <= MAX_INDEX as usize, "allocator capacity exceeded");
 
             self.slots.push(Slot {
-                gen: 1, // Start at generation 1 (0 = invalid)
+                generation: 1, // Start at generation 1 (0 = invalid)
                 next_free: FREE_LIST_END,
                 occupied: true,
             });
@@ -123,13 +123,17 @@ impl GenAllocator {
         }
 
         let slot = &mut self.slots[idx];
-        if !slot.occupied || slot.gen != index.generation() {
+        if !slot.occupied || slot.generation != index.generation() {
             return false;
         }
 
         slot.occupied = false;
         // Bump generation, wrapping 255 → 1 (skip 0)
-        slot.gen = if slot.gen == 255 { 1 } else { slot.gen + 1 };
+        slot.generation = if slot.generation == 255 {
+            1
+        } else {
+            slot.generation + 1
+        };
         slot.next_free = self.free_head;
         self.free_head = idx as u32;
         self.len -= 1;
@@ -144,7 +148,7 @@ impl GenAllocator {
             return false;
         }
         let slot = &self.slots[idx];
-        slot.occupied && slot.gen == index.generation()
+        slot.occupied && slot.generation == index.generation()
     }
 
     /// Returns the number of live allocations.
@@ -177,7 +181,11 @@ impl GenAllocator {
         for (i, slot) in self.slots.iter_mut().enumerate() {
             if slot.occupied {
                 // Bump generation for occupied slots
-                slot.gen = if slot.gen == 255 { 1 } else { slot.gen + 1 };
+                slot.generation = if slot.generation == 255 {
+                    1
+                } else {
+                    slot.generation + 1
+                };
             }
             slot.occupied = false;
             slot.next_free = if i + 1 < slot_count {
