@@ -46,7 +46,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let device_details = instance
                 .enumerate_devices(Some(&surface))
                 .expect("Failed to enumerate devices");
-            let device_id = device_details.iter().next().map(|details| details.device_id);
+            let selected = device_details.first().expect("No suitable device");
 
             let monarch_gpu::DeviceResources {
                 mut resource_manager,
@@ -54,16 +54,16 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 ..
             } = instance
                 .create_device(monarch_gpu::DeviceCreateDesc {
-                    device_id: device_id.unwrap(),
+                    device_id: selected.device_id,
                     dispatcher_descs: &[monarch_gpu::DispatcherDesc {
                         capabilities: monarch_gpu::DispatchCapabilities::Graphics
                             | monarch_gpu::DispatchCapabilities::Present,
                         priority: monarch_gpu::Priority::Medium,
                     }],
+                    queue_families: Some(&selected.queue_families),
                     extensions: monarch_gpu::DeviceExtensions {
                         mesh_shaders: monarch_gpu::ExtensionPreference::Required,
                     },
-                    ..Default::default()
                 })
                 .expect("Failed to create device");
 

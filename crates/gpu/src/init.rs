@@ -144,6 +144,7 @@ pub fn initialize<G: GpuState>(
         .create_device(crate::types::DeviceCreateDesc {
             device_id: selected.device_id,
             dispatcher_descs: &descs[variant].dispatchers,
+            queue_families: Some(&selected.queue_families),
             extensions: config.extensions.clone(),
         })
         .map_err(GpuInitError::DeviceCreation)?;
@@ -251,6 +252,12 @@ pub fn resolve_swapchain_config(
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct QueueSlot {
+    pub(crate) family: u32,
+    pub(crate) queue_index: u32,
+}
+
 /// Check whether a device's queue families can satisfy a set of dispatcher
 /// requirements, respecting queue count limits.
 ///
@@ -259,8 +266,27 @@ pub fn can_satisfy_dispatchers(
     queue_families: &[QueueFamilyInfo],
     requirements: &[DispatchCapabilities],
 ) -> bool {
+    assign_dispatcher_queues(queue_families, requirements).is_some()
+}
+
+/// Assign each dispatcher requirement a concrete queue, or `None` if the
+/// queue families cannot satisfy every requirement at once.
+///
+/// The returned vector is index-aligned with `requirements`. Queue indices
+/// are allocated densely per family (0, 1, ...) in requirements order, so
+/// every `(family, queue_index)` pair is unique and below the family's
+/// `queue_count`.
+/// Requirements containing `Present` only match families with
+/// `supports_present`.
+///
+/// Uses backtracking search. Pure function, unit-testable without a live GPU.
+pub fn assign_dispatcher_queues(
+    queue_families: &[QueueFamilyInfo],
+    requirements: &[DispatchCapabilities],
+) -> Option<Vec<QueueSlot>> {
     let mut usage = vec![0u32; queue_families.len()];
-    backtrack_assign(queue_families, requirements, 0, &mut usage)
+    let mut assignment = Vec::with_capacity(requirements.len());
+    backtrack_assign(queue_families, requirements, 0, &mut usage, &mut assignment).then_some(assignment)
 }
 
 fn backtrack_assign(
@@ -268,6 +294,7 @@ fn backtrack_assign(
     requirements: &[DispatchCapabilities],
     dispatcher_idx: usize,
     usage: &mut [u32],
+    assignment: &mut Vec<QueueSlot>,
 ) -> bool {
     if dispatcher_idx >= requirements.len() {
         return true;
@@ -291,10 +318,16 @@ fn backtrack_assign(
             continue;
         }
 
+        let queue_index = usage[fi];
         usage[fi] += 1;
-        if backtrack_assign(families, requirements, dispatcher_idx + 1, usage) {
+        assignment.push(QueueSlot {
+            family: fi as u32,
+            queue_index,
+        });
+        if backtrack_assign(families, requirements, dispatcher_idx + 1, usage, assignment) {
             return true;
         }
+        assignment.pop();
         usage[fi] -= 1;
     }
 
@@ -590,6 +623,54 @@ mod tests {
     }
 
     #[test]
+    fn assigns_single_dispatcher_to_first_matching_queue() {
+        let families = [QueueFamilyInfo {
+            capabilities: DispatchCapabilities::Graphics | DispatchCapabilities::Compute,
+            queue_count: 1,
+            supports_present: true,
+        }];
+
+        let assignment = assign_dispatcher_queues(&families, &[DispatchCapabilities::Graphics]).unwrap();
+
+        assert_eq!(
+            assignment,
+            vec![QueueSlot {
+                family: 0,
+                queue_index: 0
+            }]
+        );
+    }
+
+    // Regression: the old greedy assigner could land two dispatchers on the
+    // same (family, queue_index) — the same vk::Queue, a data race under
+    // unsynchronized submit.
+    #[test]
+    fn identical_dispatchers_get_distinct_queues() {
+        let families = [QueueFamilyInfo {
+            capabilities: DispatchCapabilities::Graphics | DispatchCapabilities::Compute,
+            queue_count: 2,
+            supports_present: true,
+        }];
+        let requirements = [DispatchCapabilities::Graphics, DispatchCapabilities::Graphics];
+
+        let assignment = assign_dispatcher_queues(&families, &requirements).unwrap();
+
+        assert_eq!(
+            assignment,
+            vec![
+                QueueSlot {
+                    family: 0,
+                    queue_index: 0
+                },
+                QueueSlot {
+                    family: 0,
+                    queue_index: 1
+                }
+            ]
+        );
+    }
+
+    #[test]
     fn two_dispatchers_two_families() {
         let families = [
             QueueFamilyInfo {
@@ -603,13 +684,27 @@ mod tests {
                 supports_present: false,
             },
         ];
-        assert!(can_satisfy_dispatchers(
-            &families,
-            &[
-                DispatchCapabilities::Graphics | DispatchCapabilities::Present,
-                DispatchCapabilities::Transfer,
-            ],
-        ));
+        let requirements = [
+            DispatchCapabilities::Graphics | DispatchCapabilities::Present,
+            DispatchCapabilities::Transfer,
+        ];
+
+        let assignment = assign_dispatcher_queues(&families, &requirements).unwrap();
+
+        assert!(can_satisfy_dispatchers(&families, &requirements));
+        assert_eq!(
+            assignment,
+            vec![
+                QueueSlot {
+                    family: 0,
+                    queue_index: 0
+                },
+                QueueSlot {
+                    family: 1,
+                    queue_index: 0
+                }
+            ]
+        );
     }
 
     #[test]
@@ -621,13 +716,27 @@ mod tests {
             queue_count: 2,
             supports_present: true,
         }];
-        assert!(can_satisfy_dispatchers(
-            &families,
-            &[
-                DispatchCapabilities::Graphics | DispatchCapabilities::Present,
-                DispatchCapabilities::Transfer,
-            ],
-        ));
+        let requirements = [
+            DispatchCapabilities::Graphics | DispatchCapabilities::Present,
+            DispatchCapabilities::Transfer,
+        ];
+
+        let assignment = assign_dispatcher_queues(&families, &requirements).unwrap();
+
+        assert!(can_satisfy_dispatchers(&families, &requirements));
+        assert_eq!(
+            assignment,
+            vec![
+                QueueSlot {
+                    family: 0,
+                    queue_index: 0
+                },
+                QueueSlot {
+                    family: 0,
+                    queue_index: 1
+                }
+            ]
+        );
     }
 
     #[test]
@@ -652,10 +761,10 @@ mod tests {
             queue_count: 1,
             supports_present: true,
         }];
-        assert!(!can_satisfy_dispatchers(
-            &families,
-            &[DispatchCapabilities::Graphics, DispatchCapabilities::Compute,],
-        ));
+        let requirements = [DispatchCapabilities::Graphics, DispatchCapabilities::Compute];
+
+        assert_eq!(assign_dispatcher_queues(&families, &requirements), None);
+        assert!(!can_satisfy_dispatchers(&families, &requirements));
     }
 
     #[test]
@@ -687,13 +796,27 @@ mod tests {
                 supports_present: false,
             },
         ];
-        assert!(can_satisfy_dispatchers(
-            &families,
-            &[
-                DispatchCapabilities::Transfer,
-                DispatchCapabilities::Graphics | DispatchCapabilities::Present,
-            ],
-        ));
+        let requirements = [
+            DispatchCapabilities::Transfer,
+            DispatchCapabilities::Graphics | DispatchCapabilities::Present,
+        ];
+
+        let assignment = assign_dispatcher_queues(&families, &requirements).unwrap();
+
+        assert!(can_satisfy_dispatchers(&families, &requirements));
+        assert_eq!(
+            assignment,
+            vec![
+                QueueSlot {
+                    family: 1,
+                    queue_index: 0
+                },
+                QueueSlot {
+                    family: 0,
+                    queue_index: 0
+                }
+            ]
+        );
     }
 
     // -- predict_capabilities tests --
@@ -703,6 +826,7 @@ mod tests {
             device_name: "Test GPU".into(),
             device_type: DeviceType::Discrete,
             device_id: 0,
+            hardware_device_id: 0,
             vendor_id: 0,
             supports_graphics: true,
             supports_compute: true,

@@ -1,6 +1,9 @@
 // Basic device identifiers and types
 
-/// Unique identifier for a GPU device within the system
+/// Enumeration index into the physical device list returned by the backend.
+///
+/// This is not the hardware model id: identical GPUs can report the same
+/// hardware device id, so device selection uses this per-enumeration index.
 pub type DeviceId = u32;
 
 /// Hardware vendor identifier (e.g., NVIDIA, AMD, Intel)

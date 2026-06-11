@@ -19,8 +19,10 @@ pub struct DeviceDetails {
     pub device_name: String,
     /// Type of graphics device (discrete GPU, integrated GPU, etc.).
     pub device_type: DeviceType,
-    /// Unique identifier for this device within the system.
+    /// Enumeration index for this device.
     pub device_id: DeviceId,
+    /// Hardware model identifier reported by the driver.
+    pub hardware_device_id: u32,
     /// Graphics vendor identifier (e.g., NVIDIA, AMD, Intel).
     pub vendor_id: VendorId,
 
@@ -165,6 +167,16 @@ pub struct DeviceCreateDesc<'a> {
     /// Descriptors of command dispatchers to create with the device.
     /// Each dispatcher will have dedicated command queues for its specified capabilities.
     pub dispatcher_descs: &'a [DispatcherDesc],
+    /// Queue family details from `enumerate_devices`, including surface present support.
+    ///
+    /// When `None`, the backend queries the families itself and assumes
+    /// graphics-capable families can present. That fallback is only suitable
+    /// for headless use — present support is per-surface, so pass `Some`
+    /// whenever rendering to a surface.
+    ///
+    /// If `Some`, the families must describe the device named by `device_id`,
+    /// including accurate `supports_present` values from surface enumeration.
+    pub queue_families: Option<&'a [QueueFamilyInfo]>,
     /// Configuration for optional renderer extensions.
     /// Controls which advanced GPU features to attempt to enable.
     pub extensions: DeviceExtensions,

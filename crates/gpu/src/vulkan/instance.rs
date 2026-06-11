@@ -26,6 +26,7 @@ use crate::{
     Api, DeviceResources, Instance,
     allocate::{Allocator, allocator::AllocatorCreateDesc},
     gpu::ResourceManager,
+    init::assign_dispatcher_queues,
     temp_allocator,
     types::*,
 };
@@ -51,8 +52,8 @@ pub struct VulkanInstance {
 pub(crate) struct InstanceShared {
     pub(crate) entry: ash::Entry,
     pub(crate) instance: ash::Instance,
-    pub(crate) debug_utils_loader: debug_utils::Instance,
-    pub(crate) debug_callback: vk::DebugUtilsMessengerEXT,
+    pub(crate) debug_utils_loader: Option<debug_utils::Instance>,
+    pub(crate) debug_callback: Option<vk::DebugUtilsMessengerEXT>,
 }
 
 /// Core device handles needed for command recording (hot path).
@@ -104,7 +105,7 @@ pub(crate) struct DeviceContext {
     pub(crate) instance: Arc<InstanceShared>,
 }
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug)]
 struct QueueDesc {
     capabilities: DispatchCapabilities,
     priority: Priority,
@@ -161,7 +162,9 @@ impl VulkanInstance {
             Vec::new()
         };
 
-        extension_names.push(debug_utils::NAME.as_ptr());
+        if create_desc.enable_validation {
+            extension_names.push(debug_utils::NAME.as_ptr());
+        }
 
         let create_flags = if cfg!(any(target_os = "macos", target_os = "ios")) {
             vk::InstanceCreateFlags::ENUMERATE_PORTABILITY_KHR
@@ -178,21 +181,26 @@ impl VulkanInstance {
         let entry = ash::Entry::linked();
         let instance = unsafe { entry.create_instance(&create_info, None)? };
 
-        let debug_info = vk::DebugUtilsMessengerCreateInfoEXT::default()
-            .message_severity(
-                vk::DebugUtilsMessageSeverityFlagsEXT::ERROR
-                    | vk::DebugUtilsMessageSeverityFlagsEXT::WARNING
-                    | vk::DebugUtilsMessageSeverityFlagsEXT::INFO,
-            )
-            .message_type(
-                vk::DebugUtilsMessageTypeFlagsEXT::GENERAL
-                    | vk::DebugUtilsMessageTypeFlagsEXT::VALIDATION
-                    | vk::DebugUtilsMessageTypeFlagsEXT::PERFORMANCE,
-            )
-            .pfn_user_callback(Some(vulkan_debug_callback));
+        let (debug_utils_loader, debug_callback) = if create_desc.enable_validation {
+            let debug_info = vk::DebugUtilsMessengerCreateInfoEXT::default()
+                .message_severity(
+                    vk::DebugUtilsMessageSeverityFlagsEXT::ERROR
+                        | vk::DebugUtilsMessageSeverityFlagsEXT::WARNING
+                        | vk::DebugUtilsMessageSeverityFlagsEXT::INFO,
+                )
+                .message_type(
+                    vk::DebugUtilsMessageTypeFlagsEXT::GENERAL
+                        | vk::DebugUtilsMessageTypeFlagsEXT::VALIDATION
+                        | vk::DebugUtilsMessageTypeFlagsEXT::PERFORMANCE,
+                )
+                .pfn_user_callback(Some(vulkan_debug_callback));
 
-        let debug_utils_loader = debug_utils::Instance::new(&entry, &instance);
-        let debug_callback = unsafe { debug_utils_loader.create_debug_utils_messenger(&debug_info, None)? };
+            let loader = debug_utils::Instance::new(&entry, &instance);
+            let callback = unsafe { loader.create_debug_utils_messenger(&debug_info, None)? };
+            (Some(loader), Some(callback))
+        } else {
+            (None, None)
+        };
 
         Ok(VulkanInstance {
             renderer: Arc::new(InstanceShared {
@@ -362,7 +370,8 @@ impl Instance for VulkanInstance {
 
         let details = physical_devices
             .iter()
-            .map(|device| unsafe {
+            .enumerate()
+            .map(|(device_index, device)| unsafe {
                 let device_properties = self.renderer.instance.get_physical_device_properties(*device);
 
                 let queue_families = self
@@ -435,32 +444,21 @@ impl Instance for VulkanInstance {
                 let queue_family_info: Vec<QueueFamilyInfo> = queue_families
                     .iter()
                     .enumerate()
-                    .map(|(idx, qf)| {
-                        let mut caps = DispatchCapabilities::None;
-                        if qf.queue_flags.contains(vk::QueueFlags::GRAPHICS) {
-                            caps |= DispatchCapabilities::Graphics;
-                        }
-                        if qf.queue_flags.contains(vk::QueueFlags::COMPUTE) {
-                            caps |= DispatchCapabilities::Compute;
-                        }
-                        if qf.queue_flags.contains(vk::QueueFlags::TRANSFER) {
-                            caps |= DispatchCapabilities::Transfer;
-                        }
-                        QueueFamilyInfo {
-                            capabilities: caps,
-                            queue_count: qf.queue_count,
-                            supports_present: surface_details
-                                .as_ref()
-                                .map(|sd| sd.present_indices.contains(&(idx as u32)))
-                                .unwrap_or(false),
-                        }
+                    .map(|(idx, qf)| QueueFamilyInfo {
+                        capabilities: qf.queue_flags.into(),
+                        queue_count: qf.queue_count,
+                        supports_present: surface_details
+                            .as_ref()
+                            .map(|sd| sd.present_indices.contains(&(idx as u32)))
+                            .unwrap_or(false),
                     })
                     .collect();
 
                 Ok(DeviceDetails {
                     device_name,
                     device_type: device_properties.device_type.into(),
-                    device_id: device_properties.device_id,
+                    device_id: device_index as DeviceId,
+                    hardware_device_id: device_properties.device_id,
                     vendor_id: device_properties.vendor_id,
 
                     supports_graphics: queue_families
@@ -493,119 +491,102 @@ impl Instance for VulkanInstance {
         let DeviceCreateDesc {
             device_id,
             dispatcher_descs,
+            queue_families,
             extensions,
         } = create_desc;
 
         let physical_devices = unsafe { self.renderer.instance.enumerate_physical_devices()? };
-
         let physical_device = physical_devices
-            .iter()
-            .find(|device| unsafe {
-                let properties = self.renderer.instance.get_physical_device_properties(**device);
-                properties.device_id == device_id
-            })
-            .unwrap_or_else(|| panic!("Could not find device with id {device_id}"));
+            .get(device_id as usize)
+            .ok_or(DeviceCreationError::InvalidDeviceId { device_id })?;
 
-        let mut queue_slots = Vec::<QueueDesc>::new();
-        let mut queue_families = 0;
-
-        unsafe {
+        let queue_family_properties = unsafe {
             self.renderer
                 .instance
                 .get_physical_device_queue_family_properties(*physical_device)
-                .iter()
-                .enumerate()
-                .for_each(|(index, info)| {
-                    queue_families = index + 1;
-                    (0..info.queue_count).for_each(|idx| {
-                        let mut capabilities: DispatchCapabilities = info.queue_flags.into();
-                        if capabilities.contains(DispatchCapabilities::Graphics) {
-                            capabilities = capabilities.union(DispatchCapabilities::Present)
-                        }
+        };
 
-                        queue_slots.push(QueueDesc {
-                            capabilities,
-                            priority: Priority::High,
-                            queue_family: index as u32,
-                            queue_index: idx,
-                        });
-                    });
-                });
+        let fallback_queue_families;
+        let queue_families = if let Some(queue_families) = queue_families {
+            // The assignment below feeds family/queue indices straight into
+            // vkCreateDevice, so families that don't describe this device are
+            // undefined behavior — caller bug, not a runtime failure.
+            assert_eq!(
+                queue_families.len(),
+                queue_family_properties.len(),
+                "queue families in DeviceCreateDesc do not match device {device_id}: family count differs"
+            );
+            for (index, (provided, actual)) in queue_families.iter().zip(&queue_family_properties).enumerate() {
+                assert_eq!(
+                    provided.queue_count, actual.queue_count,
+                    "queue family {index} in DeviceCreateDesc does not match device {device_id}: queue count differs"
+                );
+                assert_eq!(
+                    provided.capabilities,
+                    DispatchCapabilities::from(actual.queue_flags),
+                    "queue family {index} in DeviceCreateDesc does not match device {device_id}: capabilities differ"
+                );
+            }
+            // `supports_present` is per-surface and cannot be re-validated here
+            // without a surface handle; callers must pass values from
+            // `enumerate_devices` with the target surface.
+            queue_families
+        } else {
+            // Present support is per-surface and unknowable without one;
+            // assume graphics-capable families can present (headless fallback).
+            fallback_queue_families = queue_family_properties
+                .iter()
+                .map(|info| {
+                    let capabilities: DispatchCapabilities = info.queue_flags.into();
+                    QueueFamilyInfo {
+                        capabilities,
+                        queue_count: info.queue_count,
+                        supports_present: capabilities.contains(DispatchCapabilities::Graphics),
+                    }
+                })
+                .collect::<Vec<_>>();
+            &fallback_queue_families
+        };
+        let requirements = dispatcher_descs
+            .iter()
+            .map(|desc| desc.capabilities)
+            .collect::<Vec<_>>();
+        let queue_slots = assign_dispatcher_queues(queue_families, &requirements).ok_or(
+            DeviceCreationError::NoViableQueueAssignment {
+                requirements: requirements.clone(),
+            },
+        )?;
+
+        let dispatch_queues = dispatcher_descs
+            .iter()
+            .zip(queue_slots.iter())
+            .map(|(desc, slot)| {
+                if desc.capabilities.contains(DispatchCapabilities::Present) {
+                    debug_assert!(
+                        queue_families[slot.family as usize].supports_present,
+                        "Present dispatcher assigned to queue family {} without surface present support",
+                        slot.family
+                    );
+                }
+                QueueDesc {
+                    capabilities: desc.capabilities,
+                    priority: desc.priority,
+                    queue_family: slot.family,
+                    queue_index: slot.queue_index,
+                }
+            })
+            .collect::<Vec<_>>();
+
+        let mut queue_priorities = vec![Vec::<f32>::new(); queue_families.len()];
+        for queue in &dispatch_queues {
+            let priorities = &mut queue_priorities[queue.queue_family as usize];
+            // The assigner allocates queue indices densely per family, in
+            // dispatcher order, so each index lands exactly at the tail.
+            assert_eq!(priorities.len(), queue.queue_index as usize);
+            priorities.push(queue.priority.value());
         }
 
-        // More specific queue slots are sorted earlier in the array
-        // to ensure they are filled before more general ones.
-        queue_slots.sort();
-
-        let queue_descs = dispatcher_descs
-            .iter()
-            .map(|DispatcherDesc { capabilities, priority }| {
-                QueueDesc {
-                    capabilities: *capabilities,
-                    priority: *priority,
-                    queue_family: 0, // Ignored
-                    queue_index: 0,  // Ignored
-                }
-            })
-            .collect::<Vec<_>>();
-
-        let mut slot_uses = queue_slots.iter().map(|_| 0).collect::<Vec<_>>();
-        let dispatch_queues = queue_descs
-            .iter()
-            .map(|desc| {
-                let mut candidate_idx = None;
-                for (idx, slot) in queue_slots.iter_mut().enumerate() {
-                    if !slot.capabilities.contains(desc.capabilities) {
-                        continue;
-                    }
-
-                    if candidate_idx.is_none() {
-                        candidate_idx = Some(idx);
-                    } else if slot_uses[idx] < slot_uses[candidate_idx.unwrap()] {
-                        candidate_idx = Some(idx);
-                        break;
-                    }
-                }
-
-                if let Some(idx) = candidate_idx {
-                    slot_uses[idx] += 1;
-                    Ok(QueueDesc {
-                        capabilities: desc.capabilities,
-                        priority: desc.priority,
-                        queue_family: queue_slots[idx].queue_family,
-                        queue_index: queue_slots[idx].queue_index,
-                    })
-                } else {
-                    Err(DeviceCreationError::MissingQueue {
-                        capabilities: desc.capabilities,
-                    })
-                }
-            })
-            .collect::<Result<Vec<_>, DeviceCreationError>>()?;
-
-        // (Queue Family, Vec<(Queue Index, Queue Priority)>)
-        let mut queue_priorities = (0..queue_families)
-            .map(|_| Vec::<(u32, f32)>::new())
-            .collect::<Vec<_>>();
-
-        dispatch_queues.iter().for_each(|queue| {
-            let priorities = &mut queue_priorities[queue.queue_family as usize];
-            let priority = queue.priority.value();
-            let existing = priorities.iter_mut().find(|(idx, _)| *idx == queue.queue_index);
-
-            if let Some(idx_pri) = existing {
-                idx_pri.1 = idx_pri.1.max(priority);
-            } else {
-                priorities.push((queue.queue_index, priority));
-            }
-        });
-
-        let just_priorities = queue_priorities
-            .iter()
-            .map(|idx_priorities| idx_priorities.iter().map(|(_, priority)| *priority).collect::<Vec<_>>())
-            .collect::<Vec<_>>();
-
-        let queue_create_infos = just_priorities
+        let queue_create_infos = queue_priorities
             .iter()
             .enumerate()
             .filter(|(_, priorities)| !priorities.is_empty())
@@ -1143,14 +1124,9 @@ impl Instance for VulkanInstance {
         surface: &VulkanSurface,
     ) -> Result<SurfaceDetails, InstanceError> {
         let physical_devices = unsafe { self.renderer.instance.enumerate_physical_devices()? };
-
         let physical_device = physical_devices
-            .iter()
-            .find(|device| unsafe {
-                let properties = self.renderer.instance.get_physical_device_properties(**device);
-                properties.device_id == device_id
-            })
-            .unwrap_or_else(|| panic!("Could not find device with id {device_id}"));
+            .get(device_id as usize)
+            .ok_or(InstanceError::InvalidDeviceId { device_id })?;
 
         unsafe {
             let queue_families = self
@@ -1201,8 +1177,9 @@ impl Drop for InstanceShared {
     fn drop(&mut self) {
         debug!("Dropping Vulkan renderer");
         unsafe {
-            self.debug_utils_loader
-                .destroy_debug_utils_messenger(self.debug_callback, None);
+            if let (Some(loader), Some(callback)) = (&self.debug_utils_loader, self.debug_callback) {
+                loader.destroy_debug_utils_messenger(callback, None);
+            }
             self.instance.destroy_instance(None);
         }
     }

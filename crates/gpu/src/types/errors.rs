@@ -126,6 +126,8 @@ pub enum InstanceError {
     WindowSystemExtensions(#[source] vk::Result),
     #[error("surface query failed: {source}")]
     SurfaceQuery { source: vk::Result },
+    #[error("device id {device_id} is not a valid physical device enumeration index")]
+    InvalidDeviceId { device_id: crate::types::DeviceId },
     #[error("vulkan failure: {0}")]
     Vulkan(#[from] vk::Result),
 }
@@ -140,10 +142,12 @@ pub enum DeviceCreationError {
     MissingFeature { feature: String },
     #[error("multiple required device features are not supported: {features:?}")]
     MissingFeatures { features: Vec<String> },
-    #[error("unable to find a queue family satisfying dispatcher capabilities {capabilities:?}")]
-    MissingQueue {
-        capabilities: crate::types::DispatchCapabilities,
+    #[error("unable to assign unique queues to requested dispatchers: {requirements:?}")]
+    NoViableQueueAssignment {
+        requirements: Vec<crate::types::DispatchCapabilities>,
     },
+    #[error("device id {device_id} is not a valid physical device enumeration index")]
+    InvalidDeviceId { device_id: crate::types::DeviceId },
     #[error("descriptor buffer creation failed: {0}")]
     DescriptorBuffer(#[source] ResourceError),
     #[error("temporary allocator creation failed: {0}")]
