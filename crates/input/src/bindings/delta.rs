@@ -1,9 +1,9 @@
 use std::time::Duration;
 
-use super::BindingOptions;
 use super::axis::{Axis, SignalValue, scale_to_magnitude};
 use super::axis1d::{AxisBinding1D, AxisBindingRuntime1D};
 use super::axis2d::{AxisBinding2D, AxisBindingRuntime2D};
+use super::{BindingOptions, BindingRuntimeInfo, SampleBinding};
 use crate::bindings::curve::AxisCurve;
 use crate::event::{InputEvent, InputEventKind};
 use crate::state::InputState;
@@ -328,8 +328,8 @@ impl From<DeltaBinding1D> for DeltaBindingRuntime1D {
     }
 }
 
-impl DeltaBindingRuntime1D {
-    pub(crate) fn sample(
+impl SampleBinding for DeltaBindingRuntime1D {
+    fn sample(
         &mut self,
         state: &InputState,
     ) {
@@ -339,12 +339,18 @@ impl DeltaBindingRuntime1D {
             DeltaRuntimeKind1D::Integrated(runtime) => runtime.sample(state),
         }
     }
-    pub(crate) fn value(&self) -> &DeltaOptions1D {
-        &self.value
-    }
-    pub(crate) fn priority(&self) -> i32 {
+}
+
+impl BindingRuntimeInfo for DeltaBindingRuntime1D {
+    fn priority(&self) -> i32 {
         self.options.priority_value()
     }
+    fn threshold(&self) -> f32 {
+        self.value.threshold_value()
+    }
+}
+
+impl DeltaBindingRuntime1D {
     pub(crate) fn resolve(
         &self,
         delta: &DeltaFrame,
@@ -466,8 +472,8 @@ impl From<DeltaBinding2D> for DeltaBindingRuntime2D {
     }
 }
 
-impl DeltaBindingRuntime2D {
-    pub(crate) fn sample(
+impl SampleBinding for DeltaBindingRuntime2D {
+    fn sample(
         &mut self,
         state: &InputState,
     ) {
@@ -477,12 +483,18 @@ impl DeltaBindingRuntime2D {
             DeltaRuntimeKind2D::Integrated(runtime) => runtime.sample(state),
         }
     }
-    pub(crate) fn value(&self) -> &DeltaOptions2D {
-        &self.value
-    }
-    pub(crate) fn priority(&self) -> i32 {
+}
+
+impl BindingRuntimeInfo for DeltaBindingRuntime2D {
+    fn priority(&self) -> i32 {
         self.options.priority_value()
     }
+    fn threshold(&self) -> f32 {
+        self.value.threshold_value()
+    }
+}
+
+impl DeltaBindingRuntime2D {
     pub(crate) fn resolve(
         &self,
         delta: &DeltaFrame,

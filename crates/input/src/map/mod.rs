@@ -2,9 +2,9 @@ use std::time::Duration;
 
 use crate::action::{ActionEvent, ActionKind, ActionStorage, InputActions, Phase};
 use crate::bindings::{
-    AxisBindingRuntime1D, AxisBindingRuntime2D, AxisOptions1D, AxisOptions2D, ButtonBindingRuntime,
-    DeltaBindingRuntime1D, DeltaBindingRuntime2D, DeltaFrame, DeltaOptions1D, DeltaOptions2D, SignalValue,
-    TriggerBindingRuntime, TriggerOptions,
+    AxisBindingRuntime1D, AxisBindingRuntime2D, AxisOptions1D, AxisOptions2D, BindingRuntimeInfo, ButtonBindingRuntime,
+    DeltaBindingRuntime1D, DeltaBindingRuntime2D, DeltaFrame, DeltaOptions1D, DeltaOptions2D, SampleBinding,
+    SignalValue, TriggerBindingRuntime, TriggerOptions,
 };
 use crate::event::InputEvent;
 use crate::state::InputState;
@@ -16,10 +16,25 @@ pub use builder::{
     MapBuilder, TriggerActionBuilder,
 };
 
-struct ButtonActionConfig<A> {
+/// Per-action state shared by every binding family: the action, its bindings,
+/// and whether the action emits events.
+struct ConfigCore<A, B> {
     action: A,
-    bindings: Vec<ButtonBindingRuntime>,
+    bindings: Vec<B>,
     events: bool,
+}
+impl<A, B> ConfigCore<A, B> {
+    fn new(action: A) -> Self {
+        Self {
+            action,
+            bindings: Vec::new(),
+            events: true,
+        }
+    }
+}
+
+struct ButtonActionConfig<A> {
+    core: ConfigCore<A, ButtonBindingRuntime>,
     current: bool,
     next_current: bool,
     pressed: bool,
@@ -28,9 +43,7 @@ struct ButtonActionConfig<A> {
 impl<A> ButtonActionConfig<A> {
     fn new(action: A) -> Self {
         Self {
-            action,
-            bindings: Vec::new(),
-            events: true,
+            core: ConfigCore::new(action),
             current: false,
             next_current: false,
             pressed: false,
@@ -40,9 +53,7 @@ impl<A> ButtonActionConfig<A> {
 }
 
 struct LevelActionConfig<A, B, V: SignalValue> {
-    action: A,
-    bindings: Vec<B>,
-    events: bool,
+    core: ConfigCore<A, B>,
     current: V,
     previous: V,
     // Always `false` for triggers, which have no differentiated bindings.
@@ -56,9 +67,7 @@ impl<A, B, V: SignalValue> LevelActionConfig<A, B, V> {
         threshold: f32,
     ) -> Self {
         Self {
-            action,
-            bindings: Vec::new(),
-            events: true,
+            core: ConfigCore::new(action),
             current: V::ZERO,
             previous: V::ZERO,
             current_from_differentiated: false,
@@ -69,9 +78,7 @@ impl<A, B, V: SignalValue> LevelActionConfig<A, B, V> {
 }
 
 struct DeltaActionConfig<A, B, V: SignalValue> {
-    action: A,
-    bindings: Vec<B>,
-    events: bool,
+    core: ConfigCore<A, B>,
     current: V,
     threshold: f32,
 }
@@ -81,70 +88,10 @@ impl<A, B, V: SignalValue> DeltaActionConfig<A, B, V> {
         threshold: f32,
     ) -> Self {
         Self {
-            action,
-            bindings: Vec::new(),
-            events: true,
+            core: ConfigCore::new(action),
             current: V::ZERO,
             threshold,
         }
-    }
-}
-
-trait ActionConfig<A: InputActions> {
-    type Runtime;
-
-    fn action(&self) -> A;
-    fn bindings_mut(&mut self) -> &mut Vec<Self::Runtime>;
-    fn events_mut(&mut self) -> &mut bool;
-}
-
-impl<A: InputActions> ActionConfig<A> for ButtonActionConfig<A> {
-    type Runtime = ButtonBindingRuntime;
-
-    fn action(&self) -> A {
-        self.action
-    }
-    fn bindings_mut(&mut self) -> &mut Vec<Self::Runtime> {
-        &mut self.bindings
-    }
-    fn events_mut(&mut self) -> &mut bool {
-        &mut self.events
-    }
-}
-
-impl<A, B, V> ActionConfig<A> for LevelActionConfig<A, B, V>
-where
-    A: InputActions,
-    V: SignalValue,
-{
-    type Runtime = B;
-
-    fn action(&self) -> A {
-        self.action
-    }
-    fn bindings_mut(&mut self) -> &mut Vec<Self::Runtime> {
-        &mut self.bindings
-    }
-    fn events_mut(&mut self) -> &mut bool {
-        &mut self.events
-    }
-}
-
-impl<A, B, V> ActionConfig<A> for DeltaActionConfig<A, B, V>
-where
-    A: InputActions,
-    V: SignalValue,
-{
-    type Runtime = B;
-
-    fn action(&self) -> A {
-        self.action
-    }
-    fn bindings_mut(&mut self) -> &mut Vec<Self::Runtime> {
-        &mut self.bindings
-    }
-    fn events_mut(&mut self) -> &mut bool {
-        &mut self.events
     }
 }
 
@@ -158,108 +105,6 @@ struct PendingTransition<A> {
 struct ButtonBindingIndex {
     action: usize,
     binding: usize,
-}
-
-trait BindingRuntimeInfo {
-    fn priority(&self) -> i32;
-    fn threshold(&self) -> f32;
-    fn is_differentiated(&self) -> bool {
-        false
-    }
-}
-
-impl BindingRuntimeInfo for TriggerBindingRuntime {
-    fn priority(&self) -> i32 {
-        TriggerBindingRuntime::priority(self)
-    }
-    fn threshold(&self) -> f32 {
-        TriggerBindingRuntime::value(self).threshold_value()
-    }
-}
-
-impl BindingRuntimeInfo for AxisBindingRuntime1D {
-    fn priority(&self) -> i32 {
-        AxisBindingRuntime1D::priority(self)
-    }
-    fn threshold(&self) -> f32 {
-        AxisBindingRuntime1D::value(self).threshold_value()
-    }
-    fn is_differentiated(&self) -> bool {
-        AxisBindingRuntime1D::is_differentiated(self)
-    }
-}
-
-impl BindingRuntimeInfo for AxisBindingRuntime2D {
-    fn priority(&self) -> i32 {
-        AxisBindingRuntime2D::priority(self)
-    }
-    fn threshold(&self) -> f32 {
-        AxisBindingRuntime2D::value(self).threshold_value()
-    }
-    fn is_differentiated(&self) -> bool {
-        AxisBindingRuntime2D::is_differentiated(self)
-    }
-}
-
-impl BindingRuntimeInfo for DeltaBindingRuntime1D {
-    fn priority(&self) -> i32 {
-        DeltaBindingRuntime1D::priority(self)
-    }
-    fn threshold(&self) -> f32 {
-        DeltaBindingRuntime1D::value(self).threshold_value()
-    }
-}
-
-impl BindingRuntimeInfo for DeltaBindingRuntime2D {
-    fn priority(&self) -> i32 {
-        DeltaBindingRuntime2D::priority(self)
-    }
-    fn threshold(&self) -> f32 {
-        DeltaBindingRuntime2D::value(self).threshold_value()
-    }
-}
-
-trait SampleBinding {
-    fn sample(
-        &mut self,
-        state: &InputState,
-    );
-}
-
-impl SampleBinding for AxisBindingRuntime1D {
-    fn sample(
-        &mut self,
-        state: &InputState,
-    ) {
-        AxisBindingRuntime1D::sample(self, state);
-    }
-}
-
-impl SampleBinding for AxisBindingRuntime2D {
-    fn sample(
-        &mut self,
-        state: &InputState,
-    ) {
-        AxisBindingRuntime2D::sample(self, state);
-    }
-}
-
-impl SampleBinding for DeltaBindingRuntime1D {
-    fn sample(
-        &mut self,
-        state: &InputState,
-    ) {
-        DeltaBindingRuntime1D::sample(self, state);
-    }
-}
-
-impl SampleBinding for DeltaBindingRuntime2D {
-    fn sample(
-        &mut self,
-        state: &InputState,
-    ) {
-        DeltaBindingRuntime2D::sample(self, state);
-    }
 }
 
 trait SignalOutput<A: InputActions>: SignalValue {
@@ -422,7 +267,7 @@ impl<A: InputActions> InputMap<A> {
         for cfg in &mut self.buttons {
             cfg.pressed = false;
             cfg.released = false;
-            for binding in &mut cfg.bindings {
+            for binding in &mut cfg.core.bindings {
                 binding.clear_pending();
             }
         }
@@ -450,7 +295,7 @@ impl<A: InputActions> InputMap<A> {
         self.delta.reset();
         for cfg in &mut self.buttons {
             self.storage
-                .set_discrete(cfg.action, cfg.current, cfg.pressed, cfg.released);
+                .set_discrete(cfg.core.action, cfg.current, cfg.pressed, cfg.released);
             cfg.pressed = false;
             cfg.released = false;
         }
@@ -465,13 +310,13 @@ impl<A: InputActions> InputMap<A> {
     fn rebuild_button_order(&mut self) {
         let mut order = Vec::new();
         for action in 0..self.buttons.len() {
-            for binding in 0..self.buttons[action].bindings.len() {
+            for binding in 0..self.buttons[action].core.bindings.len() {
                 order.push(ButtonBindingIndex { action, binding });
             }
         }
         order.sort_by(|left, right| {
-            let left_binding = &self.buttons[left.action].bindings[left.binding];
-            let right_binding = &self.buttons[right.action].bindings[right.binding];
+            let left_binding = &self.buttons[left.action].core.bindings[left.binding];
+            let right_binding = &self.buttons[right.action].core.bindings[right.binding];
             right_binding
                 .priority()
                 .cmp(&left_binding.priority())
@@ -494,15 +339,15 @@ impl<A: InputActions> InputMap<A> {
         let pending = &mut self.pending;
         for index in &self.button_order {
             let cfg = &mut buttons[index.action];
-            let binding = &mut cfg.bindings[index.binding];
+            let binding = &mut cfg.core.bindings[index.binding];
             if binding.update_current(state) && !cfg.next_current {
                 cfg.next_current = true;
                 if !cfg.current {
                     cfg.current = true;
                     cfg.pressed = true;
-                    if cfg.events {
+                    if cfg.core.events {
                         pending.push(PendingTransition {
-                            action: cfg.action,
+                            action: cfg.core.action,
                             phase: Phase::Activated,
                             timestamp,
                         });
@@ -513,14 +358,14 @@ impl<A: InputActions> InputMap<A> {
                 for _ in 0..binding.steps(state, delta) {
                     cfg.pressed = true;
                     cfg.released = true;
-                    if cfg.events {
+                    if cfg.core.events {
                         pending.push(PendingTransition {
-                            action: cfg.action,
+                            action: cfg.core.action,
                             phase: Phase::Activated,
                             timestamp,
                         });
                         pending.push(PendingTransition {
-                            action: cfg.action,
+                            action: cfg.core.action,
                             phase: Phase::Deactivated,
                             timestamp,
                         });
@@ -536,9 +381,9 @@ impl<A: InputActions> InputMap<A> {
             if !cfg.next_current && cfg.current {
                 cfg.current = false;
                 cfg.released = true;
-                if cfg.events {
+                if cfg.core.events {
                     pending.push(PendingTransition {
-                        action: cfg.action,
+                        action: cfg.core.action,
                         phase: Phase::Deactivated,
                         timestamp,
                     });
@@ -558,10 +403,10 @@ impl<A: InputActions> InputMap<A> {
         &mut self,
         state: &InputState,
     ) {
-        sample_bindings(&mut self.axes1d, state);
-        sample_bindings(&mut self.axes2d, state);
-        sample_bindings(&mut self.deltas1d, state);
-        sample_bindings(&mut self.deltas2d, state);
+        sample_bindings(self.axes1d.iter_mut().map(|cfg| &mut cfg.core.bindings), state);
+        sample_bindings(self.axes2d.iter_mut().map(|cfg| &mut cfg.core.bindings), state);
+        sample_bindings(self.deltas1d.iter_mut().map(|cfg| &mut cfg.core.bindings), state);
+        sample_bindings(self.deltas2d.iter_mut().map(|cfg| &mut cfg.core.bindings), state);
     }
 
     fn resolve_axes1d(
@@ -654,7 +499,7 @@ fn resolve_level_configs<A, B, V, F>(
     F: FnMut(&mut B) -> V,
 {
     for cfg in configs {
-        let resolved = arbitrate_bindings(&mut cfg.bindings, cfg.threshold, &mut resolve);
+        let resolved = arbitrate_bindings(&mut cfg.core.bindings, cfg.threshold, &mut resolve);
         cfg.current = resolved.value;
         cfg.current_from_differentiated = resolved.from_differentiated;
         if resolved.found {
@@ -672,7 +517,7 @@ fn resolve_delta_configs<A, B, V, F>(
     F: FnMut(&mut B) -> V,
 {
     for cfg in configs {
-        let resolved = arbitrate_bindings(&mut cfg.bindings, cfg.threshold, &mut resolve);
+        let resolved = arbitrate_bindings(&mut cfg.core.bindings, cfg.threshold, &mut resolve);
         cfg.current = resolved.value;
         if resolved.found {
             cfg.threshold = resolved.threshold;
@@ -680,16 +525,12 @@ fn resolve_delta_configs<A, B, V, F>(
     }
 }
 
-fn sample_bindings<A, C>(
-    configs: &mut [C],
+fn sample_bindings<'a, B: SampleBinding + 'a>(
+    bindings: impl IntoIterator<Item = &'a mut Vec<B>>,
     state: &InputState,
-) where
-    A: InputActions,
-    C: ActionConfig<A>,
-    C::Runtime: SampleBinding,
-{
-    for cfg in configs {
-        for binding in cfg.bindings_mut() {
+) {
+    for bindings in bindings {
+        for binding in bindings {
             binding.sample(state);
         }
     }
@@ -712,10 +553,10 @@ fn publish_level_configs<A, B, V>(
             && dt == Duration::ZERO
             && cfg.current.magnitude() == 0.0
             && cfg.previous_from_differentiated;
-        if !suppress_changed && cfg.current.difference(cfg.previous).magnitude() >= threshold && cfg.events {
-            V::push_changed(public, cfg.action, cfg.current, now);
+        if !suppress_changed && cfg.current.difference(cfg.previous).magnitude() >= threshold && cfg.core.events {
+            V::push_changed(public, cfg.core.action, cfg.current, now);
         }
-        V::set_storage(storage, cfg.action, cfg.current);
+        V::set_storage(storage, cfg.core.action, cfg.current);
         cfg.previous = cfg.current;
         cfg.previous_from_differentiated = cfg.current_from_differentiated;
     }
@@ -731,10 +572,10 @@ fn publish_delta_configs<A, B, V>(
     V: SignalOutput<A>,
 {
     for cfg in configs {
-        if cfg.current.magnitude() > cfg.threshold && cfg.events {
-            V::push_changed(public, cfg.action, cfg.current, now);
+        if cfg.current.magnitude() > cfg.threshold && cfg.core.events {
+            V::push_changed(public, cfg.core.action, cfg.current, now);
         }
-        V::set_storage(storage, cfg.action, cfg.current);
+        V::set_storage(storage, cfg.core.action, cfg.current);
     }
 }
 

@@ -9,7 +9,7 @@ use crate::state::InputState;
 
 use super::axis::{Axis, remap_dead_zone_magnitude, stick_axis_kind, validate_axis_dead_zones};
 use super::delta::{DeltaBinding1D, DeltaBindingRuntime1D, DeltaFrame};
-use super::{BindingOptions, Preconditions};
+use super::{BindingOptions, BindingRuntimeInfo, Preconditions, SampleBinding};
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct AxisOptions1D {
@@ -361,8 +361,8 @@ impl From<AxisBinding1D> for AxisBindingRuntime1D {
     }
 }
 
-impl AxisBindingRuntime1D {
-    pub(crate) fn sample(
+impl SampleBinding for AxisBindingRuntime1D {
+    fn sample(
         &mut self,
         state: &InputState,
     ) {
@@ -372,17 +372,26 @@ impl AxisBindingRuntime1D {
             AxisRuntimeKind1D::Differentiated { runtime, .. } => runtime.sample(state),
         }
     }
-    pub(crate) fn value(&self) -> &AxisOptions1D {
+}
+
+impl BindingRuntimeInfo for AxisBindingRuntime1D {
+    fn priority(&self) -> i32 {
+        self.options.priority_value()
+    }
+    fn threshold(&self) -> f32 {
+        self.value().threshold_value()
+    }
+    fn is_differentiated(&self) -> bool {
+        matches!(self.kind, AxisRuntimeKind1D::Differentiated { .. })
+    }
+}
+
+impl AxisBindingRuntime1D {
+    fn value(&self) -> &AxisOptions1D {
         match &self.kind {
             AxisRuntimeKind1D::Input(input) => input.value(),
             AxisRuntimeKind1D::Differentiated { value, .. } => value,
         }
-    }
-    pub(crate) fn is_differentiated(&self) -> bool {
-        matches!(self.kind, AxisRuntimeKind1D::Differentiated { .. })
-    }
-    pub(crate) fn priority(&self) -> i32 {
-        self.options.priority_value()
     }
     pub(crate) fn resolve(
         &self,

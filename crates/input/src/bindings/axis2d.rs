@@ -12,7 +12,7 @@ use super::axis::{
 use super::axis1d::AxisInput1D;
 use super::button::key;
 use super::delta::{DeltaBinding2D, DeltaBindingRuntime2D, DeltaFrame};
-use super::{BindingOptions, Preconditions};
+use super::{BindingOptions, BindingRuntimeInfo, Preconditions, SampleBinding};
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub enum DeadZone2D {
@@ -426,8 +426,8 @@ impl From<AxisBinding2D> for AxisBindingRuntime2D {
     }
 }
 
-impl AxisBindingRuntime2D {
-    pub(crate) fn sample(
+impl SampleBinding for AxisBindingRuntime2D {
+    fn sample(
         &mut self,
         state: &InputState,
     ) {
@@ -437,17 +437,26 @@ impl AxisBindingRuntime2D {
             AxisRuntimeKind2D::Differentiated { runtime, .. } => runtime.sample(state),
         }
     }
-    pub(crate) fn value(&self) -> &AxisOptions2D {
+}
+
+impl BindingRuntimeInfo for AxisBindingRuntime2D {
+    fn priority(&self) -> i32 {
+        self.options.priority_value()
+    }
+    fn threshold(&self) -> f32 {
+        self.value().threshold_value()
+    }
+    fn is_differentiated(&self) -> bool {
+        matches!(self.kind, AxisRuntimeKind2D::Differentiated { .. })
+    }
+}
+
+impl AxisBindingRuntime2D {
+    fn value(&self) -> &AxisOptions2D {
         match &self.kind {
             AxisRuntimeKind2D::Input(input) => input.value(),
             AxisRuntimeKind2D::Differentiated { value, .. } => value,
         }
-    }
-    pub(crate) fn is_differentiated(&self) -> bool {
-        matches!(self.kind, AxisRuntimeKind2D::Differentiated { .. })
-    }
-    pub(crate) fn priority(&self) -> i32 {
-        self.options.priority_value()
     }
     pub(crate) fn resolve(
         &self,

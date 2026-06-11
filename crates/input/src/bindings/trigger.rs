@@ -7,7 +7,7 @@ use super::axis::remap_dead_zone_magnitude;
 use super::axis1d::AxisInput1D;
 use super::button::{ButtonSource, SustainedButtonInput};
 use super::curve::AxisCurve;
-use super::{BindingOptions, Preconditions};
+use super::{BindingOptions, BindingRuntimeInfo, Preconditions};
 
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct TriggerOptions {
@@ -261,13 +261,15 @@ pub(crate) struct TriggerBindingRuntime {
     binding: TriggerBinding,
     satisfied: bool,
 }
-impl TriggerBindingRuntime {
-    pub(crate) fn value(&self) -> &TriggerOptions {
-        self.binding.value()
-    }
-    pub(crate) fn priority(&self) -> i32 {
+impl BindingRuntimeInfo for TriggerBindingRuntime {
+    fn priority(&self) -> i32 {
         self.binding.options.priority_value()
     }
+    fn threshold(&self) -> f32 {
+        self.binding.value().threshold_value()
+    }
+}
+impl TriggerBindingRuntime {
     pub(crate) fn resolve(
         &mut self,
         state: &InputState,
