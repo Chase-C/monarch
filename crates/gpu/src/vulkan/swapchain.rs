@@ -2,7 +2,7 @@ use ash::khr::swapchain;
 use ash::vk;
 use log::{debug, warn};
 
-use std::sync::{Arc, RwLock, atomic};
+use std::sync::{Arc, Mutex, RwLock, atomic};
 
 use super::{VulkanApi, instance::DeviceContext, surface::SurfaceShared};
 use crate::{gpu::Swapchain, types};
@@ -23,6 +23,39 @@ pub(crate) struct SwapchainShared {
     pub(crate) image_count: usize,
     pub(crate) images: RwLock<Vec<SwapchainImage>>,
     pub(crate) recreated: atomic::AtomicBool,
+
+    // =========================================================================
+    // SWAPCHAIN MAINTENANCE — KNOWN GAP, READ BEFORE TOUCHING TEARDOWN
+    // =========================================================================
+    // `image_rendered` semaphores from the swapchain this one *replaced*.
+    //
+    // They cannot be destroyed at recreate time: each is consumed by
+    // vkQueuePresentKHR, and core Vulkan provides NO portable way to learn
+    // when a present has retired its wait semaphore — dispatcher timelines
+    // only prove the *rendering* submission finished, not the present.
+    //
+    // Workaround: park each retired generation's semaphores here, on the new
+    // swapchain, and destroy them one full generation later (at the next
+    // recreate, or in this swapchain's Drop). By then their presents have
+    // long retired. A resize storm that recreates twice with zero presented
+    // frames in between can in theory still race the present engine.
+    //
+    // The real fix is `VK_KHR_swapchain_maintenance1` (present fences:
+    // VkSwapchainPresentFenceInfoKHR), which signals a fence per present and
+    // makes this destruction deterministic. Adopting it is a device-creation
+    // policy change (extension enablement + fallback) — when it lands, this
+    // field and the parking logic in `Instance::create_swapchain` should be
+    // replaced with fence-gated destruction.
+    // =========================================================================
+    pub(crate) retired_semaphores: Vec<vk::Semaphore>,
+
+    /// Queues this swapchain has been presented on (deduplicated; in practice
+    /// one). Presents are queue operations that dispatcher timelines do not
+    /// cover (see `retired_semaphores` above), so Drop waits these queues
+    /// idle before destroying `image_rendered` semaphores, retired
+    /// semaphores, and the swapchain itself. Present-fence-gated destruction
+    /// (`VK_KHR_swapchain_maintenance1`) would make this unnecessary.
+    pub(crate) present_queues: Mutex<Vec<vk::Queue>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -99,13 +132,37 @@ impl Drop for SwapchainShared {
         debug!("Dropping Vulkan swapchain");
         let recreated = self.recreated.load(atomic::Ordering::Relaxed);
         let images = self.images.read().expect("swapchain images lock poisoned");
+
+        // In-flight frames may still reference our image views and semaphores
+        // (and pending presents the swapchain itself). Dispatcher timelines
+        // cover the rendering submissions; they do not cover presents, which
+        // have no portable retirement signal (see `retired_semaphores` above)
+        // — so additionally wait the present queues idle. Queue-idle waits
+        // require external synchronization on the queue, which teardown
+        // provides: nothing may submit to a queue while its swapchain drops.
+        self.device.wait_for_dispatchers();
+        for queue in self
+            .present_queues
+            .lock()
+            .expect("present queue list poisoned")
+            .iter()
+        {
+            if let Err(e) = unsafe { self.device.handles.device.queue_wait_idle(*queue) } {
+                warn!("Failed waiting for present queue idle during swapchain drop: {:?}", e);
+            }
+        }
+
         unsafe {
-            self.device.handles.device.device_wait_idle().unwrap();
             if !recreated {
                 for image in images.iter() {
                     self.device.handles.device.destroy_image_view(image.image_view, None);
                     self.device.handles.device.destroy_semaphore(image.image_rendered, None);
                 }
+            }
+
+            // Previous generation's present-wait semaphores (see field docs).
+            for semaphore in self.retired_semaphores.iter() {
+                self.device.handles.device.destroy_semaphore(*semaphore, None);
             }
 
             self.swapchain_loader.destroy_swapchain(self.swapchain, None);
@@ -183,8 +240,15 @@ mod tests {
         desc.extent = extent;
         let mut swapchain = instance.create_swapchain(desc).expect("Failed to create swapchain");
 
-        let texture_count =
-            || resource_manager.device.resources.read().expect("resource registry lock poisoned").textures.len();
+        let texture_count = || {
+            resource_manager
+                .device
+                .resources
+                .read()
+                .expect("resource registry lock poisoned")
+                .textures
+                .len()
+        };
         let baseline = texture_count();
 
         for recreation in 0..4 {

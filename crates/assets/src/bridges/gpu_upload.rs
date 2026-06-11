@@ -242,12 +242,6 @@ pub fn stage_and_upload<A: Api>(
 
     dispatcher.submit_command_buffer(cmd).map_err(boxed_send_sync)?;
 
-    // Wait for upload completion by cycling the 2-frame ring buffer.
-    for _ in 0..2 {
-        let empty = dispatcher.begin_command_buffer().map_err(boxed_send_sync)?;
-        dispatcher.submit_command_buffer(empty).map_err(boxed_send_sync)?;
-    }
-
     rm.destroy_buffer(staging).map_err(boxed_send_sync)?;
 
     Ok(())

@@ -173,12 +173,12 @@ impl TempAllocator {
         let mem_reqs = unsafe { self.device.handles.device.get_buffer_memory_requirements(buffer) };
 
         let mut resources = self.device.resources.write().expect("resource registry lock poisoned");
-        let key = resources.buffers.insert(BufferMetadata {
+        let key = resources.buffers.insert(Some(BufferMetadata {
             buffer,
             allocation,
             device_address,
             _debug_name: Some("Temp Buffer Block".to_string()),
-        });
+        }));
 
         Ok(MemoryBlock {
             buffer: types::Handle::new(key),

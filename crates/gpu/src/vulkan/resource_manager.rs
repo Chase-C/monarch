@@ -8,7 +8,7 @@ use crate::{allocate, gpu::ResourceManager, types};
 
 use super::{
     VulkanApi,
-    instance::DeviceContext,
+    instance::{DeferredResource, DeviceContext},
     metadata::{BufferMetadata, SamplerMetadata, SemaphoreMetadata, ShaderMetadata, TextureMetadata},
 };
 
@@ -234,11 +234,11 @@ impl ResourceManager for VulkanResourceManager {
 
         let graphics_pipeline = graphics_pipelines[0];
         let mut resources = self.device.resources.write().unwrap();
-        let key = resources.shaders.insert(ShaderMetadata {
+        let key = resources.shaders.insert(Some(ShaderMetadata {
             pipeline: graphics_pipeline,
             shader_modules,
             _debug_name: Some("Pipeline".into()),
-        });
+        }));
 
         Ok(types::Handle::new(key))
     }
@@ -248,22 +248,15 @@ impl ResourceManager for VulkanResourceManager {
         shader: types::Handle<types::Shader>,
     ) -> Result<(), types::ResourceError> {
         let mut resources = self.device.resources.write().unwrap();
-        let shader_metadata = resources
-            .shaders
-            .remove(shader.data())
-            .ok_or(types::ResourceError::InvalidHandle {
+        let shader_metadata = resources.shaders.get_mut(shader.data()).and_then(Option::take).ok_or(
+            types::ResourceError::InvalidHandle {
                 kind: types::ResourceKind::Shader,
-            })?;
+            },
+        )?;
+        drop(resources);
 
-        unsafe {
-            self.device
-                .handles
-                .device
-                .destroy_pipeline(shader_metadata.pipeline, None);
-            for module in shader_metadata.shader_modules {
-                self.device.handles.device.destroy_shader_module(module, None);
-            }
-        }
+        self.device
+            .enqueue_destruction(Some(shader.data()), DeferredResource::Shader(shader_metadata));
 
         Ok(())
     }
@@ -292,10 +285,10 @@ impl ResourceManager for VulkanResourceManager {
         let sampler = unsafe { self.device.handles.device.create_sampler(&create_info, None)? };
 
         let mut resources = self.device.resources.write().unwrap();
-        let key = resources.samplers.insert(SamplerMetadata {
+        let key = resources.samplers.insert(Some(SamplerMetadata {
             sampler,
             _debug_name: sampler_desc.debug_name.clone(),
-        });
+        }));
         drop(resources);
 
         let index = key.data().as_ffi() as u32;
@@ -314,20 +307,17 @@ impl ResourceManager for VulkanResourceManager {
         sampler: types::Handle<types::Sampler>,
     ) -> Result<(), types::ResourceError> {
         let mut resources = self.device.resources.write().unwrap();
-        let sampler_metadata =
-            resources
-                .samplers
-                .remove(sampler.data())
-                .ok_or(types::ResourceError::InvalidHandle {
-                    kind: types::ResourceKind::Sampler,
-                })?;
+        let sampler_metadata = resources
+            .samplers
+            .get_mut(sampler.data())
+            .and_then(Option::take)
+            .ok_or(types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Sampler,
+            })?;
+        drop(resources);
 
-        unsafe {
-            self.device
-                .handles
-                .device
-                .destroy_sampler(sampler_metadata.sampler, None);
-        }
+        self.device
+            .enqueue_destruction(Some(sampler.data()), DeferredResource::Sampler(sampler_metadata));
 
         Ok(())
     }
@@ -336,6 +326,15 @@ impl ResourceManager for VulkanResourceManager {
         &self,
         sampler: types::Handle<types::Sampler>,
     ) -> Result<u32, types::ResourceError> {
+        let resources = self.device.resources.read().unwrap();
+        resources
+            .samplers
+            .get(sampler.data())
+            .and_then(Option::as_ref)
+            .ok_or(types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Sampler,
+            })?;
+
         Ok(sampler.data().data().as_ffi() as u32)
     }
 
@@ -378,12 +377,12 @@ impl ResourceManager for VulkanResourceManager {
         };
 
         let mut resources = self.device.resources.write().unwrap();
-        let key = resources.buffers.insert(BufferMetadata {
+        let key = resources.buffers.insert(Some(BufferMetadata {
             buffer,
             allocation,
             device_address,
             _debug_name: buffer_desc.debug_name.clone(),
-        });
+        }));
 
         Ok(types::Handle::new(key))
     }
@@ -393,20 +392,15 @@ impl ResourceManager for VulkanResourceManager {
         buffer: types::Handle<types::Buffer>,
     ) -> Result<(), types::ResourceError> {
         let mut resources = self.device.resources.write().unwrap();
-        let buffer_metadata = resources
-            .buffers
-            .remove(buffer.data())
-            .ok_or(types::ResourceError::InvalidHandle {
+        let buffer_metadata = resources.buffers.get_mut(buffer.data()).and_then(Option::take).ok_or(
+            types::ResourceError::InvalidHandle {
                 kind: types::ResourceKind::Buffer,
-            })?;
+            },
+        )?;
+        drop(resources);
 
-        unsafe {
-            self.device.handles.device.destroy_buffer(buffer_metadata.buffer, None);
-        }
-
-        // Free memory allocation
-        let mut allocator = self.device.allocator.write().unwrap();
-        allocator.free(buffer_metadata.allocation)?;
+        self.device
+            .enqueue_destruction(Some(buffer.data()), DeferredResource::Buffer(buffer_metadata));
 
         Ok(())
     }
@@ -416,12 +410,11 @@ impl ResourceManager for VulkanResourceManager {
         buffer: types::Handle<types::Buffer>,
     ) -> Result<u64, types::ResourceError> {
         let resource = self.device.resources.read().unwrap();
-        let buffer_metadata = resource
-            .buffers
-            .get(buffer.data())
-            .ok_or(types::ResourceError::InvalidHandle {
+        let buffer_metadata = resource.buffers.get(buffer.data()).and_then(Option::as_ref).ok_or(
+            types::ResourceError::InvalidHandle {
                 kind: types::ResourceKind::Buffer,
-            })?;
+            },
+        )?;
 
         Ok(buffer_metadata.device_address)
     }
@@ -500,7 +493,7 @@ impl ResourceManager for VulkanResourceManager {
 
         // Allocate in registry, returning generational handle
         let mut resources = self.device.resources.write().unwrap();
-        let key = resources.textures.insert(TextureMetadata {
+        let key = resources.textures.insert(Some(TextureMetadata {
             image,
             image_view,
             allocation: Some(allocation),
@@ -508,7 +501,7 @@ impl ResourceManager for VulkanResourceManager {
             aspect_mask: texture_desc.format.aspects().into(),
             _debug_name: texture_desc.debug_name.clone(),
             swapchain_image: false,
-        });
+        }));
         debug!(
             "create_texture '{}': inserted into slotmap (index {})",
             debug_name,
@@ -546,27 +539,17 @@ impl ResourceManager for VulkanResourceManager {
         texture: types::Handle<types::Texture>,
     ) -> Result<(), types::ResourceError> {
         let mut resources = self.device.resources.write().unwrap();
-        let texture_metadata =
-            resources
-                .textures
-                .remove(texture.data())
-                .ok_or(types::ResourceError::InvalidHandle {
-                    kind: types::ResourceKind::Texture,
-                })?;
+        let texture_metadata = resources
+            .textures
+            .get_mut(texture.data())
+            .and_then(Option::take)
+            .ok_or(types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Texture,
+            })?;
+        drop(resources);
 
-        unsafe {
-            self.device
-                .handles
-                .device
-                .destroy_image_view(texture_metadata.image_view, None);
-            self.device.handles.device.destroy_image(texture_metadata.image, None);
-        }
-
-        // Free memory allocation
-        if let Some(allocation) = texture_metadata.allocation {
-            let mut allocator = self.device.allocator.write().unwrap();
-            allocator.free(allocation)?;
-        }
+        self.device
+            .enqueue_destruction(Some(texture.data()), DeferredResource::Texture(texture_metadata));
 
         Ok(())
     }
@@ -583,10 +566,10 @@ impl ResourceManager for VulkanResourceManager {
         let semaphore = unsafe { self.device.handles.device.create_semaphore(&semaphore_info, None)? };
 
         let mut resources = self.device.resources.write().unwrap();
-        let key = resources.semaphores.insert(SemaphoreMetadata {
+        let key = resources.semaphores.insert(Some(SemaphoreMetadata {
             semaphore,
             _debug_name: semaphore_desc.debug_name.clone(),
-        });
+        }));
 
         Ok(types::Handle::new(key))
     }
@@ -596,20 +579,17 @@ impl ResourceManager for VulkanResourceManager {
         semaphore: types::Handle<types::Semaphore>,
     ) -> Result<(), types::ResourceError> {
         let mut resources = self.device.resources.write().unwrap();
-        let semaphore_metadata =
-            resources
-                .semaphores
-                .remove(semaphore.data())
-                .ok_or(types::ResourceError::InvalidHandle {
-                    kind: types::ResourceKind::Semaphore,
-                })?;
+        let semaphore_metadata = resources
+            .semaphores
+            .get_mut(semaphore.data())
+            .and_then(Option::take)
+            .ok_or(types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Semaphore,
+            })?;
+        drop(resources);
 
-        unsafe {
-            self.device
-                .handles
-                .device
-                .destroy_semaphore(semaphore_metadata.semaphore, None);
-        }
+        self.device
+            .enqueue_destruction(Some(semaphore.data()), DeferredResource::Semaphore(semaphore_metadata));
 
         Ok(())
     }
@@ -619,7 +599,7 @@ impl ResourceManager for VulkanResourceManager {
         copy_desc: types::SliceToBufferCopyDesc<'a, T>,
     ) -> Result<(), types::ResourceError> {
         let resources = self.device.resources.read().unwrap();
-        if let Some(buffer_metadata) = resources.buffers.get(copy_desc.buffer.data()) {
+        if let Some(buffer_metadata) = resources.buffers.get(copy_desc.buffer.data()).and_then(Option::as_ref) {
             let result = buffer_metadata
                 .allocation
                 .mapped_slab()
@@ -645,6 +625,15 @@ impl ResourceManager for VulkanResourceManager {
         &self,
         texture: types::Handle<types::Texture>,
     ) -> Result<u32, types::ResourceError> {
+        let resources = self.device.resources.read().unwrap();
+        resources
+            .textures
+            .get(texture.data())
+            .and_then(Option::as_ref)
+            .ok_or(types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Texture,
+            })?;
+
         // The bindless index is the slotmap key's index, which corresponds to
         // where the texture descriptor was written in the descriptor buffer.
         // KeyData::as_ffi() returns (version << 32) | idx, so we mask to get just the idx.
@@ -693,11 +682,11 @@ impl VulkanResourceManager {
 
         // Create handle with pipeline as primary, pipeline_layout as secondary
         let mut resources = self.device.resources.write().unwrap();
-        let key = resources.shaders.insert(ShaderMetadata {
+        let key = resources.shaders.insert(Some(ShaderMetadata {
             pipeline: compute_pipeline,
             shader_modules: vec![shader_module],
             _debug_name: None, // TODO: Add debug name parameter to compute pipeline
-        });
+        }));
 
         Ok(types::Handle::new(key))
     }

@@ -13,8 +13,9 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use slotmap::{DefaultKey, SlotMap};
 
+use std::collections::HashMap;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::{
     borrow::Cow,
     ffi::{CStr, CString},
@@ -93,6 +94,15 @@ pub(crate) struct DeviceContext {
     /// Shared mutable state (requires locks)
     pub(crate) resources: RwLock<VulkanResources>,
 
+    /// Deferred-destruction queue and the dispatcher timelines that gate it.
+    /// Lock ordering: when both are held, `pending_destruction` is acquired
+    /// before `dispatcher_timelines`. Readiness queries in `collect_inner`
+    /// run under the `pending_destruction` lock so that a dispatcher being
+    /// dropped can never destroy a timeline semaphore between an entry's
+    /// snapshot being read and its semaphore being queried.
+    pub(crate) pending_destruction: Mutex<Vec<PendingDestruction>>,
+    pub(crate) dispatcher_timelines: Mutex<Vec<TimelineRef>>,
+
     /// Allocator and descriptors - kept as Arc<RwLock<>> for now for incremental migration
     pub(crate) allocator: Arc<RwLock<Allocator<VulkanAllocator>>>,
     pub(crate) descriptors: Arc<RwLock<BindlessDescriptors>>,
@@ -113,13 +123,46 @@ struct QueueDesc {
     queue_index: u32,
 }
 
-// Resource storage - bindless resources use registries, others use DashMaps
+/// A dispatcher's timeline as seen by the deferred-destruction queue.
+///
+/// `last_begun_frame` is the highest frame number for which recording has
+/// started — i.e. the highest value the timeline is expected to reach. It is
+/// deliberately *not* the dispatcher's `frame_number`, which is incremented
+/// past the last submitted frame and therefore names a frame that may never
+/// be submitted (snapshotting it would block retirement behind any dispatcher
+/// that goes idle).
+#[derive(Clone)]
+pub(crate) struct TimelineRef {
+    pub(crate) semaphore: vk::Semaphore,
+    pub(crate) last_begun_frame: Arc<AtomicU64>,
+    pub(crate) last_submitted_frame: Arc<AtomicU64>,
+}
+
+pub(crate) struct PendingDestruction {
+    pub(crate) payload: DeferredResource,
+    pub(crate) timelines: Vec<(vk::Semaphore, u64)>,
+    /// Registry slot to release at retire time. `None` for deferred objects
+    /// that are not registry-backed (swapchain views, dispatcher timelines).
+    pub(crate) key: Option<DefaultKey>,
+}
+
+pub(crate) enum DeferredResource {
+    Buffer(BufferMetadata),
+    Texture(TextureMetadata),
+    Sampler(SamplerMetadata),
+    Shader(ShaderMetadata),
+    Semaphore(SemaphoreMetadata),
+    /// An image view belonging to a replaced swapchain. The image itself is
+    /// owned by the swapchain and must not be destroyed here.
+    SwapchainView(vk::ImageView),
+}
+
 pub(crate) struct VulkanResources {
-    pub(crate) buffers: SlotMap<DefaultKey, BufferMetadata>,
-    pub(crate) textures: SlotMap<DefaultKey, TextureMetadata>,
-    pub(crate) samplers: SlotMap<DefaultKey, SamplerMetadata>,
-    pub(crate) shaders: SlotMap<DefaultKey, ShaderMetadata>,
-    pub(crate) semaphores: SlotMap<DefaultKey, SemaphoreMetadata>,
+    pub(crate) buffers: SlotMap<DefaultKey, Option<BufferMetadata>>,
+    pub(crate) textures: SlotMap<DefaultKey, Option<TextureMetadata>>,
+    pub(crate) samplers: SlotMap<DefaultKey, Option<SamplerMetadata>>,
+    pub(crate) shaders: SlotMap<DefaultKey, Option<ShaderMetadata>>,
+    pub(crate) semaphores: SlotMap<DefaultKey, Option<SemaphoreMetadata>>,
 }
 
 impl Default for VulkanResources {
@@ -834,6 +877,8 @@ impl Instance for VulkanInstance {
             handles,
             descriptor_config,
             resources: RwLock::new(VulkanResources::default()),
+            pending_destruction: Mutex::new(Vec::new()),
+            dispatcher_timelines: Mutex::new(Vec::new()),
             allocator: allocator.clone(),
             descriptors: descriptors.clone(),
             capabilities: DeviceCapabilities {
@@ -908,6 +953,7 @@ impl Instance for VulkanInstance {
                                 signal_semaphores: Vec::new(),
                                 wait_semaphores: Vec::new(),
                                 swapchain_opt: None,
+                                pending_timeline: None,
                             }),
                         }),
                     })))
@@ -926,10 +972,24 @@ impl Instance for VulkanInstance {
                     unsafe { device.create_semaphore(&create_info, None)? }
                 };
 
+                let last_begun_frame = Arc::new(AtomicU64::new(0));
+                let last_submitted_frame = Arc::new(AtomicU64::new(0));
+                device_shared
+                    .dispatcher_timelines
+                    .lock()
+                    .expect("dispatcher timeline lock poisoned")
+                    .push(TimelineRef {
+                        semaphore: timeline,
+                        last_begun_frame: last_begun_frame.clone(),
+                        last_submitted_frame: last_submitted_frame.clone(),
+                    });
+
                 Ok(VulkanDispatcher {
                     shared: Arc::new(DispatcherShared {
                         device: device_shared.clone(),
                         frame_number: AtomicU64::new(1),
+                        last_begun_frame,
+                        last_submitted_frame,
                         timeline,
                         _capabilities: slot.capabilities,
                         _priority: slot.priority,
@@ -1019,26 +1079,25 @@ impl Instance for VulkanInstance {
 
         let swapchain = unsafe { swapchain_loader.create_swapchain(&swapchain_create_info, None)? };
 
+        let mut retired_semaphores = Vec::new();
         if let Some(old_swapchain) = old_swapchain.as_ref() {
-            unsafe {
-                resource_manager.device.handles.device.device_wait_idle()?;
+            let images = old_swapchain
+                .shared
+                .images
+                .write()
+                .expect("swapchain images lock poisoned while recreating swapchain");
 
-                let images = old_swapchain
-                    .shared
-                    .images
-                    .write()
-                    .expect("swapchain images lock poisoned while recreating swapchain");
+            // An image still checked out via acquire_image would escape this
+            // cleanup and leak its view, semaphore, and texture entry.
+            // Recreating mid-frame is a caller bug, so fail loudly in all
+            // build profiles rather than leak silently.
+            assert_eq!(
+                images.len(),
+                old_swapchain.shared.image_count,
+                "swapchain image checked out during recreation"
+            );
 
-                // An image still checked out via acquire_image would escape this
-                // cleanup and leak its view, semaphore, and texture entry.
-                // Recreating mid-frame is a caller bug, so fail loudly in all
-                // build profiles rather than leak silently.
-                assert_eq!(
-                    images.len(),
-                    old_swapchain.shared.image_count,
-                    "swapchain image checked out during recreation"
-                );
-
+            {
                 let mut resources = resource_manager
                     .device
                     .resources
@@ -1046,19 +1105,25 @@ impl Instance for VulkanInstance {
                     .expect("resource registry lock poisoned while recreating swapchain");
 
                 for image in images.iter() {
-                    let removed = resources.textures.remove(image.image_handle.data());
+                    let removed = resources.textures.remove(image.image_handle.data()).flatten();
                     debug_assert!(removed.is_some(), "swapchain texture entry missing during recreation");
-                    resource_manager
-                        .device
-                        .handles
-                        .device
-                        .destroy_image_view(image.image_view, None);
-                    resource_manager
-                        .device
-                        .handles
-                        .device
-                        .destroy_semaphore(image.image_rendered, None);
                 }
+            }
+
+            for image in images.iter() {
+                // Up to NUM_COMMAND_BUFFERS frames referencing the old views
+                // may still be in flight; let the deletion queue destroy them
+                // once every dispatcher timeline passes its current frame.
+                resource_manager
+                    .device
+                    .enqueue_destruction(None, DeferredResource::SwapchainView(image.image_view));
+
+                // `image_rendered` semaphores cannot go through the timeline-
+                // keyed queue: they are consumed by vkQueuePresentKHR, and the
+                // dispatcher timelines say nothing about when a *present* has
+                // retired its wait semaphore. Park them on the new swapchain
+                // instead — see `SwapchainShared::retired_semaphores`.
+                retired_semaphores.push(image.image_rendered);
             }
 
             old_swapchain.shared.recreated.store(true, atomic::Ordering::Relaxed);
@@ -1102,7 +1167,7 @@ impl Instance for VulkanInstance {
                     .write()
                     .expect("resource registry lock poisoned while creating swapchain");
 
-                let key = resources.textures.insert(TextureMetadata {
+                let key = resources.textures.insert(Some(TextureMetadata {
                     image: *image,
                     image_view,
                     allocation: None, // Swapchain images don't have separate allocations
@@ -1110,7 +1175,7 @@ impl Instance for VulkanInstance {
                     aspect_mask: create_desc.format.aspects().into(),
                     _debug_name: Some(format!("swapchain_image_{}", idx)),
                     swapchain_image: true,
-                });
+                }));
 
                 let image_rendered = unsafe {
                     resource_manager
@@ -1143,6 +1208,8 @@ impl Instance for VulkanInstance {
                 image_count: swapchain_images.len(),
                 images: RwLock::new(swapchain_images),
                 recreated: atomic::AtomicBool::new(false),
+                retired_semaphores,
+                present_queues: Mutex::new(Vec::new()),
             }),
         })
     }
@@ -1214,27 +1281,232 @@ impl Drop for InstanceShared {
     }
 }
 
+impl DeviceContext {
+    pub(crate) fn enqueue_destruction(
+        &self,
+        key: Option<DefaultKey>,
+        payload: DeferredResource,
+    ) {
+        // Snapshot under the pending lock (then the timeline lock, per the
+        // documented ordering) so a concurrently dropping dispatcher cannot
+        // unregister + destroy its timeline between our snapshot and our push.
+        let mut pending = self
+            .pending_destruction
+            .lock()
+            .expect("pending destruction lock poisoned");
+        let timelines = self
+            .dispatcher_timelines
+            .lock()
+            .expect("dispatcher timeline lock poisoned")
+            .iter()
+            .map(|timeline| {
+                (
+                    timeline.semaphore,
+                    timeline.last_begun_frame.load(Ordering::Acquire),
+                )
+            })
+            .collect();
+
+        pending.push(PendingDestruction {
+            payload,
+            timelines,
+            key,
+        });
+    }
+
+    pub(crate) fn collect(&self) {
+        self.collect_inner(false);
+    }
+
+    fn collect_inner(
+        &self,
+        force: bool,
+    ) {
+        let ready = {
+            let mut pending = self
+                .pending_destruction
+                .lock()
+                .expect("pending destruction lock poisoned");
+            if pending.is_empty() {
+                return;
+            }
+
+            // Query each referenced timeline once per pass. All readiness is
+            // evaluated before anything is destroyed: a ready entry may *be* a
+            // dispatcher timeline that other entries' snapshots still query.
+            let mut counters: HashMap<vk::Semaphore, Option<u64>> = HashMap::new();
+            if !force {
+                for (semaphore, _) in pending.iter().flat_map(|entry| entry.timelines.iter()) {
+                    counters.entry(*semaphore).or_insert_with(|| unsafe {
+                        self.handles
+                            .device
+                            .get_semaphore_counter_value(*semaphore)
+                            .inspect_err(|e| {
+                                warn!("Failed to query timeline for deferred destruction: {:?}", e)
+                            })
+                            .ok()
+                    });
+                }
+            }
+
+            let entries = std::mem::take(&mut *pending);
+            let (ready, remaining): (Vec<_>, Vec<_>) = entries.into_iter().partition(|entry| {
+                force
+                    || entry.timelines.iter().all(|(semaphore, value)| {
+                        counters
+                            .get(semaphore)
+                            .copied()
+                            .flatten()
+                            .is_some_and(|counter| counter >= *value)
+                    })
+            });
+            *pending = remaining;
+            ready
+        };
+
+        for entry in ready {
+            self.destroy_deferred(entry);
+        }
+    }
+
+    /// Wait for every registered dispatcher to finish submitted work. Used by
+    /// teardown paths that are about to destroy objects which submitted frames
+    /// may still reference. Begun-but-unsubmitted command buffers are excluded:
+    /// if they reference a swapchain, they hold that swapchain alive; if they
+    /// do not, they cannot reference the swapchain being dropped.
+    pub(crate) fn wait_for_dispatchers(&self) {
+        let targets: Vec<(vk::Semaphore, u64)> = self
+            .dispatcher_timelines
+            .lock()
+            .expect("dispatcher timeline lock poisoned")
+            .iter()
+            .map(|timeline| {
+                (
+                    timeline.semaphore,
+                    timeline.last_submitted_frame.load(Ordering::Acquire),
+                )
+            })
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+
+        let (semaphores, values): (Vec<_>, Vec<_>) = targets.into_iter().unzip();
+        let wait_info = vk::SemaphoreWaitInfo::default().semaphores(&semaphores).values(&values);
+        if let Err(e) = unsafe { self.handles.device.wait_semaphores(&wait_info, u64::MAX) } {
+            warn!("Failed waiting for dispatcher timelines during teardown: {:?}", e);
+        }
+    }
+
+    fn destroy_deferred(
+        &self,
+        entry: PendingDestruction,
+    ) {
+        let resources = || self.resources.write().expect("resource registry lock poisoned");
+        unsafe {
+            match entry.payload {
+                DeferredResource::Buffer(metadata) => {
+                    self.handles.device.destroy_buffer(metadata.buffer, None);
+                    if let Err(e) = self
+                        .allocator
+                        .write()
+                        .expect("allocator lock poisoned")
+                        .free(metadata.allocation)
+                    {
+                        warn!(
+                            "Failed to free allocation of buffer '{}': {:?}",
+                            metadata._debug_name.as_deref().unwrap_or("<unnamed>"),
+                            e
+                        );
+                    }
+                    if let Some(key) = entry.key {
+                        resources().buffers.remove(key);
+                    }
+                },
+                DeferredResource::Texture(metadata) => {
+                    if !metadata.swapchain_image {
+                        self.handles.device.destroy_image_view(metadata.image_view, None);
+                        self.handles.device.destroy_image(metadata.image, None);
+                        if let Some(allocation) = metadata.allocation
+                            && let Err(e) = self
+                                .allocator
+                                .write()
+                                .expect("allocator lock poisoned")
+                                .free(allocation)
+                        {
+                            warn!(
+                                "Failed to free allocation of texture '{}': {:?}",
+                                metadata._debug_name.as_deref().unwrap_or("<unnamed>"),
+                                e
+                            );
+                        }
+                    }
+                    if let Some(key) = entry.key {
+                        resources().textures.remove(key);
+                    }
+                },
+                DeferredResource::Sampler(metadata) => {
+                    self.handles.device.destroy_sampler(metadata.sampler, None);
+                    if let Some(key) = entry.key {
+                        resources().samplers.remove(key);
+                    }
+                },
+                DeferredResource::Shader(metadata) => {
+                    self.handles.device.destroy_pipeline(metadata.pipeline, None);
+                    for module in metadata.shader_modules {
+                        self.handles.device.destroy_shader_module(module, None);
+                    }
+                    if let Some(key) = entry.key {
+                        resources().shaders.remove(key);
+                    }
+                },
+                DeferredResource::Semaphore(metadata) => {
+                    self.handles.device.destroy_semaphore(metadata.semaphore, None);
+                    if let Some(key) = entry.key {
+                        resources().semaphores.remove(key);
+                    }
+                },
+                DeferredResource::SwapchainView(image_view) => {
+                    self.handles.device.destroy_image_view(image_view, None);
+                },
+            }
+        }
+    }
+}
+
 impl Drop for DeviceContext {
     fn drop(&mut self) {
         unsafe {
             debug!("Dropping Vulkan device");
-            self.handles.device.device_wait_idle().unwrap();
+            if let Err(e) = self.handles.device.device_wait_idle() {
+                warn!("Failed to wait for Vulkan device idle during drop: {:?}", e);
+            }
+            // Dispatchers hold an Arc to this context and unregister their
+            // timelines on drop, so none can still be registered here.
+            debug_assert!(
+                self.dispatcher_timelines
+                    .lock()
+                    .expect("dispatcher timeline lock poisoned")
+                    .is_empty(),
+                "dispatcher timeline registered at device teardown"
+            );
+            self.collect_inner(true);
 
             // Get write access to resources so we can take ownership of allocations
             let mut resources = self.resources.write().unwrap();
             let mut allocator = self.allocator.write().unwrap();
 
             // Destroy shaders (no allocations to free)
-            for shader_metadata in resources.shaders.values() {
-                for module in &shader_metadata.shader_modules {
-                    self.handles.device.destroy_shader_module(*module, None);
+            for shader_metadata in resources.shaders.values_mut().filter_map(Option::take) {
+                for module in shader_metadata.shader_modules {
+                    self.handles.device.destroy_shader_module(module, None);
                 }
                 self.handles.device.destroy_pipeline(shader_metadata.pipeline, None);
             }
             resources.shaders.clear();
 
             // Destroy buffers and free their allocations
-            for (_, buffer_metadata) in resources.buffers.drain() {
+            for buffer_metadata in resources.buffers.drain().filter_map(|(_, value)| value) {
                 self.handles.device.destroy_buffer(buffer_metadata.buffer, None);
                 if let Err(e) = allocator.free(buffer_metadata.allocation) {
                     warn!("Failed to free buffer allocation: {:?}", e);
@@ -1242,7 +1514,7 @@ impl Drop for DeviceContext {
             }
 
             // Destroy textures and free their allocations
-            for (_, texture_metadata) in resources.textures.drain() {
+            for texture_metadata in resources.textures.drain().filter_map(|(_, value)| value) {
                 if !texture_metadata.swapchain_image {
                     self.handles
                         .device
@@ -1257,7 +1529,7 @@ impl Drop for DeviceContext {
             }
 
             // Destroy semaphores (no allocations)
-            for semaphore_metadata in resources.semaphores.values() {
+            for semaphore_metadata in resources.semaphores.values_mut().filter_map(Option::take) {
                 self.handles
                     .device
                     .destroy_semaphore(semaphore_metadata.semaphore, None);
@@ -1265,7 +1537,7 @@ impl Drop for DeviceContext {
             resources.semaphores.clear();
 
             // Destroy sampler objects (no allocations)
-            for (_, sampler_metadata) in resources.samplers.drain() {
+            for sampler_metadata in resources.samplers.drain().filter_map(|(_, value)| value) {
                 self.handles.device.destroy_sampler(sampler_metadata.sampler, None);
             }
 
@@ -1298,6 +1570,170 @@ impl Drop for DeviceContext {
                 .destroy_pipeline_layout(self.handles.pipeline_layout, None);
             self.handles.device.destroy_device(None);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slotmap::Key;
+
+    #[test]
+    fn destroyed_resource_slot_is_not_reused_until_removed() {
+        let mut resources = VulkanResources::default();
+        let first = resources.samplers.insert(Some(SamplerMetadata {
+            sampler: vk::Sampler::null(),
+            _debug_name: None,
+        }));
+
+        let destroyed = resources.samplers.get_mut(first).and_then(Option::take);
+        assert!(destroyed.is_some());
+        assert!(resources.samplers.get(first).and_then(Option::as_ref).is_none());
+
+        let second = resources.samplers.insert(Some(SamplerMetadata {
+            sampler: vk::Sampler::null(),
+            _debug_name: None,
+        }));
+
+        assert_ne!(first.data().as_ffi() as u32, second.data().as_ffi() as u32);
+
+        resources.samplers.remove(first);
+        let third = resources.samplers.insert(Some(SamplerMetadata {
+            sampler: vk::Sampler::null(),
+            _debug_name: None,
+        }));
+
+        assert_eq!(first.data().as_ffi() as u32, third.data().as_ffi() as u32);
+    }
+
+    /// Issue 05 acceptance criterion: destroying a buffer immediately after
+    /// submitting work that uses it must be safe. The handle dies right away,
+    /// the Vulkan object is parked in the deletion queue, and the queue
+    /// drains once the dispatcher timeline passes the enqueue-time snapshot —
+    /// including when the dispatcher submits nothing further after the
+    /// destroy (the submitted-then-idle case).
+    ///
+    /// GPU-gated: requires a Vulkan device. Run with
+    /// `cargo test -p monarch-gpu -- --ignored` (validation layers report
+    /// any premature destruction).
+    #[test]
+    #[ignore = "requires a Vulkan device"]
+    fn buffer_destroyed_after_submit_retires_without_wait_idle() {
+        use crate::gpu::{CommandBuffer as _, Dispatcher as _, Instance as _, ResourceManager as _};
+        use crate::types::{
+            BufferCopyDesc, BufferCopyRegion, BufferDesc, BufferUsage, DeviceCreateDesc, DispatchCapabilities,
+            DispatcherDesc, InstanceCreateDesc, SliceToBufferCopyDesc,
+        };
+        use crate::vulkan::VulkanApi;
+        use std::time::{Duration, Instant};
+
+        let instance = VulkanApi::initialize(InstanceCreateDesc {
+            application_name: "destroy_after_submit_test",
+            application_version: 1,
+            enable_validation: true,
+            ..Default::default()
+        })
+        .expect("Failed to initialize instance");
+
+        let devices = instance.enumerate_devices(None).expect("Failed to enumerate devices");
+        let selected = devices.first().expect("No suitable device");
+
+        let device_resources = instance
+            .create_device(DeviceCreateDesc {
+                device_id: selected.device_id,
+                dispatcher_descs: &[DispatcherDesc {
+                    capabilities: DispatchCapabilities::Graphics.into(),
+                    ..Default::default()
+                }],
+                queue_families: Some(&selected.queue_families),
+                ..Default::default()
+            })
+            .expect("Failed to create device");
+        let mut resource_manager = device_resources.resource_manager;
+        let dispatcher = &device_resources.dispatchers[0];
+
+        const SIZE: usize = 1024;
+        let staging = resource_manager
+            .create_buffer(&BufferDesc {
+                debug_name: Some("destroy_after_submit staging".into()),
+                size: SIZE,
+                usage: BufferUsage::TransferSrc,
+                location: crate::allocate::MemoryLocation::CpuToGpu,
+                ..Default::default()
+            })
+            .expect("Failed to create staging buffer");
+        let destination = resource_manager
+            .create_buffer(&BufferDesc {
+                debug_name: Some("destroy_after_submit destination".into()),
+                size: SIZE,
+                usage: BufferUsage::TransferDst | BufferUsage::Storage,
+                location: crate::allocate::MemoryLocation::GpuOnly,
+                ..Default::default()
+            })
+            .expect("Failed to create destination buffer");
+
+        resource_manager
+            .copy_slice_to_buffer(SliceToBufferCopyDesc {
+                slice: &[7u8; SIZE],
+                buffer: staging,
+                offset: 0,
+            })
+            .expect("Failed to fill staging buffer");
+
+        let mut command_buffer = dispatcher.begin_command_buffer().expect("Failed to begin command buffer");
+        command_buffer
+            .copy_buffer(&BufferCopyDesc {
+                src_buffer: staging,
+                dst_buffer: destination,
+                regions: &[BufferCopyRegion {
+                    src_offset: 0,
+                    dst_offset: 0,
+                    size: SIZE as u64,
+                }],
+            })
+            .expect("Failed to record copy");
+        dispatcher
+            .submit_command_buffer(command_buffer)
+            .expect("Failed to submit");
+
+        // Destroy while the copy may still be in flight: the handle must die
+        // immediately, the Vulkan object must not.
+        resource_manager.destroy_buffer(staging).expect("destroy_buffer failed");
+        assert!(
+            matches!(
+                resource_manager.buffer_gpu_ptr(staging),
+                Err(crate::types::ResourceError::InvalidHandle { .. })
+            ),
+            "destroyed handle still resolves"
+        );
+
+        let pending_len = || {
+            resource_manager
+                .device
+                .pending_destruction
+                .lock()
+                .expect("pending destruction lock poisoned")
+                .len()
+        };
+        assert!(pending_len() > 0, "destroy_buffer did not defer destruction");
+
+        // No further submissions: retirement must happen anyway once the
+        // already-submitted frame completes (collect runs on begin).
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while pending_len() > 0 {
+            assert!(
+                Instant::now() < deadline,
+                "deferred destruction did not retire after the submitted frame completed"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+            resource_manager.device.collect();
+        }
+
+        resource_manager
+            .destroy_buffer(destination)
+            .expect("Failed to destroy destination buffer");
+        // Device teardown drains the queue; validation layers verify nothing
+        // leaked and nothing was destroyed early.
     }
 }
 

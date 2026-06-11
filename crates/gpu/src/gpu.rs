@@ -315,6 +315,15 @@ pub trait ResourceManager {
         buffer_desc: &types::BufferDesc,
     ) -> Result<types::Handle<types::Buffer>, types::ResourceError>;
 
+    /// Destroy a buffer.
+    ///
+    /// The handle is invalidated immediately (subsequent lookups fail with
+    /// [`types::ResourceError::InvalidHandle`]), but the underlying GPU
+    /// object and its memory are released only once no in-flight frame can
+    /// still reference them. It is therefore safe to destroy a buffer right
+    /// after submitting work that uses it. Because the memory is freed after
+    /// this call returns, allocator failures at that point are logged rather
+    /// than reported through the returned `Result`.
     fn destroy_buffer(
         &mut self,
         buffer: types::Handle<types::Buffer>,
@@ -342,6 +351,12 @@ pub trait ResourceManager {
         texture_desc: &types::TextureDesc,
     ) -> Result<types::Handle<types::Texture>, types::ResourceError>;
 
+    /// Destroy a texture.
+    ///
+    /// Same deferred semantics as [`destroy_buffer`](Self::destroy_buffer):
+    /// the handle dies now, the GPU object and memory are released once all
+    /// in-flight frames that could reference them have completed, and
+    /// late allocator failures are logged rather than returned.
     fn destroy_texture(
         &mut self,
         texture: types::Handle<types::Texture>,

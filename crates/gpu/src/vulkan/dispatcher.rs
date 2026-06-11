@@ -10,7 +10,11 @@ use crate::{
     vulkan::command_buffer::{SemaphoreData, VulkanCommandBuffer},
 };
 
-use super::{VulkanApi, instance::DeviceContext};
+use super::{
+    VulkanApi,
+    instance::{DeferredResource, DeviceContext, PendingDestruction},
+    metadata::SemaphoreMetadata,
+};
 
 #[derive(Clone)]
 pub struct VulkanDispatcher {
@@ -24,6 +28,15 @@ pub(crate) const NUM_COMMAND_BUFFERS: usize = 2;
 pub(crate) struct DispatcherShared {
     pub(crate) device: Arc<DeviceContext>,
     pub(crate) frame_number: AtomicU64,
+    /// Highest frame for which recording has begun — the highest value the
+    /// timeline is expected to reach. Shared with the device's `TimelineRef`
+    /// so deferred destruction snapshots a reachable value (see
+    /// `instance::TimelineRef`).
+    pub(crate) last_begun_frame: Arc<AtomicU64>,
+    /// Highest frame successfully submitted to the GPU. Teardown waits on
+    /// this value, not `last_begun_frame`, because a begun command buffer may
+    /// be abandoned and host-signaled later by `CommandBufferShared::drop`.
+    pub(crate) last_submitted_frame: Arc<AtomicU64>,
     pub(crate) timeline: vk::Semaphore,
     pub(crate) _capabilities: types::DispatchCapabilities,
     pub(crate) _priority: types::Priority,
@@ -37,6 +50,7 @@ impl Dispatcher for VulkanDispatcher {
     type A = VulkanApi;
 
     fn begin_command_buffer(&self) -> Result<<Self::A as Api>::CommandBuffer, types::SubmitError> {
+        self.shared.device.collect();
         let frame_number = self.shared.frame_number.load(Ordering::Relaxed);
         let device = &self.shared.device.handles.device;
         let command_idx = (frame_number % NUM_COMMAND_BUFFERS as u64) as usize;
@@ -158,7 +172,18 @@ impl Dispatcher for VulkanDispatcher {
                 value: frame_number,
                 stage_mask: vk::PipelineStageFlags2::ALL_COMMANDS,
             });
+
+            // If this buffer is dropped without being submitted (e.g. the
+            // caller bails on a RecordError), its drop host-signals this value
+            // so the timeline still reaches every frame that began.
+            mutable_state.pending_timeline = Some((self.shared.timeline, frame_number));
         }
+
+        // Publish before the buffer escapes: any recording that can reference
+        // a resource happens after this store, so a destroy snapshotting
+        // last-begun frames (via the registry lock's happens-before) always
+        // waits long enough.
+        self.shared.last_begun_frame.store(frame_number, Ordering::Release);
 
         Ok(command_buffer)
     }
@@ -246,6 +271,20 @@ impl Dispatcher for VulkanDispatcher {
 
         let mut swapchain_result = Ok(());
         if let Some(swap) = mutable_state.swapchain_opt.as_ref() {
+            // Record the queue before presenting on it, so the swapchain's
+            // Drop can wait it idle (presents outlive the dispatcher
+            // timeline — see SwapchainShared::present_queues).
+            {
+                let mut present_queues = swap
+                    .swapchain
+                    .present_queues
+                    .lock()
+                    .expect("present queue list poisoned");
+                if !present_queues.contains(&self.shared.queue) {
+                    present_queues.push(self.shared.queue);
+                }
+            }
+
             let wait_semaphors = [swap.swapchain_image.image_rendered];
             let swapchains = [swap.swapchain.swapchain];
             let image_indices = [swap.swapchain_image.image_index];
@@ -273,6 +312,11 @@ impl Dispatcher for VulkanDispatcher {
         }
 
         mutable_state.swapchain_opt = None;
+        // Submitted: the GPU now owns signaling the timeline for this frame.
+        mutable_state.pending_timeline = None;
+        self.shared
+            .last_submitted_frame
+            .store(mutable_state.frame_number, Ordering::Release);
 
         self.shared
             .frame_number
@@ -296,8 +340,70 @@ impl Dispatcher for VulkanDispatcher {
 impl Drop for DispatcherShared {
     fn drop(&mut self) {
         debug!("Dropping Vulkan dispatcher");
+
+        // Wait for submitted work before the ring command buffers drop and
+        // destroy their pools. Do not wait on `last_begun`: a checked-out
+        // command buffer may have begun recording but can no longer be
+        // submitted once this dispatcher is dropping. That abandoned buffer's
+        // Drop host-signals the begun value later.
+        let last_begun = self.last_begun_frame.load(Ordering::Acquire);
+        let last_submitted = self.last_submitted_frame.load(Ordering::Acquire);
+        let semaphores = [self.timeline];
+        let values = [last_submitted];
+        let wait_info = vk::SemaphoreWaitInfo::default().semaphores(&semaphores).values(&values);
+        if let Err(e) = unsafe { self.device.handles.device.wait_semaphores(&wait_info, u64::MAX) } {
+            warn!("Failed waiting for dispatcher timeline during drop: {:?}", e);
+        }
+
+        let completed_frame = unsafe {
+            self.device
+                .handles
+                .device
+                .get_semaphore_counter_value(self.timeline)
+                .unwrap_or(last_submitted)
+        };
+
+        // Lock order: pending_destruction before dispatcher_timelines (see
+        // DeviceContext). Holding both makes unregistration atomic with
+        // respect to enqueue_destruction snapshots and collect queries — no
+        // new snapshot can reference this timeline afterwards.
+        {
+            let mut pending = self
+                .device
+                .pending_destruction
+                .lock()
+                .expect("pending destruction lock poisoned");
+            self.device
+                .dispatcher_timelines
+                .lock()
+                .expect("dispatcher timeline lock poisoned")
+                .retain(|timeline| timeline.semaphore != self.timeline);
+
+            // Snapshots at or below the completed value are satisfied, so
+            // collect must not query this semaphore after it is destroyed.
+            for entry in pending.iter_mut() {
+                entry
+                    .timelines
+                    .retain(|(semaphore, value)| *semaphore != self.timeline || *value > completed_frame);
+            }
+
+            if completed_frame < last_begun {
+                // A frame began but was not submitted. Keep the timeline alive
+                // so the checked-out command buffer can host-signal it on Drop;
+                // the deferred semaphore entry retires after that signal.
+                pending.push(PendingDestruction {
+                    payload: DeferredResource::Semaphore(SemaphoreMetadata {
+                        semaphore: self.timeline,
+                        _debug_name: Some("dispatcher timeline".to_string()),
+                    }),
+                    timelines: vec![(self.timeline, last_begun)],
+                    key: None,
+                });
+                return;
+            }
+        }
+
         unsafe {
-            self.device.handles.device.device_wait_idle().unwrap();
             self.device.handles.device.destroy_semaphore(self.timeline, None);
         }
     }

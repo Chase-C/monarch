@@ -1,5 +1,5 @@
 use ash::vk;
-use log::debug;
+use log::{debug, warn};
 use std::sync::{Arc, RwLock};
 
 use crate::{Api, CommandBuffer, temp_allocator, types, vulkan::instance::DeviceContext};
@@ -32,6 +32,14 @@ pub(crate) struct CommandBufferMutable {
     pub(crate) signal_semaphores: Vec<SemaphoreData>,
     pub(crate) wait_semaphores: Vec<SemaphoreData>,
     pub(crate) swapchain_opt: Option<SwapchainData>,
+    /// The dispatcher timeline value this recording promised to signal.
+    /// Set at begin, cleared at submit. If the buffer is dropped while this
+    /// is still set (begun but never submitted — a legitimate error-handling
+    /// path), drop host-signals the value so deferred destruction and
+    /// teardown waits keyed on the timeline are not stuck forever.
+    /// Tracked separately from `signal_semaphores`, which also holds binary
+    /// (present) semaphores that must never be host-signaled.
+    pub(crate) pending_timeline: Option<(vk::Semaphore, u64)>,
 }
 
 pub(crate) struct SemaphoreData {
@@ -109,13 +117,13 @@ impl CommandBuffer for VulkanCommandBuffer {
             .iter()
             .map(|attachment| {
                 // Look up image_view from registry
-                let image_metadata =
-                    resources
-                        .textures
-                        .get(attachment.data())
-                        .ok_or(types::RecordError::InvalidHandle {
-                            kind: types::ResourceKind::Texture,
-                        })?;
+                let image_metadata = resources
+                    .textures
+                    .get(attachment.data())
+                    .and_then(Option::as_ref)
+                    .ok_or(types::RecordError::InvalidHandle {
+                        kind: types::ResourceKind::Texture,
+                    })?;
 
                 Ok(vk::RenderingAttachmentInfo {
                     image_view: image_metadata.image_view,
@@ -137,38 +145,38 @@ impl CommandBuffer for VulkanCommandBuffer {
             .layer_count(1)
             .render_area(bounds);
 
-        let attachment_info =
-            if let Some(depth_stencil_attachment) = desc.depth_stencil_attachment {
-                // Look up image_view from registry
-                let image_metadata = resources.textures.get(depth_stencil_attachment.data()).ok_or(
-                    types::RecordError::InvalidHandle {
-                        kind: types::ResourceKind::Texture,
-                    },
-                )?;
+        let attachment_info = if let Some(depth_stencil_attachment) = desc.depth_stencil_attachment {
+            // Look up image_view from registry
+            let image_metadata = resources
+                .textures
+                .get(depth_stencil_attachment.data())
+                .and_then(Option::as_ref)
+                .ok_or(types::RecordError::InvalidHandle {
+                    kind: types::ResourceKind::Texture,
+                })?;
 
-                Some(vk::RenderingAttachmentInfo {
-                    image_view: image_metadata.image_view,
-                    image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
-                    load_op: vk::AttachmentLoadOp::CLEAR,
-                    store_op: vk::AttachmentStoreOp::STORE,
-                    clear_value: vk::ClearValue {
-                        depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 },
-                    },
-                    ..Default::default()
-                })
-            } else {
-                None
-            };
+            Some(vk::RenderingAttachmentInfo {
+                image_view: image_metadata.image_view,
+                image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
+                load_op: vk::AttachmentLoadOp::CLEAR,
+                store_op: vk::AttachmentStoreOp::STORE,
+                clear_value: vk::ClearValue {
+                    depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 },
+                },
+                ..Default::default()
+            })
+        } else {
+            None
+        };
 
         if let Some(attachment_info) = attachment_info.as_ref()
             && let Some(handle) = desc.depth_stencil_attachment
         {
-            let image_metadata = resources
-                .textures
-                .get(handle.data())
-                .ok_or(types::RecordError::InvalidHandle {
+            let image_metadata = resources.textures.get(handle.data()).and_then(Option::as_ref).ok_or(
+                types::RecordError::InvalidHandle {
                     kind: types::ResourceKind::Texture,
-                })?;
+                },
+            )?;
 
             let format: crate::types::ImageFormat = image_metadata.format.into();
             rendering_info = rendering_info.depth_attachment(attachment_info);
@@ -295,13 +303,11 @@ impl CommandBuffer for VulkanCommandBuffer {
                         .read()
                         .expect("resource registry lock poisoned");
 
-                    let buffer_metadata =
-                        resources
-                            .buffers
-                            .get(buffer.data())
-                            .ok_or(types::RecordError::InvalidHandle {
-                                kind: types::ResourceKind::Buffer,
-                            })?;
+                    let buffer_metadata = resources.buffers.get(buffer.data()).and_then(Option::as_ref).ok_or(
+                        types::RecordError::InvalidHandle {
+                            kind: types::ResourceKind::Buffer,
+                        },
+                    )?;
 
                     let mut barrier = vk::BufferMemoryBarrier2::default()
                         .buffer(buffer_metadata.buffer)
@@ -313,11 +319,13 @@ impl CommandBuffer for VulkanCommandBuffer {
                         .size(vk::WHOLE_SIZE);
 
                     if let Some(queue_transfer) = queue_transfer {
-                        let semaphore_metadata = resources.semaphores.get(queue_transfer.semaphore.data()).ok_or(
-                            types::RecordError::InvalidHandle {
+                        let semaphore_metadata = resources
+                            .semaphores
+                            .get(queue_transfer.semaphore.data())
+                            .and_then(Option::as_ref)
+                            .ok_or(types::RecordError::InvalidHandle {
                                 kind: types::ResourceKind::Semaphore,
-                            },
-                        )?;
+                            })?;
 
                         let mut mutable_state = self
                             .shared
@@ -363,13 +371,11 @@ impl CommandBuffer for VulkanCommandBuffer {
                         .read()
                         .expect("resource registry lock poisoned");
 
-                    let image_metadata =
-                        resources
-                            .textures
-                            .get(texture.data())
-                            .ok_or(types::RecordError::InvalidHandle {
-                                kind: types::ResourceKind::Texture,
-                            })?;
+                    let image_metadata = resources.textures.get(texture.data()).and_then(Option::as_ref).ok_or(
+                        types::RecordError::InvalidHandle {
+                            kind: types::ResourceKind::Texture,
+                        },
+                    )?;
 
                     let (src_access_mask, old_layout) = conversion::build_image_access_and_layout(*old_layout);
                     let (dst_access_mask, new_layout) = conversion::build_image_access_and_layout(*new_layout);
@@ -391,11 +397,13 @@ impl CommandBuffer for VulkanCommandBuffer {
                         });
 
                     if let Some(queue_transfer) = queue_transfer {
-                        let semaphore_metadata = resources.semaphores.get(queue_transfer.semaphore.data()).ok_or(
-                            types::RecordError::InvalidHandle {
+                        let semaphore_metadata = resources
+                            .semaphores
+                            .get(queue_transfer.semaphore.data())
+                            .and_then(Option::as_ref)
+                            .ok_or(types::RecordError::InvalidHandle {
                                 kind: types::ResourceKind::Semaphore,
-                            },
-                        )?;
+                            })?;
 
                         let mut mutable_state = self
                             .shared
@@ -469,21 +477,21 @@ impl CommandBuffer for VulkanCommandBuffer {
             .read()
             .expect("resource registry lock poisoned");
 
-        let src_metadata =
-            resources
-                .buffers
-                .get(copy_desc.src_buffer.data())
-                .ok_or(types::RecordError::InvalidHandle {
-                    kind: types::ResourceKind::Buffer,
-                })?;
+        let src_metadata = resources
+            .buffers
+            .get(copy_desc.src_buffer.data())
+            .and_then(Option::as_ref)
+            .ok_or(types::RecordError::InvalidHandle {
+                kind: types::ResourceKind::Buffer,
+            })?;
 
-        let dst_metadata =
-            resources
-                .buffers
-                .get(copy_desc.dst_buffer.data())
-                .ok_or(types::RecordError::InvalidHandle {
-                    kind: types::ResourceKind::Buffer,
-                })?;
+        let dst_metadata = resources
+            .buffers
+            .get(copy_desc.dst_buffer.data())
+            .and_then(Option::as_ref)
+            .ok_or(types::RecordError::InvalidHandle {
+                kind: types::ResourceKind::Buffer,
+            })?;
 
         let copy_info = vk::CopyBufferInfo2::default()
             .src_buffer(src_metadata.buffer)
@@ -512,21 +520,21 @@ impl CommandBuffer for VulkanCommandBuffer {
             .read()
             .expect("resource registry lock poisoned");
 
-        let image_metadata =
-            resources
-                .textures
-                .get(upload_desc.texture.data())
-                .ok_or(types::RecordError::InvalidHandle {
-                    kind: types::ResourceKind::Texture,
-                })?;
+        let image_metadata = resources
+            .textures
+            .get(upload_desc.texture.data())
+            .and_then(Option::as_ref)
+            .ok_or(types::RecordError::InvalidHandle {
+                kind: types::ResourceKind::Texture,
+            })?;
 
-        let buffer_metadata =
-            resources
-                .buffers
-                .get(upload_desc.buffer.data())
-                .ok_or(types::RecordError::InvalidHandle {
-                    kind: types::ResourceKind::Buffer,
-                })?;
+        let buffer_metadata = resources
+            .buffers
+            .get(upload_desc.buffer.data())
+            .and_then(Option::as_ref)
+            .ok_or(types::RecordError::InvalidHandle {
+                kind: types::ResourceKind::Buffer,
+            })?;
 
         let mut aspect_mask = vk::ImageAspectFlags::empty();
         for region in upload_desc.regions.iter() {
@@ -640,13 +648,13 @@ impl CommandBuffer for VulkanCommandBuffer {
             .read()
             .expect("resource registry lock poisoned");
 
-        let shader_metadata =
-            resources
-                .shaders
-                .get(dispatch_desc.shader.data())
-                .ok_or(types::RecordError::InvalidHandle {
-                    kind: types::ResourceKind::Shader,
-                })?;
+        let shader_metadata = resources
+            .shaders
+            .get(dispatch_desc.shader.data())
+            .and_then(Option::as_ref)
+            .ok_or(types::RecordError::InvalidHandle {
+                kind: types::ResourceKind::Shader,
+            })?;
 
         unsafe {
             device.cmd_bind_pipeline(
@@ -688,21 +696,21 @@ impl CommandBuffer for VulkanCommandBuffer {
             .read()
             .expect("resource registry lock poisoned");
 
-        let shader_metadata =
-            resources
-                .shaders
-                .get(dispatch_desc.shader.data())
-                .ok_or(types::RecordError::InvalidHandle {
-                    kind: types::ResourceKind::Shader,
-                })?;
+        let shader_metadata = resources
+            .shaders
+            .get(dispatch_desc.shader.data())
+            .and_then(Option::as_ref)
+            .ok_or(types::RecordError::InvalidHandle {
+                kind: types::ResourceKind::Shader,
+            })?;
 
-        let buffer_metadata =
-            resources
-                .buffers
-                .get(dispatch_desc.indirect_buffer.data())
-                .ok_or(types::RecordError::InvalidHandle {
-                    kind: types::ResourceKind::Buffer,
-                })?;
+        let buffer_metadata = resources
+            .buffers
+            .get(dispatch_desc.indirect_buffer.data())
+            .and_then(Option::as_ref)
+            .ok_or(types::RecordError::InvalidHandle {
+                kind: types::ResourceKind::Buffer,
+            })?;
 
         unsafe {
             device.cmd_bind_pipeline(
@@ -735,12 +743,41 @@ impl CommandBuffer for VulkanCommandBuffer {
 impl Drop for CommandBufferShared {
     fn drop(&mut self) {
         debug!("Dropping Vulkan command buffer");
+
+        // Begun but never submitted: fulfil the timeline promise from the
+        // host so waiters (deferred destruction, dispatcher teardown) are not
+        // stuck on a value the GPU will never signal. The timeline semaphore
+        // is still alive here: either its dispatcher outlives us, or its
+        // dispatcher's drop parked it in the deletion queue gated on exactly
+        // this signal.
+        let pending_timeline = self
+            .mutable_state
+            .get_mut()
+            .expect("command buffer state lock poisoned")
+            .pending_timeline
+            .take();
+        if let Some((semaphore, value)) = pending_timeline {
+            warn!("Command buffer dropped without submit, host-signaling timeline frame {}", value);
+            let already_signaled = unsafe {
+                self.device
+                    .handles
+                    .device
+                    .get_semaphore_counter_value(semaphore)
+                    .is_ok_and(|counter| counter >= value)
+            };
+            if !already_signaled {
+                let signal_info = vk::SemaphoreSignalInfo::default().semaphore(semaphore).value(value);
+                if let Err(e) = unsafe { self.device.handles.device.signal_semaphore(&signal_info) } {
+                    warn!("Failed to host-signal abandoned timeline value: {:?}", e);
+                }
+            }
+        }
+
+        // Safe without a wait: this pool's last submitted work is covered
+        // either by the dispatcher's drop (which waits on its timeline before
+        // its ring drops) or, for a checked-out buffer, by begin_command_buffer
+        // having waited for this pool's previous frame before reuse.
         unsafe {
-            // Ensure all GPU work is complete before destroying resources.
-            // Using device_wait_idle() rather than timeline semaphore wait because
-            // if the command buffer was taken but never submitted (e.g., process
-            // killed mid-frame), waiting on the timeline would hang forever.
-            let _ = self.device.handles.device.device_wait_idle();
             self.device.handles.device.destroy_semaphore(self.image_acquired, None);
             self.device.handles.device.destroy_command_pool(self.command_pool, None);
         }
