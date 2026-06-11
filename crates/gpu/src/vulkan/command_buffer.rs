@@ -39,6 +39,69 @@ pub(crate) struct SwapchainData {
     pub(crate) swapchain_image: SwapchainImage,
 }
 
+fn color_attachment_info(
+    image_view: vk::ImageView,
+    attachment: &types::ColorTarget,
+) -> vk::RenderingAttachmentInfo<'static> {
+    vk::RenderingAttachmentInfo {
+        image_view,
+        image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
+        load_op: attachment.load_op.into(),
+        store_op: attachment.store_op.into(),
+        clear_value: vk::ClearValue {
+            color: vk::ClearColorValue {
+                float32: [
+                    attachment.clear_color.r,
+                    attachment.clear_color.g,
+                    attachment.clear_color.b,
+                    attachment.clear_color.a,
+                ],
+            },
+        },
+        ..Default::default()
+    }
+}
+
+fn depth_attachment_info(
+    image_view: vk::ImageView,
+    attachment: &types::DepthTarget,
+) -> vk::RenderingAttachmentInfo<'static> {
+    depth_stencil_attachment_info(image_view, attachment.load_op, attachment.store_op, attachment)
+}
+
+fn stencil_attachment_info(
+    image_view: vk::ImageView,
+    attachment: &types::DepthTarget,
+) -> vk::RenderingAttachmentInfo<'static> {
+    depth_stencil_attachment_info(
+        image_view,
+        attachment.stencil_load_op,
+        attachment.stencil_store_op,
+        attachment,
+    )
+}
+
+fn depth_stencil_attachment_info(
+    image_view: vk::ImageView,
+    load_op: types::LoadOp,
+    store_op: types::StoreOp,
+    attachment: &types::DepthTarget,
+) -> vk::RenderingAttachmentInfo<'static> {
+    vk::RenderingAttachmentInfo {
+        image_view,
+        image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
+        load_op: load_op.into(),
+        store_op: store_op.into(),
+        clear_value: vk::ClearValue {
+            depth_stencil: vk::ClearDepthStencilValue {
+                depth: attachment.clear_depth,
+                stencil: attachment.clear_stencil,
+            },
+        },
+        ..Default::default()
+    }
+}
+
 impl VulkanCommandBuffer {
     pub(crate) fn command_buffer(&self) -> vk::CommandBuffer {
         self.pool
@@ -122,24 +185,13 @@ impl CommandBuffer for VulkanCommandBuffer {
             .map(|attachment| {
                 let image_metadata = resources
                     .textures
-                    .get(attachment.data())
+                    .get(attachment.texture.data())
                     .and_then(Option::as_ref)
                     .ok_or(types::RecordError::InvalidHandle {
                         kind: types::ResourceKind::Texture,
                     })?;
 
-                Ok(vk::RenderingAttachmentInfo {
-                    image_view: image_metadata.image_view,
-                    image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
-                    load_op: vk::AttachmentLoadOp::CLEAR,
-                    store_op: vk::AttachmentStoreOp::STORE,
-                    clear_value: vk::ClearValue {
-                        color: vk::ClearColorValue {
-                            float32: [0.0, 0.0, 0.0, 1.0],
-                        },
-                    },
-                    ..Default::default()
-                })
+                Ok(color_attachment_info(image_metadata.image_view, attachment))
             })
             .collect::<Result<Vec<_>, types::RecordError>>()?;
 
@@ -148,42 +200,29 @@ impl CommandBuffer for VulkanCommandBuffer {
             .layer_count(1)
             .render_area(bounds);
 
-        let attachment_info = if let Some(depth_stencil_attachment) = desc.depth_stencil_attachment {
+        let depth_stencil_attachment = if let Some(depth_stencil_attachment) = desc.depth_stencil_attachment.as_ref() {
             let image_metadata = resources
                 .textures
-                .get(depth_stencil_attachment.data())
+                .get(depth_stencil_attachment.texture.data())
                 .and_then(Option::as_ref)
                 .ok_or(types::RecordError::InvalidHandle {
                     kind: types::ResourceKind::Texture,
                 })?;
 
-            Some(vk::RenderingAttachmentInfo {
-                image_view: image_metadata.image_view,
-                image_layout: vk::ImageLayout::ATTACHMENT_OPTIMAL_KHR,
-                load_op: vk::AttachmentLoadOp::CLEAR,
-                store_op: vk::AttachmentStoreOp::STORE,
-                clear_value: vk::ClearValue {
-                    depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 },
-                },
-                ..Default::default()
-            })
+            Some((
+                image_metadata.format,
+                depth_attachment_info(image_metadata.image_view, depth_stencil_attachment),
+                stencil_attachment_info(image_metadata.image_view, depth_stencil_attachment),
+            ))
         } else {
             None
         };
 
-        if let Some(attachment_info) = attachment_info.as_ref()
-            && let Some(handle) = desc.depth_stencil_attachment
-        {
-            let image_metadata = resources.textures.get(handle.data()).and_then(Option::as_ref).ok_or(
-                types::RecordError::InvalidHandle {
-                    kind: types::ResourceKind::Texture,
-                },
-            )?;
-
-            let format: crate::types::ImageFormat = image_metadata.format.into();
-            rendering_info = rendering_info.depth_attachment(attachment_info);
+        if let Some((format, depth_attachment_info, stencil_attachment_info)) = depth_stencil_attachment.as_ref() {
+            let format: crate::types::ImageFormat = (*format).into();
+            rendering_info = rendering_info.depth_attachment(depth_attachment_info);
             if format.has_stencil() {
-                rendering_info = rendering_info.stencil_attachment(attachment_info);
+                rendering_info = rendering_info.stencil_attachment(stencil_attachment_info);
             }
         }
 
@@ -753,6 +792,59 @@ impl CommandBuffer for VulkanCommandBuffer {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn color_attachment_info_uses_target_ops_and_clear_color() {
+        let target = types::ColorTarget {
+            load_op: types::LoadOp::Load,
+            store_op: types::StoreOp::DontCare,
+            clear_color: types::Rgba {
+                r: 0.1,
+                g: 0.2,
+                b: 0.3,
+                a: 0.4,
+            },
+            ..Default::default()
+        };
+
+        let info = color_attachment_info(vk::ImageView::null(), &target);
+
+        assert_eq!(info.load_op, vk::AttachmentLoadOp::LOAD);
+        assert_eq!(info.store_op, vk::AttachmentStoreOp::DONT_CARE);
+        unsafe {
+            assert_eq!(info.clear_value.color.float32, [0.1, 0.2, 0.3, 0.4]);
+        }
+    }
+
+    #[test]
+    fn depth_and_stencil_attachment_infos_use_their_own_ops_and_clear_values() {
+        let target = types::DepthTarget {
+            load_op: types::LoadOp::Clear,
+            store_op: types::StoreOp::Store,
+            stencil_load_op: types::LoadOp::Load,
+            stencil_store_op: types::StoreOp::DontCare,
+            clear_depth: 0.25,
+            clear_stencil: 13,
+            ..Default::default()
+        };
+
+        let depth = depth_attachment_info(vk::ImageView::null(), &target);
+        let stencil = stencil_attachment_info(vk::ImageView::null(), &target);
+
+        assert_eq!(depth.load_op, vk::AttachmentLoadOp::CLEAR);
+        assert_eq!(depth.store_op, vk::AttachmentStoreOp::STORE);
+        assert_eq!(stencil.load_op, vk::AttachmentLoadOp::LOAD);
+        assert_eq!(stencil.store_op, vk::AttachmentStoreOp::DONT_CARE);
+        unsafe {
+            assert_eq!(depth.clear_value.depth_stencil.depth, 0.25);
+            assert_eq!(stencil.clear_value.depth_stencil.stencil, 13);
+        }
     }
 }
 

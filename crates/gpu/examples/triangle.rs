@@ -144,7 +144,16 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                             draw_count: 1,
                             ..Default::default()
                         },
-                        color_attachments: &[swapchain_image],
+                        color_attachments: &[monarch_gpu::ColorTarget {
+                            texture: swapchain_image,
+                            clear_color: monarch_gpu::Rgba {
+                                r: 0.05,
+                                g: 0.08,
+                                b: 0.18,
+                                a: 1.0,
+                            },
+                            ..Default::default()
+                        }],
                         ..Default::default()
                     })
                     .expect("Failed to begin rendering");
@@ -159,6 +168,37 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
                 drop(pass_renderer);
                 command_buffer.end_rendering().expect("Failed to end rendering");
+
+                command_buffer
+                    .insert_barriers(&[monarch_gpu::types::BarrierDesc {
+                        barrier_type: monarch_gpu::types::BarrierType::Image {
+                            texture: swapchain_image,
+                            old_layout: monarch_gpu::types::ImageLayout::ColorAttachment,
+                            new_layout: monarch_gpu::types::ImageLayout::ColorAttachment,
+                            queue_transfer: None,
+                        },
+                        src_stage: monarch_gpu::types::PipelineStage::ColorOut,
+                        dst_stage: monarch_gpu::types::PipelineStage::ColorOut,
+                    }])
+                    .expect("Failed to insert load-pass barrier");
+
+                // Second pass loads the first pass's output instead of clearing it; no draw is needed —
+                // if LoadOp were Clear, the triangle would disappear.
+                command_buffer
+                    .begin_rendering(monarch_gpu::PassRendererDesc {
+                        draw_area: monarch_gpu::DrawArea {
+                            draw_count: 1,
+                            ..Default::default()
+                        },
+                        color_attachments: &[monarch_gpu::ColorTarget {
+                            texture: swapchain_image,
+                            load_op: monarch_gpu::LoadOp::Load,
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    })
+                    .expect("Failed to begin load pass");
+                command_buffer.end_rendering().expect("Failed to end load pass");
 
                 state
                     .dispatcher

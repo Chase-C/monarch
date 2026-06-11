@@ -1,5 +1,5 @@
 use ash::{util::read_spv, vk};
-use slotmap::Key;
+use slotmap::{DefaultKey, Key};
 use std::{ffi::CString, io::Cursor, sync::Arc};
 
 use log::debug;
@@ -17,6 +17,36 @@ use super::{
 #[derive(Clone)]
 pub struct VulkanResourceManager {
     pub(crate) device: Arc<DeviceContext>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TextureBindlessRegistration {
+    sampled_layout: Option<vk::ImageLayout>,
+    storage_layout: Option<vk::ImageLayout>,
+}
+
+/// Returns the descriptor-buffer index for a slotmap resource key.
+///
+/// `slotmap::KeyData::as_ffi()` packs keys as `(version << 32) | idx`.
+/// Bindless descriptor tables are indexed by the stable slot index only, so
+/// this intentionally discards the generation. Deferred destruction prevents
+/// in-flight slot reuse; any app-side stale cross-frame index is an app bug.
+pub(crate) fn bindless_index(key: DefaultKey) -> u32 {
+    key.data().as_ffi() as u32
+}
+
+fn texture_bindless_registration(usage: types::ImageUsage) -> TextureBindlessRegistration {
+    let has_sampled = usage.contains(types::ImageUsage::Sampled);
+    let has_storage = usage.contains(types::ImageUsage::Storage);
+
+    TextureBindlessRegistration {
+        sampled_layout: has_sampled.then_some(if has_storage {
+            vk::ImageLayout::GENERAL
+        } else {
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
+        }),
+        storage_layout: has_storage.then_some(vk::ImageLayout::GENERAL),
+    }
 }
 
 impl ResourceManager for VulkanResourceManager {
@@ -291,7 +321,7 @@ impl ResourceManager for VulkanResourceManager {
         }));
         drop(resources);
 
-        let index = key.data().as_ffi() as u32;
+        let index = bindless_index(key);
         let mut descriptors = self
             .device
             .descriptors
@@ -335,7 +365,7 @@ impl ResourceManager for VulkanResourceManager {
                 kind: types::ResourceKind::Sampler,
             })?;
 
-        Ok(sampler.data().data().as_ffi() as u32)
+        Ok(bindless_index(sampler.data()))
     }
 
     fn create_buffer(
@@ -491,6 +521,9 @@ impl ResourceManager for VulkanResourceManager {
         };
         debug!("create_texture '{}': created image view", debug_name);
 
+        let registration = texture_bindless_registration(texture_desc.usage);
+        let bindless_registered = registration.sampled_layout.is_some() || registration.storage_layout.is_some();
+
         // Allocate in registry, returning generational handle
         let mut resources = self.device.resources.write().unwrap();
         let key = resources.textures.insert(Some(TextureMetadata {
@@ -499,34 +532,32 @@ impl ResourceManager for VulkanResourceManager {
             allocation: Some(allocation),
             format: texture_desc.format.into(),
             aspect_mask: texture_desc.format.aspects().into(),
+            bindless_registered,
             _debug_name: texture_desc.debug_name.clone(),
             swapchain_image: false,
         }));
         debug!(
             "create_texture '{}': inserted into slotmap (index {})",
             debug_name,
-            key.data().as_ffi() as u32
+            bindless_index(key)
         );
         drop(resources);
 
-        // Auto-register non-depth textures in the bindless descriptor buffer
-        // Depth textures are not registered as they're typically used as attachments, not sampled
-        if !texture_desc.format.has_depth() {
-            // Get the index from the slotmap key (lower 32 bits of as_ffi())
-            let index = key.data().as_ffi() as u32;
+        if bindless_registered {
+            let index = bindless_index(key);
             let mut descriptors = self
                 .device
                 .descriptors
                 .write()
                 .expect("descriptor lock poisoned while creating texture");
-            descriptors.write_image(
-                &self.device.handles.descriptor_buffer_ext,
-                index,
-                image_view,
-                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            );
+            if let Some(layout) = registration.sampled_layout {
+                descriptors.write_sampled_image(&self.device.handles.descriptor_buffer_ext, index, image_view, layout);
+            }
+            if let Some(layout) = registration.storage_layout {
+                descriptors.write_storage_image(&self.device.handles.descriptor_buffer_ext, index, image_view, layout);
+            }
             debug!(
-                "create_texture '{}': wrote bindless descriptor at index {}",
+                "create_texture '{}': wrote bindless descriptor(s) at index {}",
                 debug_name, index
             );
         }
@@ -626,18 +657,54 @@ impl ResourceManager for VulkanResourceManager {
         texture: types::Handle<types::Texture>,
     ) -> Result<u32, types::ResourceError> {
         let resources = self.device.resources.read().unwrap();
-        resources
-            .textures
-            .get(texture.data())
-            .and_then(Option::as_ref)
-            .ok_or(types::ResourceError::InvalidHandle {
+        let texture_metadata = resources.textures.get(texture.data()).and_then(Option::as_ref).ok_or(
+            types::ResourceError::InvalidHandle {
                 kind: types::ResourceKind::Texture,
-            })?;
+            },
+        )?;
 
-        // The bindless index is the slotmap key's index, which corresponds to
-        // where the texture descriptor was written in the descriptor buffer.
-        // KeyData::as_ffi() returns (version << 32) | idx, so we mask to get just the idx.
-        Ok(texture.data().data().as_ffi() as u32)
+        if !texture_metadata.bindless_registered {
+            return Err(types::ResourceError::UnregisteredBindlessResource {
+                kind: types::ResourceKind::Texture,
+            });
+        }
+
+        Ok(bindless_index(texture.data()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sampled_only_textures_register_sampled_descriptor_with_read_only_layout() {
+        let registration = texture_bindless_registration(types::ImageUsage::Sampled);
+
+        assert_eq!(
+            registration.sampled_layout,
+            Some(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+        );
+        assert_eq!(registration.storage_layout, None);
+    }
+
+    #[test]
+    fn storage_textures_register_storage_descriptor_and_sampled_general_when_needed() {
+        let storage_only = texture_bindless_registration(types::ImageUsage::Storage);
+        let sampled_storage = texture_bindless_registration(types::ImageUsage::Sampled | types::ImageUsage::Storage);
+
+        assert_eq!(storage_only.sampled_layout, None);
+        assert_eq!(storage_only.storage_layout, Some(vk::ImageLayout::GENERAL));
+        assert_eq!(sampled_storage.sampled_layout, Some(vk::ImageLayout::GENERAL));
+        assert_eq!(sampled_storage.storage_layout, Some(vk::ImageLayout::GENERAL));
+    }
+
+    #[test]
+    fn attachment_only_textures_are_not_bindless_registered() {
+        let registration = texture_bindless_registration(types::ImageUsage::ColorAttachment);
+
+        assert_eq!(registration.sampled_layout, None);
+        assert_eq!(registration.storage_layout, None);
     }
 }
 

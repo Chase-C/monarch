@@ -416,8 +416,8 @@ pub trait ResourceManager {
     /// Get the bindless index for a texture (for use in push constants).
     ///
     /// This returns the index that can be used to access the texture in shaders
-    /// via the bindless texture array. Non-depth textures are automatically
-    /// registered in the descriptor buffer during creation.
+    /// via the bindless texture array. Textures are automatically registered in
+    /// descriptor buffers when created with `Sampled` or `Storage` usage.
     ///
     /// # Arguments
     ///

@@ -452,8 +452,14 @@ fn render_frame<A: gpu::Api>(state: &mut AppState<A>) -> Result<(), gpu::Swapcha
                 draw_count: 1,
                 ..Default::default()
             },
-            color_attachments: &[swapchain_image],
-            depth_stencil_attachment: Some(state.depth_texture),
+            color_attachments: &[gpu::ColorTarget {
+                texture: swapchain_image,
+                ..Default::default()
+            }],
+            depth_stencil_attachment: Some(gpu::DepthTarget {
+                texture: state.depth_texture,
+                ..Default::default()
+            }),
         })
         .expect("Failed to begin rendering");
 

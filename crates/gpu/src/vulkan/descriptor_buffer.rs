@@ -213,69 +213,93 @@ impl BindlessDescriptors {
         }
     }
 
-    pub fn write_image(
+    pub fn write_sampled_image(
         &mut self,
         ext: &ash::ext::descriptor_buffer::Device,
         index: u32,
         image_view: vk::ImageView,
         layout: vk::ImageLayout,
     ) {
+        Self::write_image_descriptor(
+            ext,
+            self.properties.num_images,
+            index,
+            image_view,
+            layout,
+            vk::DescriptorType::SAMPLED_IMAGE,
+            self.sampled_image_offset,
+            self.properties.sampled_image_size,
+            &mut self.sampled_images,
+        );
+    }
+
+    pub fn write_storage_image(
+        &mut self,
+        ext: &ash::ext::descriptor_buffer::Device,
+        index: u32,
+        image_view: vk::ImageView,
+        layout: vk::ImageLayout,
+    ) {
+        Self::write_image_descriptor(
+            ext,
+            self.properties.num_images,
+            index,
+            image_view,
+            layout,
+            vk::DescriptorType::STORAGE_IMAGE,
+            self.storage_image_offset,
+            self.properties.storage_image_size,
+            &mut self.storage_images,
+        );
+    }
+
+    fn write_image_descriptor(
+        ext: &ash::ext::descriptor_buffer::Device,
+        num_images: u32,
+        index: u32,
+        image_view: vk::ImageView,
+        layout: vk::ImageLayout,
+        descriptor_type: vk::DescriptorType,
+        binding_offset: u64,
+        descriptor_size: usize,
+        buffer: &mut DescriptorSetBuffer,
+    ) {
         assert!(
-            index < self.properties.num_images,
+            index < num_images,
             "Image index {} out of bounds (max {})",
             index,
-            self.properties.num_images
+            num_images
         );
 
         let image_info = vk::DescriptorImageInfo::default()
             .image_view(image_view)
             .image_layout(layout);
-
-        let sampled_descriptor_info = vk::DescriptorGetInfoEXT::default()
-            .ty(vk::DescriptorType::SAMPLED_IMAGE)
-            .data(vk::DescriptorDataEXT {
+        let descriptor_data = match descriptor_type {
+            vk::DescriptorType::SAMPLED_IMAGE => vk::DescriptorDataEXT {
                 p_sampled_image: &image_info,
-            });
-
-        let storage_descriptor_info = vk::DescriptorGetInfoEXT::default()
-            .ty(vk::DescriptorType::STORAGE_IMAGE)
-            .data(vk::DescriptorDataEXT {
+            },
+            vk::DescriptorType::STORAGE_IMAGE => vk::DescriptorDataEXT {
                 p_storage_image: &image_info,
-            });
-
-        let sampled_offset = self.sampled_image_offset as usize + (index as usize * self.properties.sampled_image_size);
-
-        let storage_offset = self.storage_image_offset as usize + (index as usize * self.properties.storage_image_size);
+            },
+            _ => unreachable!("unsupported image descriptor type"),
+        };
+        let descriptor_info = vk::DescriptorGetInfoEXT::default()
+            .ty(descriptor_type)
+            .data(descriptor_data);
+        let offset = binding_offset as usize + (index as usize * descriptor_size);
 
         debug_assert!(
-            sampled_offset + self.properties.sampled_image_size <= self.sampled_images.size as usize,
-            "Sampled image write at index {} overflows buffer (offset {} + size {} > buffer size {})",
+            offset + descriptor_size <= buffer.size as usize,
+            "Image write at index {} overflows buffer (offset {} + size {} > buffer size {})",
             index,
-            sampled_offset,
-            self.properties.sampled_image_size,
-            self.sampled_images.size
-        );
-        debug_assert!(
-            storage_offset + self.properties.storage_image_size <= self.storage_images.size as usize,
-            "Storage image write at index {} overflows buffer (offset {} + size {} > buffer size {})",
-            index,
-            storage_offset,
-            self.properties.storage_image_size,
-            self.storage_images.size
+            offset,
+            descriptor_size,
+            buffer.size
         );
 
         unsafe {
-            let sampled_dst = self.sampled_images.mapped_slab.base_ptr_mut().add(sampled_offset);
-            let storage_dst = self.storage_images.mapped_slab.base_ptr_mut().add(storage_offset);
-
-            ext.get_descriptor(
-                &sampled_descriptor_info,
-                std::slice::from_raw_parts_mut(sampled_dst, self.properties.sampled_image_size),
-            );
-            ext.get_descriptor(
-                &storage_descriptor_info,
-                std::slice::from_raw_parts_mut(storage_dst, self.properties.storage_image_size),
-            );
+            let dst = buffer.mapped_slab.base_ptr_mut().add(offset);
+            ext.get_descriptor(&descriptor_info, std::slice::from_raw_parts_mut(dst, descriptor_size));
         }
     }
 

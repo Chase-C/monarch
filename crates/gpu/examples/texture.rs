@@ -562,8 +562,14 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                             draw_count: 1,
                             ..Default::default()
                         },
-                        color_attachments: &[swapchain_image],
-                        depth_stencil_attachment: Some(state.depth_texture),
+                        color_attachments: &[monarch_gpu::ColorTarget {
+                            texture: swapchain_image,
+                            ..Default::default()
+                        }],
+                        depth_stencil_attachment: Some(monarch_gpu::DepthTarget {
+                            texture: state.depth_texture,
+                            ..Default::default()
+                        }),
                     })
                     .expect("Failed to begin rendering");
 

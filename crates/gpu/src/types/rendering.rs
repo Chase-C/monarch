@@ -414,8 +414,6 @@ pub struct ColorTarget {
     pub load_op: LoadOp,
     /// How to store rendered color data
     pub store_op: StoreOp,
-    /// Layout to transition to after rendering
-    pub next_usage: TextureLayout,
     /// Clear color when load_op is Clear
     pub clear_color: Rgba<f32>,
     /// Target texture handle
@@ -427,12 +425,11 @@ impl Default for ColorTarget {
         Self {
             load_op: LoadOp::Clear,
             store_op: StoreOp::Store,
-            next_usage: TextureLayout::RenderTarget,
             clear_color: Rgba {
                 r: 0.0,
                 g: 0.0,
                 b: 0.0,
-                a: 0.0,
+                a: 1.0,
             },
             texture: Default::default(),
         }
@@ -453,8 +450,6 @@ pub struct DepthTarget {
     pub stencil_load_op: LoadOp,
     /// How to store rendered stencil data
     pub stencil_store_op: StoreOp,
-    /// Layout to transition to after rendering
-    pub next_usage: TextureLayout,
     /// Clear depth value when load_op is Clear
     pub clear_depth: f32,
     /// Clear stencil value when stencil_load_op is Clear
@@ -470,7 +465,6 @@ impl Default for DepthTarget {
             store_op: StoreOp::Store,
             stencil_load_op: LoadOp::Clear,
             stencil_store_op: StoreOp::Store,
-            next_usage: TextureLayout::DepthStencil,
             clear_depth: 1.0,
             clear_stencil: 0,
             texture: Default::default(),
@@ -527,10 +521,10 @@ impl Default for DrawArea {
 pub struct PassRendererDesc<'a> {
     /// Drawing area and viewport configuration for this render pass
     pub draw_area: DrawArea,
-    /// Color textures to render to (up to 8 typically supported)
-    pub color_attachments: &'a [Handle<Texture>],
-    /// Optional depth/stencil texture for depth testing and stencil operations
-    pub depth_stencil_attachment: Option<Handle<Texture>>,
+    /// Color targets to render to (up to 8 typically supported)
+    pub color_attachments: &'a [ColorTarget],
+    /// Optional depth/stencil target for depth testing and stencil operations
+    pub depth_stencil_attachment: Option<DepthTarget>,
 }
 
 impl Default for Viewport {

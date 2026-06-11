@@ -750,6 +750,7 @@ impl Instance for VulkanInstance {
             .timeline_semaphore(true)
             .descriptor_indexing(true)
             .descriptor_binding_partially_bound(true)
+            .shader_storage_image_array_non_uniform_indexing(true)
             .runtime_descriptor_array(true);
 
         let mut vulkan_13_features = vk::PhysicalDeviceVulkan13Features::default()
@@ -1138,6 +1139,7 @@ impl Instance for VulkanInstance {
                     allocation: None, // Swapchain images don't have separate allocations
                     format: create_desc.format.into(),
                     aspect_mask: create_desc.format.aspects().into(),
+                    bindless_registered: false,
                     _debug_name: Some(format!("swapchain_image_{}", idx)),
                     swapchain_image: true,
                 }));
@@ -1534,7 +1536,7 @@ impl Drop for DeviceContext {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slotmap::Key;
+    use crate::vulkan::resource_manager::bindless_index;
 
     #[test]
     fn destroyed_resource_slot_is_not_reused_until_removed() {
@@ -1553,7 +1555,7 @@ mod tests {
             _debug_name: None,
         }));
 
-        assert_ne!(first.data().as_ffi() as u32, second.data().as_ffi() as u32);
+        assert_ne!(bindless_index(first), bindless_index(second));
 
         resources.samplers.remove(first);
         let third = resources.samplers.insert(Some(SamplerMetadata {
@@ -1561,7 +1563,7 @@ mod tests {
             _debug_name: None,
         }));
 
-        assert_eq!(first.data().as_ffi() as u32, third.data().as_ffi() as u32);
+        assert_eq!(bindless_index(first), bindless_index(third));
     }
 
     /// Issue 05 acceptance criterion: destroying a buffer immediately after

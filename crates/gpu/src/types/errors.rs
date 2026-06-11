@@ -34,6 +34,8 @@ impl std::fmt::Display for ResourceKind {
 pub enum ResourceError {
     #[error("invalid or stale {kind} handle")]
     InvalidHandle { kind: ResourceKind },
+    #[error("{kind} is not registered in the bindless descriptor tables")]
+    UnregisteredBindlessResource { kind: ResourceKind },
     #[error("allocation failed: {0}")]
     Allocation(#[from] AllocationError),
     #[error("buffer is not mappable")]

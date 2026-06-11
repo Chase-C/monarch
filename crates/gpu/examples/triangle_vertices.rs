@@ -190,7 +190,10 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                             draw_count: 1,
                             ..Default::default()
                         },
-                        color_attachments: &[swapchain_image],
+                        color_attachments: &[monarch_gpu::ColorTarget {
+                            texture: swapchain_image,
+                            ..Default::default()
+                        }],
                         ..Default::default()
                     })
                     .expect("Failed to begin rendering");
