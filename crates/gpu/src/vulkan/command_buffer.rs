@@ -591,66 +591,6 @@ impl CommandBuffer for VulkanCommandBuffer {
                 kind: types::ResourceKind::Buffer,
             })?;
 
-        let mut aspect_mask = vk::ImageAspectFlags::empty();
-        for region in upload_desc.regions.iter() {
-            aspect_mask |= region.image_subresource.aspect_mask.into();
-        }
-
-        let min_mip_level = upload_desc
-            .regions
-            .iter()
-            .map(|region| region.image_subresource.mip_level)
-            .min()
-            .unwrap();
-        let max_mip_level = upload_desc
-            .regions
-            .iter()
-            .map(|region| region.image_subresource.mip_level)
-            .max()
-            .unwrap();
-        let min_layer = upload_desc
-            .regions
-            .iter()
-            .map(|region| region.image_subresource.layer_range.first)
-            .min()
-            .unwrap();
-        let max_layer = upload_desc
-            .regions
-            .iter()
-            .map(|region| region.image_subresource.layer_range)
-            .map(|range| range.first + range.length)
-            .max()
-            .unwrap();
-
-        let barrier = vk::ImageMemoryBarrier2::default()
-            .image(image_metadata.image)
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask,
-                base_mip_level: min_mip_level,
-                level_count: max_mip_level - min_mip_level + 1,
-                base_array_layer: min_layer,
-                layer_count: max_layer - min_layer,
-            })
-            .src_access_mask(vk::AccessFlags2::empty())
-            .dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
-            .src_stage_mask(vk::PipelineStageFlags2::TOP_OF_PIPE)
-            .dst_stage_mask(vk::PipelineStageFlags2::TRANSFER)
-            .old_layout(vk::ImageLayout::UNDEFINED)
-            .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL);
-
-        let barrier_arr = [barrier];
-        let dependency_info = vk::DependencyInfo::default().image_memory_barriers(&barrier_arr);
-
-        unsafe {
-            self.dispatcher
-                .device
-                .handles
-                .device
-                .cmd_pipeline_barrier2(self.command_buffer(), &dependency_info);
-        }
-
         let copy_regions = upload_desc
             .regions
             .iter()
@@ -674,18 +614,37 @@ impl CommandBuffer for VulkanCommandBuffer {
             })
             .collect::<Vec<_>>();
 
-        let copy_buffer_to_image_info = vk::CopyBufferToImageInfo2::default()
-            .src_buffer(buffer_metadata.buffer)
-            .dst_image(image_metadata.image)
-            .dst_image_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
-            .regions(&copy_regions);
+        match upload_desc.direction {
+            types::TextureCopyDirection::BufferToTexture => {
+                let copy_info = vk::CopyBufferToImageInfo2::default()
+                    .src_buffer(buffer_metadata.buffer)
+                    .dst_image(image_metadata.image)
+                    .dst_image_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+                    .regions(&copy_regions);
 
-        unsafe {
-            self.dispatcher
-                .device
-                .handles
-                .device
-                .cmd_copy_buffer_to_image2(self.command_buffer(), &copy_buffer_to_image_info);
+                unsafe {
+                    self.dispatcher
+                        .device
+                        .handles
+                        .device
+                        .cmd_copy_buffer_to_image2(self.command_buffer(), &copy_info);
+                }
+            },
+            types::TextureCopyDirection::TextureToBuffer => {
+                let copy_info = vk::CopyImageToBufferInfo2::default()
+                    .src_image(image_metadata.image)
+                    .src_image_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+                    .dst_buffer(buffer_metadata.buffer)
+                    .regions(&copy_regions);
+
+                unsafe {
+                    self.dispatcher
+                        .device
+                        .handles
+                        .device
+                        .cmd_copy_image_to_buffer2(self.command_buffer(), &copy_info);
+                }
+            },
         }
 
         Ok(())
@@ -845,6 +804,155 @@ mod tests {
             assert_eq!(depth.clear_value.depth_stencil.depth, 0.25);
             assert_eq!(stencil.clear_value.depth_stencil.stencil, 13);
         }
+    }
+
+    /// GPU-gated: requires a Vulkan device. Run with
+    /// `cargo test -p monarch-gpu texture_copy_round_trips_pixels_to_readback_buffer -- --ignored`.
+    #[test]
+    #[ignore = "requires a Vulkan device"]
+    fn texture_copy_round_trips_pixels_to_readback_buffer() {
+        use crate::types::{
+            BarrierDesc, BarrierType, BufferDesc, BufferScheme, BufferUsage, DeviceCreateDesc, DispatchCapabilities,
+            DispatcherDesc, Extent3D, ImageLayout, ImageUsage, InstanceCreateDesc, MemoryLocation, PipelineStage,
+            TextureCopyDesc, TextureCopyDirection, TextureCopyRegion, TextureDesc,
+        };
+        use crate::{Api, Dispatcher, Instance, ResourceManager};
+
+        let instance = VulkanApi::initialize(InstanceCreateDesc {
+            application_name: "texture_copy_round_trip_test",
+            application_version: 1,
+            enable_validation: true,
+            ..Default::default()
+        })
+        .expect("initialize Vulkan");
+        let devices = instance.enumerate_devices(None).expect("enumerate devices");
+        let selected = devices.first().expect("no Vulkan device");
+        let mut device_resources = instance
+            .create_device(DeviceCreateDesc {
+                device_id: selected.device_id,
+                dispatcher_descs: &[DispatcherDesc {
+                    capabilities: DispatchCapabilities::Transfer,
+                    ..Default::default()
+                }],
+                queue_families: Some(&selected.queue_families),
+                ..Default::default()
+            })
+            .expect("create device");
+        let dispatcher = device_resources.dispatchers[0].clone();
+        let rm = &mut device_resources.resource_manager;
+
+        let pixels: [u8; 16] = [
+            0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00,
+        ];
+        let staging = rm
+            .create_buffer(&BufferDesc {
+                debug_name: Some("round_trip_staging".to_string()),
+                size: pixels.len(),
+                usage: BufferUsage::TransferSrc,
+                location: MemoryLocation::CpuToGpu,
+                scheme: BufferScheme::Managed,
+            })
+            .expect("create staging buffer");
+        let readback = rm
+            .create_buffer(&BufferDesc {
+                debug_name: Some("round_trip_readback".to_string()),
+                size: pixels.len(),
+                usage: BufferUsage::TransferDst,
+                location: MemoryLocation::GpuToCpu,
+                scheme: BufferScheme::Managed,
+            })
+            .expect("create readback buffer");
+        let texture = rm
+            .create_texture(&TextureDesc {
+                debug_name: Some("round_trip_texture".to_string()),
+                dimensions: [2, 2, 1],
+                mip_levels: 1,
+                format: types::ImageFormat::R8G8B8A8Unorm,
+                usage: ImageUsage::TransferSrc | ImageUsage::TransferDst,
+            })
+            .expect("create texture");
+
+        rm.copy_slice_to_buffer(types::SliceToBufferCopyDesc {
+            slice: &pixels,
+            buffer: staging,
+            offset: 0,
+        })
+        .expect("write staging buffer");
+
+        let region = TextureCopyRegion {
+            image_extent: Extent3D {
+                width: 2,
+                height: 2,
+                depth: 1,
+            },
+            ..Default::default()
+        };
+        let mut cmd = dispatcher.begin_command_buffer().expect("begin command buffer");
+        cmd.insert_barriers(&[BarrierDesc {
+            barrier_type: BarrierType::Image {
+                texture,
+                old_layout: ImageLayout::Undefined,
+                new_layout: ImageLayout::TransferDst,
+                queue_transfer: None,
+            },
+            src_stage: PipelineStage::empty(),
+            dst_stage: PipelineStage::Transfer,
+        }])
+        .expect("transition texture to transfer dst");
+        cmd.copy_texture(&TextureCopyDesc {
+            direction: TextureCopyDirection::BufferToTexture,
+            texture,
+            buffer: staging,
+            regions: &[region.clone()],
+        })
+        .expect("upload texture");
+        cmd.insert_barriers(&[BarrierDesc {
+            barrier_type: BarrierType::Image {
+                texture,
+                old_layout: ImageLayout::TransferDst,
+                new_layout: ImageLayout::TransferSrc,
+                queue_transfer: None,
+            },
+            src_stage: PipelineStage::Transfer,
+            dst_stage: PipelineStage::Transfer,
+        }])
+        .expect("transition texture to transfer src");
+        cmd.copy_texture(&TextureCopyDesc {
+            direction: TextureCopyDirection::TextureToBuffer,
+            texture,
+            buffer: readback,
+            regions: &[region],
+        })
+        .expect("read back texture");
+        dispatcher.submit_command_buffer(cmd).expect("submit copy commands");
+
+        unsafe {
+            dispatcher
+                .shared
+                .device
+                .handles
+                .device
+                .queue_wait_idle(dispatcher.shared.queue)
+                .expect("wait for copy completion");
+        }
+
+        let resources = dispatcher
+            .shared
+            .device
+            .resources
+            .read()
+            .expect("resource registry lock poisoned");
+        let readback_metadata = resources
+            .buffers
+            .get(readback.data())
+            .and_then(Option::as_ref)
+            .expect("readback buffer metadata");
+        let slab = readback_metadata
+            .allocation
+            .mapped_slab()
+            .expect("readback buffer is mapped");
+        let bytes = unsafe { std::slice::from_raw_parts(slab.ptr.cast_const(), pixels.len()) };
+        assert_eq!(bytes, pixels);
     }
 }
 
