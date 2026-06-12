@@ -59,34 +59,36 @@ impl<'a, V: VertexFormat> MeshDesc<'a, V> {
             return Err(MeshError::EmptyVertices);
         }
 
+        let vertex_debug_name = self.debug_name.map(|name| format!("{} vertices", name));
         let vertex_buffer = rm
             .create_buffer(&monarch_gpu::BufferDesc {
-                debug_name: self.debug_name.map(|name| format!("{} vertices", name)),
+                debug_name: vertex_debug_name.as_deref(),
                 size: self.vertices.len() * V::stride() as usize,
                 usage: monarch_gpu::BufferUsage::Storage,
                 location: monarch_gpu::MemoryLocation::CpuToGpu,
                 scheme: monarch_gpu::BufferScheme::Managed,
             })
-            .map_err(|e| MeshError::VertexBufferCreation(e.to_string()))?;
+            .map_err(MeshError::VertexBufferCreation)?;
 
         rm.copy_slice_to_buffer(monarch_gpu::SliceToBufferCopyDesc {
             slice: self.vertices,
             buffer: vertex_buffer,
             offset: 0,
         })
-        .map_err(|e| MeshError::VertexBufferCreation(e.to_string()))?;
+        .map_err(MeshError::VertexBufferCreation)?;
 
         // Create index buffer if present
         let index_buffer = if let Some(indices) = self.indices {
+            let index_debug_name = self.debug_name.map(|name| format!("{} indices", name));
             let ib = rm
                 .create_buffer(&monarch_gpu::BufferDesc {
-                    debug_name: self.debug_name.map(|name| format!("{} indices", name)),
+                    debug_name: index_debug_name.as_deref(),
                     size: indices.byte_size(),
                     usage: monarch_gpu::BufferUsage::Index,
                     location: monarch_gpu::MemoryLocation::CpuToGpu,
                     scheme: monarch_gpu::BufferScheme::Managed,
                 })
-                .map_err(|e| MeshError::IndexBufferCreation(e.to_string()))?;
+                .map_err(MeshError::IndexBufferCreation)?;
 
             match indices {
                 MeshIndices::U16(data) => rm.copy_slice_to_buffer(monarch_gpu::SliceToBufferCopyDesc {
@@ -100,7 +102,7 @@ impl<'a, V: VertexFormat> MeshDesc<'a, V> {
                     offset: 0,
                 }),
             }
-            .map_err(|e| MeshError::IndexBufferCreation(e.to_string()))?;
+            .map_err(MeshError::IndexBufferCreation)?;
 
             Some(ib)
         } else {

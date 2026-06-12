@@ -117,20 +117,6 @@ bitflags! {
     }
 }
 
-/// Memory layout states for textures during rendering operations
-///
-/// Textures must transition between layouts for optimal access patterns.
-/// The GPU automatically handles layout transitions during render passes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TextureLayout {
-    /// Undefined layout (initial state, transition required)
-    Undefined,
-    /// Optimal for presentation or color attachment access
-    RenderTarget,
-    /// Optimal for depth/stencil attachment access
-    DepthStencil,
-}
-
 /// Operations to perform when loading attachment data at render pass start
 ///
 /// Controls how existing data in render targets is handled when beginning rendering.
@@ -166,7 +152,7 @@ pub enum Filter {
     Linear,
 }
 
-/// Texture coordinate wrapping modes for UV coordinates outside [0,1]
+/// Texture coordinate wrapping modes for UV coordinates outside `[0, 1]`
 ///
 /// Defines how texture sampling behaves when coordinates exceed the texture bounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -197,7 +183,7 @@ pub enum MipmapMode {
 
 /// Border color for ClampToBorder wrap mode
 ///
-/// Defines the color used when texture coordinates fall outside [0,1]
+/// Defines the color used when texture coordinates fall outside `[0, 1]`
 /// and the wrap mode is set to ClampToBorder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum BorderColor {
@@ -414,8 +400,6 @@ pub struct ColorTarget {
     pub load_op: LoadOp,
     /// How to store rendered color data
     pub store_op: StoreOp,
-    /// Layout to transition to after rendering
-    pub next_usage: TextureLayout,
     /// Clear color when load_op is Clear
     pub clear_color: Rgba<f32>,
     /// Target texture handle
@@ -427,12 +411,11 @@ impl Default for ColorTarget {
         Self {
             load_op: LoadOp::Clear,
             store_op: StoreOp::Store,
-            next_usage: TextureLayout::RenderTarget,
             clear_color: Rgba {
                 r: 0.0,
                 g: 0.0,
                 b: 0.0,
-                a: 0.0,
+                a: 1.0,
             },
             texture: Default::default(),
         }
@@ -453,8 +436,6 @@ pub struct DepthTarget {
     pub stencil_load_op: LoadOp,
     /// How to store rendered stencil data
     pub stencil_store_op: StoreOp,
-    /// Layout to transition to after rendering
-    pub next_usage: TextureLayout,
     /// Clear depth value when load_op is Clear
     pub clear_depth: f32,
     /// Clear stencil value when stencil_load_op is Clear
@@ -470,7 +451,6 @@ impl Default for DepthTarget {
             store_op: StoreOp::Store,
             stencil_load_op: LoadOp::Clear,
             stencil_store_op: StoreOp::Store,
-            next_usage: TextureLayout::DepthStencil,
             clear_depth: 1.0,
             clear_stencil: 0,
             texture: Default::default(),
@@ -498,7 +478,9 @@ pub struct Viewport {
 /// Used to optimize rendering by limiting work to specific screen regions.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DrawArea {
-    /// Expected number of draw calls in this area (used for optimization hints)
+    /// Number of draw instances covered by this render area. The Vulkan backend
+    /// currently uses explicit draw-command counts instead; this is retained as
+    /// frontend metadata for higher-level batching.
     pub draw_count: u32,
     /// Optional render area bounds to limit rendering work (pixels outside are undefined)
     pub bounds: Option<Rect2D<i32, u32>>,
@@ -527,10 +509,10 @@ impl Default for DrawArea {
 pub struct PassRendererDesc<'a> {
     /// Drawing area and viewport configuration for this render pass
     pub draw_area: DrawArea,
-    /// Color textures to render to (up to 8 typically supported)
-    pub color_attachments: &'a [Handle<Texture>],
-    /// Optional depth/stencil texture for depth testing and stencil operations
-    pub depth_stencil_attachment: Option<Handle<Texture>>,
+    /// Color targets to render to (up to 8 typically supported)
+    pub color_attachments: &'a [ColorTarget],
+    /// Optional depth/stencil target for depth testing and stencil operations
+    pub depth_stencil_attachment: Option<DepthTarget>,
 }
 
 impl Default for Viewport {

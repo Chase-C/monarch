@@ -42,6 +42,12 @@ pub struct EventRingBuffer {
     readers: SlotMap<ReaderId, AtomicUsize>,
 }
 
+impl Default for EventRingBuffer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl EventRingBuffer {
     pub fn new() -> Self {
         Self {
@@ -81,11 +87,13 @@ impl EventRingBuffer {
         let cursor = &self.readers[reader];
         let start = cursor.swap(self.events.len(), Ordering::AcqRel);
         let (head, tail) = self.events.as_slices();
-        if start < head.len() {
-            head[start..].iter().chain(tail.iter()).copied().collect()
-        } else {
-            tail[start - head.len()..].iter().copied().collect()
-        }
+        let head_start = start.min(head.len());
+        let tail_start = start.saturating_sub(head.len());
+        head[head_start..]
+            .iter()
+            .chain(tail[tail_start..].iter())
+            .copied()
+            .collect()
     }
 
     /// Drop events that all readers have already consumed. If the

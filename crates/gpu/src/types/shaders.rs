@@ -1,4 +1,5 @@
 use bitflags::bitflags;
+use thiserror::Error;
 
 use crate::types::{
     primitives::Rgba,
@@ -17,6 +18,20 @@ pub enum PipelineType {
     Compute,
     /// Modern mesh pipeline with programmable primitive generation
     Mesh,
+}
+
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum ShaderDescError {
+    #[error("{pipeline:?} pipeline is missing required {stage:?} shader stage")]
+    MissingRequiredStage { pipeline: PipelineType, stage: ShaderStage },
+    #[error("{pipeline:?} pipeline cannot include {stage:?} shader stage")]
+    InvalidStage { pipeline: PipelineType, stage: ShaderStage },
+    #[error("compute pipeline must have exactly one compute shader stage")]
+    InvalidComputeStageSet,
+    #[error("{pipeline:?} pipeline must have graphics state")]
+    MissingGraphicsState { pipeline: PipelineType },
+    #[error("compute pipeline cannot have graphics state")]
+    UnexpectedGraphicsState,
 }
 
 bitflags! {
@@ -50,7 +65,7 @@ bitflags! {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShaderDesc<'a> {
     /// Optional name for debugging and profiling
-    pub debug_name: Option<String>,
+    pub debug_name: Option<&'a str>,
     /// Type of pipeline (Graphics, Compute, or Mesh)
     pub pipeline_type: PipelineType,
     /// All shader stages for this pipeline
@@ -74,54 +89,67 @@ impl<'a> ShaderDesc<'a> {
     /// Validates that the pipeline stages match the pipeline type requirements.
     ///
     /// Returns an error if the stage combination is invalid for the pipeline type.
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), ShaderDescError> {
         let stages: std::collections::HashSet<ShaderStage> = self.stages.iter().map(|stage| stage.stage).collect();
 
         match self.pipeline_type {
             PipelineType::Graphics => {
-                if !stages.contains(&ShaderStage::Vertex) {
-                    return Err("Graphics pipeline must have a vertex shader".to_string());
-                }
-                if !stages.contains(&ShaderStage::Fragment) {
-                    return Err("Graphics pipeline must have a fragment shader".to_string());
-                }
-                if stages.contains(&ShaderStage::Compute) {
-                    return Err("Graphics pipeline cannot have compute shaders".to_string());
-                }
-                if stages.contains(&ShaderStage::Mesh) || stages.contains(&ShaderStage::Task) {
-                    return Err("Graphics pipeline cannot have mesh or task shaders".to_string());
-                }
+                require_stage(self.pipeline_type, &stages, ShaderStage::Vertex)?;
+                require_stage(self.pipeline_type, &stages, ShaderStage::Fragment)?;
+                reject_stage(self.pipeline_type, &stages, ShaderStage::Compute)?;
+                reject_stage(self.pipeline_type, &stages, ShaderStage::Mesh)?;
+                reject_stage(self.pipeline_type, &stages, ShaderStage::Task)?;
                 if self.graphics_state.is_none() {
-                    return Err("Graphics pipeline must have graphics state".to_string());
+                    return Err(ShaderDescError::MissingGraphicsState {
+                        pipeline: self.pipeline_type,
+                    });
                 }
             },
             PipelineType::Compute => {
                 if stages.len() != 1 || !stages.contains(&ShaderStage::Compute) {
-                    return Err("Compute pipeline must have exactly one compute shader".to_string());
+                    return Err(ShaderDescError::InvalidComputeStageSet);
                 }
                 if self.graphics_state.is_some() {
-                    return Err("Compute pipeline cannot have graphics state".to_string());
+                    return Err(ShaderDescError::UnexpectedGraphicsState);
                 }
             },
             PipelineType::Mesh => {
-                if !stages.contains(&ShaderStage::Mesh) {
-                    return Err("Mesh pipeline must have a mesh shader".to_string());
-                }
-                if !stages.contains(&ShaderStage::Fragment) {
-                    return Err("Mesh pipeline must have a fragment shader".to_string());
-                }
-                if stages.contains(&ShaderStage::Vertex) {
-                    return Err("Mesh pipeline cannot have vertex shaders".to_string());
-                }
-                if stages.contains(&ShaderStage::Compute) {
-                    return Err("Mesh pipeline cannot have compute shaders".to_string());
-                }
+                require_stage(self.pipeline_type, &stages, ShaderStage::Mesh)?;
+                require_stage(self.pipeline_type, &stages, ShaderStage::Fragment)?;
+                reject_stage(self.pipeline_type, &stages, ShaderStage::Vertex)?;
+                reject_stage(self.pipeline_type, &stages, ShaderStage::Compute)?;
                 if self.graphics_state.is_none() {
-                    return Err("Mesh pipeline must have graphics state".to_string());
+                    return Err(ShaderDescError::MissingGraphicsState {
+                        pipeline: self.pipeline_type,
+                    });
                 }
             },
         }
 
+        Ok(())
+    }
+}
+
+fn require_stage(
+    pipeline: PipelineType,
+    stages: &std::collections::HashSet<ShaderStage>,
+    stage: ShaderStage,
+) -> Result<(), ShaderDescError> {
+    if stages.contains(&stage) {
+        Ok(())
+    } else {
+        Err(ShaderDescError::MissingRequiredStage { pipeline, stage })
+    }
+}
+
+fn reject_stage(
+    pipeline: PipelineType,
+    stages: &std::collections::HashSet<ShaderStage>,
+    stage: ShaderStage,
+) -> Result<(), ShaderDescError> {
+    if stages.contains(&stage) {
+        Err(ShaderDescError::InvalidStage { pipeline, stage })
+    } else {
         Ok(())
     }
 }
@@ -182,7 +210,7 @@ pub struct ShaderEntry<'a> {
     /// Compiled SPIR-V shader bytecode (from .spv files)
     pub byte_code: &'a [u8],
     /// Function name to execute (typically "main")
-    pub entry_point: String,
+    pub entry_point: &'a str,
 }
 
 impl Default for ShaderEntry<'_> {
@@ -190,7 +218,7 @@ impl Default for ShaderEntry<'_> {
         Self {
             stage: ShaderStage::Vertex,
             byte_code: &[],
-            entry_point: "main".to_string(),
+            entry_point: "main",
         }
     }
 }

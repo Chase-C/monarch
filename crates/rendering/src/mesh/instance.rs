@@ -86,22 +86,20 @@ impl<V: VertexFormat> MeshInstance<V> {
         let gpu_model = GpuModel::from_transform(self.transform);
         let buffer = rm
             .create_buffer(&gpu::BufferDesc {
-                debug_name: Some("model".to_string()),
+                debug_name: Some("model"),
                 size: std::mem::size_of::<GpuModel>(),
                 usage: gpu::BufferUsage::Storage,
                 location: gpu::MemoryLocation::CpuToGpu,
                 ..Default::default()
             })
-            .map_err(|e| MeshError::ModelBufferCreation(e.to_string()))?;
+            .map_err(MeshError::ModelBufferCreation)?;
         rm.copy_slice_to_buffer(gpu::SliceToBufferCopyDesc {
             slice: std::slice::from_ref(&gpu_model),
             buffer,
             offset: 0,
         })
-        .map_err(|e| MeshError::ModelUpload(e.to_string()))?;
-        let gpu_ptr = rm
-            .buffer_gpu_ptr(buffer)
-            .map_err(|e| MeshError::GpuAddress(e.to_string()))?;
+        .map_err(MeshError::ModelUpload)?;
+        let gpu_ptr = rm.buffer_gpu_ptr(buffer).map_err(MeshError::GpuAddress)?;
         Ok((buffer, gpu_ptr))
     }
 
@@ -117,7 +115,7 @@ impl<V: VertexFormat> MeshInstance<V> {
             buffer,
             offset: 0,
         })
-        .map_err(|e| MeshError::ModelUpload(e.to_string()))
+        .map_err(MeshError::ModelUpload)
     }
 
     /// Get the device address of the vertex buffer.
@@ -126,7 +124,7 @@ impl<V: VertexFormat> MeshInstance<V> {
         rm: &mut impl ResourceManager,
     ) -> Result<u64, MeshError> {
         rm.buffer_gpu_ptr(self.mesh.vertex_buffer)
-            .map_err(|e| MeshError::GpuAddress(e.to_string()))
+            .map_err(MeshError::GpuAddress)
     }
 }
 

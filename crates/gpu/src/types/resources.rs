@@ -97,7 +97,7 @@ where
 
 /// Marker trait for GPU resources that can be referenced by handles
 pub trait Resource {
-    /// Backend-specific handle data stored directly in Handle<T>
+    /// Backend-specific handle data stored directly in `Handle<T>`.
     type HandleData: Copy + Send + Sync + 'static;
 }
 
@@ -105,7 +105,8 @@ pub trait Resource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Buffer;
 
-// Buffers are exclusively referenced by their 64-bit device address
+// Buffer handles are resource-registry keys. Use
+// `ResourceManager::buffer_gpu_ptr` when shader-visible device addresses are needed.
 impl Resource for Buffer {
     type HandleData = slotmap::DefaultKey;
 }
@@ -114,15 +115,17 @@ impl Resource for Buffer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Texture;
 
-// Bindless resources use packed u32 (20-bit index + 12-bit generation)
+// Texture handles are resource-registry keys. Use
+// `ResourceManager::texture_bindless_index` for the shader-visible bindless index.
 impl Resource for Texture {
     type HandleData = slotmap::DefaultKey;
 }
 
 /// Marker type for GPU sampler resources.
 ///
-/// Samplers are created dynamically via [`ResourceManager::create_sampler`] and
-/// referenced by bindless index in shaders, matching how textures work.
+/// Samplers are created dynamically via [`crate::gpu::ResourceManager::create_sampler`]
+/// and referenced in shaders through the index returned by
+/// [`crate::gpu::ResourceManager::sampler_bindless_index`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Sampler;
 
@@ -151,9 +154,9 @@ impl Resource for Semaphore {
 /// Defines how the GPU samples textures during rendering, including filtering,
 /// coordinate wrapping, and optional depth comparison for shadow mapping.
 #[derive(Debug, Clone, PartialEq)]
-pub struct SamplerDesc {
+pub struct SamplerDesc<'a> {
     /// Optional debug name for identification in debugging tools
-    pub debug_name: Option<String>,
+    pub debug_name: Option<&'a str>,
     /// Magnification filter when texture is larger than rendered size
     pub mag_filter: Filter,
     /// Minification filter when texture is smaller than rendered size
@@ -174,7 +177,7 @@ pub struct SamplerDesc {
     pub border_color: BorderColor,
 }
 
-impl SamplerDesc {
+impl SamplerDesc<'_> {
     const BASE: Self = Self {
         debug_name: None,
         mag_filter: Filter::Linear,
@@ -242,21 +245,31 @@ impl SamplerDesc {
     }
 }
 
-impl Default for SamplerDesc {
+impl Default for SamplerDesc<'_> {
     fn default() -> Self {
         Self::linear_repeat()
     }
 }
 
+/// Dimensionality of a GPU texture image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextureDimension {
+    D1,
+    D2,
+    D3,
+}
+
 /// Configuration for creating GPU textures.
 ///
 /// Defines all properties needed to allocate GPU texture memory and create
-/// the underlying image resource. Supports 2D and 3D textures with mipmapping.
+/// the underlying image resource. Supports 1D, 2D, and 3D textures with mipmapping.
 #[derive(Debug, Clone, PartialEq)]
-pub struct TextureDesc {
+pub struct TextureDesc<'a> {
     /// Optional debug name for identification in debugging tools
-    pub debug_name: Option<String>,
-    /// Texture dimensions [width, height, depth] - use depth=1 for 2D textures
+    pub debug_name: Option<&'a str>,
+    /// Texture dimensionality.
+    pub dimension: TextureDimension,
+    /// Texture dimensions [width, height, depth].
     pub dimensions: [u32; 3],
     /// Number of mipmap levels (1 = no mipmapping)
     pub mip_levels: u32,
@@ -266,10 +279,11 @@ pub struct TextureDesc {
     pub usage: ImageUsage,
 }
 
-impl Default for TextureDesc {
+impl Default for TextureDesc<'_> {
     fn default() -> Self {
         Self {
             debug_name: None,
+            dimension: TextureDimension::D2,
             dimensions: [0; 3],
             mip_levels: 1,
             format: ImageFormat::R8G8B8A8Unorm,
@@ -278,6 +292,11 @@ impl Default for TextureDesc {
     }
 }
 
+/// Buffer allocation strategy.
+///
+/// `Managed` suballocates from pooled memory and is the default for most buffers.
+/// `Dedicated` requests a standalone allocation for unusually large buffers or
+/// resources that benefit from driver-dedicated memory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BufferScheme {
     Dedicated,
@@ -290,9 +309,9 @@ pub enum BufferScheme {
 /// usage patterns, and memory location strategy. Supports vertex data, uniforms,
 /// staging buffers, and compute storage.
 #[derive(Debug, Clone, PartialEq)]
-pub struct BufferDesc {
+pub struct BufferDesc<'a> {
     /// Optional debug name for identification in debugging tools
-    pub debug_name: Option<String>,
+    pub debug_name: Option<&'a str>,
     /// Size of the buffer in bytes
     pub size: usize,
     /// Intended usage patterns (vertex, uniform, storage, transfer operations)
@@ -303,7 +322,7 @@ pub struct BufferDesc {
     pub scheme: BufferScheme,
 }
 
-impl Default for BufferDesc {
+impl Default for BufferDesc<'_> {
     fn default() -> Self {
         Self {
             debug_name: None,
@@ -320,9 +339,9 @@ impl Default for BufferDesc {
 /// Timeline semaphores provide fine-grained synchronization between GPU operations
 /// and CPU-GPU coordination with incrementing counter values.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct SemaphoreDesc {
+pub struct SemaphoreDesc<'a> {
     /// Optional debug name for identification in debugging tools
-    pub debug_name: Option<String>,
+    pub debug_name: Option<&'a str>,
     /// Initial timeline value (typically 0)
     pub initial_value: u64,
 }
@@ -341,10 +360,10 @@ pub struct ImageSubresourceLayers {
     pub layer_range: Range<u32>,
 }
 
-/// Region specification for buffer-to-texture copy operations.
+/// Region specification for buffer-texture copy operations (both directions).
 ///
 /// Defines a rectangular region within a texture and corresponding buffer layout
-/// for efficient data transfer operations like texture uploads.
+/// for efficient data transfer operations like texture uploads and readback.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextureCopyRegion {
     /// Byte offset in the source/destination buffer
@@ -374,15 +393,25 @@ pub enum TextureCopyDirection {
 /// Describes a complete texture copy operation including source/target
 /// buffer, source/target texture, and one or more copy regions for partial
 /// uploads or mipmap level population.
+///
+/// `copy_texture` does not perform synchronization or layout transitions.
+/// Callers must transition `texture` to `ImageLayout::TransferDst` before
+/// `BufferToTexture`, and to `ImageLayout::TransferSrc` before
+/// `TextureToBuffer`, using `insert_barriers` or equivalent backend sync. Host
+/// readback after `TextureToBuffer` also requires waiting for GPU completion
+/// before reading the destination buffer.
+///
+/// `regions` must contain at least one entry.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TextureCopyDesc<'a> {
-    /// Direction of the copy operation
+    /// Direction of the copy operation.
     pub direction: TextureCopyDirection,
-    /// Texture to copy data from/into
+    /// Texture to copy data from/into.
     pub texture: Handle<Texture>,
-    /// Buffer to copy data from/into
+    /// Buffer to copy data from/into.
     pub buffer: Handle<Buffer>,
-    /// One or more regions to copy (supports partial uploads and mipmap levels)
+    /// One or more regions to copy (supports partial uploads and mipmap levels).
+    /// Must contain at least one entry.
     pub regions: &'a [TextureCopyRegion],
 }
 

@@ -99,16 +99,6 @@ impl From<types::StoreOp> for vk::AttachmentStoreOp {
     }
 }
 
-impl From<types::TextureLayout> for vk::ImageLayout {
-    fn from(texture_layout: types::TextureLayout) -> Self {
-        match texture_layout {
-            types::TextureLayout::Undefined => vk::ImageLayout::UNDEFINED,
-            types::TextureLayout::RenderTarget => vk::ImageLayout::PRESENT_SRC_KHR,
-            types::TextureLayout::DepthStencil => vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-        }
-    }
-}
-
 impl From<vk::ImageUsageFlags> for types::ImageUsage {
     fn from(usage: vk::ImageUsageFlags) -> Self {
         let mut flags = types::ImageUsage::empty();
@@ -582,88 +572,291 @@ impl From<types::ImageAspect> for vk::ImageAspectFlags {
     }
 }
 
-pub fn build_access_flags(
-    stage: types::PipelineStage,
-    access: types::MemoryAccess,
-) -> vk::AccessFlags2 {
+fn read_access_flags(stage: types::PipelineStage) -> vk::AccessFlags2 {
     let mut flags = vk::AccessFlags2::empty();
 
-    if access == types::MemoryAccess::None {
-        flags = vk::AccessFlags2::NONE;
-    } else if access == types::MemoryAccess::Read {
-        if stage.intersects(types::PipelineStage::AllShaders) {
-            flags |= vk::AccessFlags2::SHADER_READ;
-        }
-        if stage.intersects(types::PipelineStage::VertexInput | types::PipelineStage::VertexShader) {
-            flags |= vk::AccessFlags2::INDEX_READ;
-        }
-        if stage.contains(types::PipelineStage::Indirect) {
-            flags |= vk::AccessFlags2::INDIRECT_COMMAND_READ;
-        }
-        if stage.contains(types::PipelineStage::Transfer) {
-            flags |= vk::AccessFlags2::TRANSFER_READ;
-        }
-        if stage.contains(types::PipelineStage::ColorOut) {
-            flags |= vk::AccessFlags2::COLOR_ATTACHMENT_READ;
-        }
-        if stage.contains(types::PipelineStage::Host) {
-            flags |= vk::AccessFlags2::HOST_READ;
-        }
-        if stage.contains(types::PipelineStage::FragmentTests) {
-            flags |= vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ;
-        }
-        if stage.contains(types::PipelineStage::AccelerationStruct) {
-            flags |= vk::AccessFlags2::ACCELERATION_STRUCTURE_READ_KHR;
-        }
-    } else {
-        if stage.intersects(types::PipelineStage::AllShaders) {
-            flags |= vk::AccessFlags2::SHADER_WRITE | vk::AccessFlags2::SHADER_READ;
-        }
-        if stage.contains(types::PipelineStage::Transfer) {
-            flags |= vk::AccessFlags2::TRANSFER_WRITE;
-        }
-        if stage.contains(types::PipelineStage::ColorOut) {
-            flags |= vk::AccessFlags2::COLOR_ATTACHMENT_WRITE | vk::AccessFlags2::COLOR_ATTACHMENT_READ;
-        }
-        if stage.contains(types::PipelineStage::Host) {
-            flags |= vk::AccessFlags2::HOST_WRITE;
-        }
-        if stage.contains(types::PipelineStage::FragmentTests) {
-            flags |= vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ;
-        }
-        if stage.contains(types::PipelineStage::AccelerationStruct) {
-            flags |=
-                vk::AccessFlags2::ACCELERATION_STRUCTURE_WRITE_KHR | vk::AccessFlags2::ACCELERATION_STRUCTURE_READ_KHR;
-        }
+    if stage.intersects(types::PipelineStage::AllShaders) {
+        flags |= vk::AccessFlags2::SHADER_READ;
+    }
+    if stage.intersects(types::PipelineStage::VertexInput | types::PipelineStage::VertexShader) {
+        flags |= vk::AccessFlags2::INDEX_READ;
+    }
+    if stage.contains(types::PipelineStage::Indirect) {
+        flags |= vk::AccessFlags2::INDIRECT_COMMAND_READ;
+    }
+    if stage.contains(types::PipelineStage::Transfer) {
+        flags |= vk::AccessFlags2::TRANSFER_READ;
+    }
+    if stage.contains(types::PipelineStage::ColorOut) {
+        flags |= vk::AccessFlags2::COLOR_ATTACHMENT_READ;
+    }
+    if stage.contains(types::PipelineStage::Host) {
+        flags |= vk::AccessFlags2::HOST_READ;
+    }
+    if stage.contains(types::PipelineStage::FragmentTests) {
+        flags |= vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ;
+    }
+    if stage.contains(types::PipelineStage::AccelerationStruct) {
+        flags |= vk::AccessFlags2::ACCELERATION_STRUCTURE_READ_KHR;
     }
 
     flags
 }
 
-pub fn build_image_access_and_layout(layout: types::ImageLayout) -> (vk::AccessFlags2, vk::ImageLayout) {
+fn write_access_flags(stage: types::PipelineStage) -> vk::AccessFlags2 {
+    let mut flags = vk::AccessFlags2::empty();
+
+    if stage.intersects(types::PipelineStage::AllShaders) {
+        flags |= vk::AccessFlags2::SHADER_WRITE;
+    }
+    if stage.contains(types::PipelineStage::Transfer) {
+        flags |= vk::AccessFlags2::TRANSFER_WRITE;
+    }
+    if stage.contains(types::PipelineStage::ColorOut) {
+        flags |= vk::AccessFlags2::COLOR_ATTACHMENT_WRITE;
+    }
+    if stage.contains(types::PipelineStage::Host) {
+        flags |= vk::AccessFlags2::HOST_WRITE;
+    }
+    if stage.contains(types::PipelineStage::FragmentTests) {
+        flags |= vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE;
+    }
+    if stage.contains(types::PipelineStage::AccelerationStruct) {
+        flags |= vk::AccessFlags2::ACCELERATION_STRUCTURE_WRITE_KHR;
+    }
+
+    flags
+}
+
+pub fn build_src_access_flags(
+    stage: types::PipelineStage,
+    access: types::MemoryAccess,
+) -> vk::AccessFlags2 {
+    let mut flags = vk::AccessFlags2::empty();
+
+    if access == types::MemoryAccess::Write {
+        flags = write_access_flags(stage);
+    }
+
+    flags
+}
+
+pub fn build_dst_access_flags(
+    stage: types::PipelineStage,
+    access: types::MemoryAccess,
+) -> vk::AccessFlags2 {
+    match access {
+        types::MemoryAccess::None => vk::AccessFlags2::NONE,
+        types::MemoryAccess::Read => read_access_flags(stage),
+        // On the destination side, `Write` conservatively includes reads for
+        // read-modify-write consumers such as blending, depth test/write, and
+        // compute accumulation. The enum has no separate ReadWrite variant.
+        types::MemoryAccess::Write => read_access_flags(stage) | write_access_flags(stage),
+    }
+}
+
+fn image_layout(layout: types::ImageLayout) -> vk::ImageLayout {
     match layout {
-        types::ImageLayout::Undefined => (vk::AccessFlags2::NONE, vk::ImageLayout::UNDEFINED),
-        types::ImageLayout::General => (
-            vk::AccessFlags2::SHADER_READ | vk::AccessFlags2::SHADER_WRITE,
-            vk::ImageLayout::GENERAL,
-        ),
-        types::ImageLayout::ColorAttachment => (
-            vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
-            vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-        ),
-        types::ImageLayout::DepthStencilAttachment => (
-            vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
-            vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-        ),
-        types::ImageLayout::DepthStencilReadOnly => (
-            vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ,
-            vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL,
-        ),
-        types::ImageLayout::ShaderReadOnly => {
-            (vk::AccessFlags2::SHADER_READ, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+        types::ImageLayout::Undefined => vk::ImageLayout::UNDEFINED,
+        types::ImageLayout::General => vk::ImageLayout::GENERAL,
+        types::ImageLayout::ColorAttachment => vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+        types::ImageLayout::DepthStencilAttachment => vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+        types::ImageLayout::DepthStencilReadOnly => vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+        types::ImageLayout::ShaderReadOnly => vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+        types::ImageLayout::TransferSrc => vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+        types::ImageLayout::TransferDst => vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+        types::ImageLayout::Present => vk::ImageLayout::PRESENT_SRC_KHR,
+    }
+}
+
+pub fn build_src_image_access_and_layout(layout: types::ImageLayout) -> (vk::AccessFlags2, vk::ImageLayout) {
+    let access = match layout {
+        types::ImageLayout::Undefined | types::ImageLayout::Present => vk::AccessFlags2::NONE,
+        // General is ambiguous in the public API; keep shader writes as the
+        // conservative source-side access that needs availability.
+        types::ImageLayout::General => vk::AccessFlags2::SHADER_WRITE,
+        types::ImageLayout::ColorAttachment => vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+        types::ImageLayout::DepthStencilAttachment => vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
+        types::ImageLayout::DepthStencilReadOnly
+        | types::ImageLayout::ShaderReadOnly
+        | types::ImageLayout::TransferSrc => vk::AccessFlags2::NONE,
+        types::ImageLayout::TransferDst => vk::AccessFlags2::TRANSFER_WRITE,
+    };
+
+    (access, image_layout(layout))
+}
+
+pub fn build_dst_image_access_and_layout(layout: types::ImageLayout) -> (vk::AccessFlags2, vk::ImageLayout) {
+    let access = match layout {
+        types::ImageLayout::Undefined | types::ImageLayout::Present => vk::AccessFlags2::NONE,
+        // General is ambiguous in the public API; include shader read/write so
+        // storage-image read-modify-write users remain valid.
+        types::ImageLayout::General => vk::AccessFlags2::SHADER_READ | vk::AccessFlags2::SHADER_WRITE,
+        types::ImageLayout::ColorAttachment => {
+            vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE
         },
-        types::ImageLayout::TransferSrc => (vk::AccessFlags2::TRANSFER_READ, vk::ImageLayout::TRANSFER_SRC_OPTIMAL),
-        types::ImageLayout::TransferDst => (vk::AccessFlags2::TRANSFER_WRITE, vk::ImageLayout::TRANSFER_DST_OPTIMAL),
-        types::ImageLayout::Present => (vk::AccessFlags2::NONE, vk::ImageLayout::PRESENT_SRC_KHR),
+        types::ImageLayout::DepthStencilAttachment => {
+            vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE
+        },
+        types::ImageLayout::DepthStencilReadOnly => vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ,
+        types::ImageLayout::ShaderReadOnly => vk::AccessFlags2::SHADER_READ,
+        types::ImageLayout::TransferSrc => vk::AccessFlags2::TRANSFER_READ,
+        types::ImageLayout::TransferDst => vk::AccessFlags2::TRANSFER_WRITE,
+    };
+
+    (access, image_layout(layout))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Clone, Copy)]
+    struct ImageLayoutCase {
+        layout: types::ImageLayout,
+        vk_layout: vk::ImageLayout,
+        src_access: vk::AccessFlags2,
+        dst_access: vk::AccessFlags2,
+    }
+
+    fn image_layout_cases() -> [ImageLayoutCase; 9] {
+        [
+            ImageLayoutCase {
+                layout: types::ImageLayout::Undefined,
+                vk_layout: vk::ImageLayout::UNDEFINED,
+                src_access: vk::AccessFlags2::NONE,
+                dst_access: vk::AccessFlags2::NONE,
+            },
+            ImageLayoutCase {
+                layout: types::ImageLayout::General,
+                vk_layout: vk::ImageLayout::GENERAL,
+                src_access: vk::AccessFlags2::SHADER_WRITE,
+                dst_access: vk::AccessFlags2::SHADER_READ | vk::AccessFlags2::SHADER_WRITE,
+            },
+            ImageLayoutCase {
+                layout: types::ImageLayout::ColorAttachment,
+                vk_layout: vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                src_access: vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+                dst_access: vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+            },
+            ImageLayoutCase {
+                layout: types::ImageLayout::DepthStencilAttachment,
+                vk_layout: vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                src_access: vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
+                dst_access: vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ
+                    | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE,
+            },
+            ImageLayoutCase {
+                layout: types::ImageLayout::DepthStencilReadOnly,
+                vk_layout: vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                src_access: vk::AccessFlags2::NONE,
+                dst_access: vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ,
+            },
+            ImageLayoutCase {
+                layout: types::ImageLayout::ShaderReadOnly,
+                vk_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                src_access: vk::AccessFlags2::NONE,
+                dst_access: vk::AccessFlags2::SHADER_READ,
+            },
+            ImageLayoutCase {
+                layout: types::ImageLayout::TransferSrc,
+                vk_layout: vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                src_access: vk::AccessFlags2::NONE,
+                dst_access: vk::AccessFlags2::TRANSFER_READ,
+            },
+            ImageLayoutCase {
+                layout: types::ImageLayout::TransferDst,
+                vk_layout: vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                src_access: vk::AccessFlags2::TRANSFER_WRITE,
+                dst_access: vk::AccessFlags2::TRANSFER_WRITE,
+            },
+            ImageLayoutCase {
+                layout: types::ImageLayout::Present,
+                vk_layout: vk::ImageLayout::PRESENT_SRC_KHR,
+                src_access: vk::AccessFlags2::NONE,
+                dst_access: vk::AccessFlags2::NONE,
+            },
+        ]
+    }
+
+    fn expected_vk_layout(layout: types::ImageLayout) -> vk::ImageLayout {
+        match layout {
+            types::ImageLayout::Undefined => vk::ImageLayout::UNDEFINED,
+            types::ImageLayout::General => vk::ImageLayout::GENERAL,
+            types::ImageLayout::ColorAttachment => vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+            types::ImageLayout::DepthStencilAttachment => vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+            types::ImageLayout::DepthStencilReadOnly => vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+            types::ImageLayout::ShaderReadOnly => vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            types::ImageLayout::TransferSrc => vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+            types::ImageLayout::TransferDst => vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+            types::ImageLayout::Present => vk::ImageLayout::PRESENT_SRC_KHR,
+        }
+    }
+
+    #[test]
+    fn src_access_ignores_none_and_read() {
+        for stage in [
+            types::PipelineStage::ComputeShader,
+            types::PipelineStage::Transfer,
+            types::PipelineStage::ColorOut,
+            types::PipelineStage::AllCommands,
+        ] {
+            assert_eq!(
+                build_src_access_flags(stage, types::MemoryAccess::None),
+                vk::AccessFlags2::empty()
+            );
+            assert_eq!(
+                build_src_access_flags(stage, types::MemoryAccess::Read),
+                vk::AccessFlags2::empty()
+            );
+        }
+    }
+
+    #[test]
+    fn src_shader_write_contains_only_write_access() {
+        let flags = build_src_access_flags(types::PipelineStage::ComputeShader, types::MemoryAccess::Write);
+
+        assert!(flags.contains(vk::AccessFlags2::SHADER_WRITE));
+        assert!(!flags.contains(vk::AccessFlags2::SHADER_READ));
+    }
+
+    #[test]
+    fn dst_access_flags_follow_requested_access() {
+        assert_eq!(
+            build_dst_access_flags(types::PipelineStage::ComputeShader, types::MemoryAccess::None),
+            vk::AccessFlags2::empty()
+        );
+
+        let read_flags = build_dst_access_flags(types::PipelineStage::ComputeShader, types::MemoryAccess::Read);
+        assert!(read_flags.contains(vk::AccessFlags2::SHADER_READ));
+        assert!(!read_flags.contains(vk::AccessFlags2::SHADER_WRITE));
+
+        let write_flags = build_dst_access_flags(types::PipelineStage::ComputeShader, types::MemoryAccess::Write);
+        // This regressed once: destination writes must include shader reads for
+        // conservative read-modify-write coverage.
+        assert!(write_flags.contains(vk::AccessFlags2::SHADER_READ));
+        assert!(write_flags.contains(vk::AccessFlags2::SHADER_WRITE));
+    }
+
+    #[test]
+    fn src_image_access_and_layout_matches_expected_pairs() {
+        for case in image_layout_cases() {
+            assert_eq!(case.vk_layout, expected_vk_layout(case.layout));
+            assert_eq!(
+                build_src_image_access_and_layout(case.layout),
+                (case.src_access, case.vk_layout)
+            );
+        }
+    }
+
+    #[test]
+    fn dst_image_access_and_layout_matches_expected_pairs() {
+        for case in image_layout_cases() {
+            assert_eq!(case.vk_layout, expected_vk_layout(case.layout));
+            assert_eq!(
+                build_dst_image_access_and_layout(case.layout),
+                (case.dst_access, case.vk_layout)
+            );
+        }
     }
 }

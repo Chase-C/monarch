@@ -43,13 +43,19 @@ struct DecodeResult {
     result: Result<RawImage, DecodeError>,
 }
 
+impl Default for DecodeQueue {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl DecodeQueue {
     pub fn new() -> Self {
         let (job_tx, job_rx) = crossbeam_channel::unbounded::<DecodeJob>();
         let (result_tx, result_rx) = crossbeam_channel::unbounded::<DecodeResult>();
 
         let num_threads = std::thread::available_parallelism()
-            .map(|n| n.get().min(4).max(2))
+            .map(|n| n.get().clamp(2, 4))
             .unwrap_or(2);
 
         for _ in 0..num_threads {

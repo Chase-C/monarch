@@ -5,7 +5,7 @@
 //! # Modules
 //! - [`tasks`] - Task system with sequential/parallel composition (feature: `tasks`)
 //! - [`gpu`] - Vulkan-based graphics API abstraction (feature: `gpu`)
-//! - [`renderer`] - High-level rendering frontend (feature: `renderer`)
+//! - [`rendering`] - High-level rendering frontend (feature: `rendering`)
 
 /// Task system with sequential/parallel composition macros and event loop.
 #[cfg(feature = "tasks")]
@@ -20,8 +20,8 @@ pub mod gpu {
 }
 
 /// High-level rendering frontend with mesh, material, and camera abstractions.
-#[cfg(feature = "renderer")]
-pub mod renderer {
+#[cfg(feature = "rendering")]
+pub mod rendering {
     pub use monarch_rendering::*;
 }
 

@@ -36,18 +36,10 @@ impl From<SustainedButtonInput> for Preconditions {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct BindingOptions {
     priority: i32,
     preconditions: Preconditions,
-}
-impl Default for BindingOptions {
-    fn default() -> Self {
-        Self {
-            priority: 0,
-            preconditions: Preconditions::default(),
-        }
-    }
 }
 impl BindingOptions {
     pub fn priority(
@@ -78,18 +70,10 @@ impl BindingOptions {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ButtonBindingOptions {
     priority: i32,
     preconditions: Preconditions,
-}
-impl Default for ButtonBindingOptions {
-    fn default() -> Self {
-        Self {
-            priority: 0,
-            preconditions: Preconditions::default(),
-        }
-    }
 }
 impl ButtonBindingOptions {
     pub fn priority(

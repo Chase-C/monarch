@@ -313,10 +313,10 @@ fn find_api_type_param(generics: &syn::Generics) -> syn::Ident {
             for bound in &tp.bounds {
                 if let syn::TypeParamBound::Trait(tb) = bound {
                     let last_seg = tb.path.segments.last();
-                    if let Some(seg) = last_seg {
-                        if seg.ident == "Api" {
-                            return tp.ident.clone();
-                        }
+                    if let Some(seg) = last_seg
+                        && seg.ident == "Api"
+                    {
+                        return tp.ident.clone();
                     }
                 }
             }

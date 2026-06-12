@@ -11,8 +11,8 @@
 //! - Normalized range: 8+ (hidden bit representation)
 //!
 //! # Examples
-//! ```
-//! use monarch_gpu::allocate::small_float::SmallFloat;
+//! ```ignore
+//! use crate::allocate::small_float::SmallFloat;
 //!
 //! // Convert size to small float for binning
 //! let float_up = SmallFloat::from_uint_round_up(1024);
@@ -83,8 +83,7 @@ impl SmallFloat {
     /// fit the requested size, so we round up.
     ///
     /// # Examples
-    /// ```
-    /// # use monarch_gpu::allocate::small_float::SmallFloat;
+    /// ```ignore
     /// let float = SmallFloat::from_uint_round_up(1024);
     /// assert!(float.to_uint() >= 1024);
     /// ```
@@ -120,8 +119,7 @@ impl SmallFloat {
     /// by its actual size, rounding down to the nearest representable value.
     ///
     /// # Examples
-    /// ```
-    /// # use monarch_gpu::allocate::small_float::SmallFloat;
+    /// ```ignore
     /// let float = SmallFloat::from_uint_round_down(1024);
     /// assert!(float.to_uint() <= 1024);
     /// ```
@@ -145,8 +143,7 @@ impl SmallFloat {
     /// Converts this SmallFloat back to a u32 size.
     ///
     /// # Examples
-    /// ```
-    /// # use monarch_gpu::allocate::small_float::SmallFloat;
+    /// ```ignore
     /// let original_size = 1024;
     /// let float = SmallFloat::from_uint_round_down(original_size);
     /// let recovered_size = float.to_uint();
@@ -184,33 +181,6 @@ impl From<SmallFloat> for u32 {
     fn from(float: SmallFloat) -> Self {
         float.to_uint()
     }
-}
-
-// Legacy API for backward compatibility
-// These functions maintain the original API while delegating to the new implementation
-
-/// Converts a u32 to small float format, rounding up.
-///
-/// **Deprecated:** Use `SmallFloat::from_uint_round_up()` instead.
-#[inline]
-pub fn uint_to_float_round_up(size: u32) -> u32 {
-    SmallFloat::from_uint_round_up(size).to_bits()
-}
-
-/// Converts a u32 to small float format, rounding down.
-///
-/// **Deprecated:** Use `SmallFloat::from_uint_round_down()` instead.
-#[inline]
-pub fn uint_to_float_round_down(size: u32) -> u32 {
-    SmallFloat::from_uint_round_down(size).to_bits()
-}
-
-/// Converts from small float format back to u32.
-///
-/// **Deprecated:** Use `SmallFloat::from_bits().to_uint()` instead.
-#[inline]
-pub fn float_to_uint(float_value: u32) -> u32 {
-    SmallFloat::from_bits(float_value).to_uint()
 }
 
 #[cfg(test)]
@@ -398,31 +368,6 @@ mod tests {
                 assert!(!float.is_denormalized(), "Value {} should be normalized", i);
                 assert!(float.exponent() > 0, "Normalized value should have non-zero exponent");
             }
-        }
-    }
-
-    #[test]
-    fn legacy_api_compatibility() {
-        // Ensure the legacy functions work identically to the new API
-        for i in 0..1000u32 {
-            let new_up = SmallFloat::from_uint_round_up(i).to_bits();
-            let new_down = SmallFloat::from_uint_round_down(i).to_bits();
-            let legacy_up = uint_to_float_round_up(i);
-            let legacy_down = uint_to_float_round_down(i);
-
-            assert_eq!(new_up, legacy_up, "Legacy round_up mismatch for {}", i);
-            assert_eq!(new_down, legacy_down, "Legacy round_down mismatch for {}", i);
-        }
-
-        for float_bits in 0..240u32 {
-            let new_uint = SmallFloat::from_bits(float_bits).to_uint();
-            let legacy_uint = float_to_uint(float_bits);
-
-            assert_eq!(
-                new_uint, legacy_uint,
-                "Legacy float_to_uint mismatch for bits {}",
-                float_bits
-            );
         }
     }
 

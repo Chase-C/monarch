@@ -28,6 +28,12 @@ pub struct AssetManager {
     reaping: AtomicBool,
 }
 
+impl Default for AssetManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl AssetManager {
     pub fn new() -> Self {
         let (destroy_tx, destroy_rx) = crossbeam_channel::unbounded();

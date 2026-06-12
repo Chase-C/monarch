@@ -1,6 +1,7 @@
 use std::fmt;
 
 use crate::types::{
+    DeviceCreationError, InstanceError, SwapchainError,
     device::{DeviceExtensions, DispatchCapabilities, DispatcherDesc},
     presentation::PresentMode,
     primitives::{DeviceId, Extent2D},
@@ -35,7 +36,7 @@ pub struct DispatcherConfig {
 
 /// User-intent swapchain configuration.
 ///
-/// Preferences are resolved against [`SurfaceDetails`] by
+/// Preferences are resolved against [`SurfaceDetails`](crate::types::SurfaceDetails) by
 /// [`resolve_swapchain_config`](crate::init::resolve_swapchain_config).
 /// Format is strict (fail if unsupported); present mode and image count
 /// are lenient (fallback/clamp silently).
@@ -140,11 +141,15 @@ pub enum RejectionReason {
 pub enum GpuInitError {
     /// Instance creation failed (e.g., Vulkan not available).
     #[error("instance creation failed: {0}")]
-    InstanceCreation(Box<dyn std::error::Error>),
+    InstanceCreation(#[source] InstanceError),
 
     /// Surface creation failed.
     #[error("surface creation failed: {0}")]
-    SurfaceCreation(Box<dyn std::error::Error>),
+    SurfaceCreation(#[source] InstanceError),
+
+    /// Device enumeration failed.
+    #[error("device enumeration failed: {0}")]
+    DeviceEnumeration(#[source] InstanceError),
 
     /// No physical device found that satisfies requirements.
     #[error("no suitable device: {}", format_rejections(.0))]
@@ -152,7 +157,7 @@ pub enum GpuInitError {
 
     /// Device creation failed.
     #[error("device creation failed: {0}")]
-    DeviceCreation(Box<dyn std::error::Error>),
+    DeviceCreation(#[source] DeviceCreationError),
 
     /// No `GpuState` variant is compatible with the device.
     #[error("no viable variant: {}", format_variant_rejections(.0))]
@@ -170,9 +175,13 @@ pub enum GpuInitError {
     #[error("window extent is zero — defer swapchain creation until visible")]
     ZeroExtent,
 
+    /// Surface query for swapchain recreation failed.
+    #[error("surface query failed: {0}")]
+    SurfaceQuery(#[source] InstanceError),
+
     /// Swapchain creation failed.
     #[error("swapchain creation failed: {0}")]
-    SwapchainCreation(Box<dyn std::error::Error>),
+    SwapchainCreation(#[source] SwapchainError),
 }
 
 fn format_rejections(rejections: &[DeviceRejection]) -> String {

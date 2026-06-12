@@ -246,7 +246,7 @@ impl<'a, A: InputActions> Delta2DActionBuilder<'a, A> {
 trait BuilderFamily<A: InputActions> {
     type Runtime: 'static;
 
-    fn cores<'m>(map: &'m mut InputMap<A>) -> impl Iterator<Item = &'m mut ConfigCore<A, Self::Runtime>>;
+    fn cores(map: &mut InputMap<A>) -> impl Iterator<Item = &mut ConfigCore<A, Self::Runtime>>;
 }
 
 struct ButtonFamily;
@@ -259,7 +259,7 @@ struct Delta2DFamily;
 impl<A: InputActions> BuilderFamily<A> for ButtonFamily {
     type Runtime = ButtonBindingRuntime;
 
-    fn cores<'m>(map: &'m mut InputMap<A>) -> impl Iterator<Item = &'m mut ConfigCore<A, Self::Runtime>> {
+    fn cores(map: &mut InputMap<A>) -> impl Iterator<Item = &mut ConfigCore<A, Self::Runtime>> {
         map.buttons.iter_mut().map(|cfg| &mut cfg.core)
     }
 }
@@ -267,7 +267,7 @@ impl<A: InputActions> BuilderFamily<A> for ButtonFamily {
 impl<A: InputActions> BuilderFamily<A> for TriggerFamily {
     type Runtime = TriggerBindingRuntime;
 
-    fn cores<'m>(map: &'m mut InputMap<A>) -> impl Iterator<Item = &'m mut ConfigCore<A, Self::Runtime>> {
+    fn cores(map: &mut InputMap<A>) -> impl Iterator<Item = &mut ConfigCore<A, Self::Runtime>> {
         map.triggers.iter_mut().map(|cfg| &mut cfg.core)
     }
 }
@@ -275,7 +275,7 @@ impl<A: InputActions> BuilderFamily<A> for TriggerFamily {
 impl<A: InputActions> BuilderFamily<A> for Axis1DFamily {
     type Runtime = AxisBindingRuntime1D;
 
-    fn cores<'m>(map: &'m mut InputMap<A>) -> impl Iterator<Item = &'m mut ConfigCore<A, Self::Runtime>> {
+    fn cores(map: &mut InputMap<A>) -> impl Iterator<Item = &mut ConfigCore<A, Self::Runtime>> {
         map.axes1d.iter_mut().map(|cfg| &mut cfg.core)
     }
 }
@@ -283,7 +283,7 @@ impl<A: InputActions> BuilderFamily<A> for Axis1DFamily {
 impl<A: InputActions> BuilderFamily<A> for Axis2DFamily {
     type Runtime = AxisBindingRuntime2D;
 
-    fn cores<'m>(map: &'m mut InputMap<A>) -> impl Iterator<Item = &'m mut ConfigCore<A, Self::Runtime>> {
+    fn cores(map: &mut InputMap<A>) -> impl Iterator<Item = &mut ConfigCore<A, Self::Runtime>> {
         map.axes2d.iter_mut().map(|cfg| &mut cfg.core)
     }
 }
@@ -291,7 +291,7 @@ impl<A: InputActions> BuilderFamily<A> for Axis2DFamily {
 impl<A: InputActions> BuilderFamily<A> for Delta1DFamily {
     type Runtime = DeltaBindingRuntime1D;
 
-    fn cores<'m>(map: &'m mut InputMap<A>) -> impl Iterator<Item = &'m mut ConfigCore<A, Self::Runtime>> {
+    fn cores(map: &mut InputMap<A>) -> impl Iterator<Item = &mut ConfigCore<A, Self::Runtime>> {
         map.deltas1d.iter_mut().map(|cfg| &mut cfg.core)
     }
 }
@@ -299,7 +299,7 @@ impl<A: InputActions> BuilderFamily<A> for Delta1DFamily {
 impl<A: InputActions> BuilderFamily<A> for Delta2DFamily {
     type Runtime = DeltaBindingRuntime2D;
 
-    fn cores<'m>(map: &'m mut InputMap<A>) -> impl Iterator<Item = &'m mut ConfigCore<A, Self::Runtime>> {
+    fn cores(map: &mut InputMap<A>) -> impl Iterator<Item = &mut ConfigCore<A, Self::Runtime>> {
         map.deltas2d.iter_mut().map(|cfg| &mut cfg.core)
     }
 }

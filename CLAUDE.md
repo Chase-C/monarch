@@ -8,7 +8,7 @@ Monarch is a high-performance game development platform built in Rust, designed 
 
 Monarch is a Rust game development library currently in development. Relevant components include:
 - **monarch-tasks**: Task system with sequential/parallel composition macros and event loop
-- **monarch-gpu**: Vulkan-based graphics API with resource management and rendering
+- **monarch-gpu**: Vulkan-based graphics API with typed initialization, resource management, batch command submission, and dynamic rendering
 - **monarch-rendering**: High-level rendering frontend with mesh abstraction (includes monarch-rendering-macros)
 - **monarch-assets**: Asset loading and GPU upload utilities (AssetLoader trait, glTF scene loading, batched texture upload)
 - **monarch-input**: Action mapping layer translating physical input into typed signals (includes monarch-input-macros)
@@ -100,4 +100,4 @@ Monarch prioritizes compile-time guarantees and zero-cost abstractions. Every de
 
 **Errors as Values**: Use `thiserror` for structured error types within modules. Panics are for bugs (violated invariants), never for runtime failures. Design APIs where misuse is a compile error when feasible.
 
-**Resource Discipline**: RAII via `Drop` for cleanup. For GPU resources, use the handle pattern: opaque `Handle<T>` carries hot data, cold metadata lives in concurrent maps. Pool frequently-allocated resources (temp allocators, command buffers) rather than creating/destroying per-frame.
+**Resource Discipline**: RAII via `Drop` for cleanup. For GPU resources, use the handle pattern: opaque `Handle<T>` identifies entries in backend resource registries while shader-visible bindless indices/device addresses are queried explicitly. Pool frequently-allocated resources (temporary allocations, command buffers) rather than creating/destroying per-frame.

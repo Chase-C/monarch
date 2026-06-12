@@ -53,9 +53,9 @@ struct PushConstants {
 }
 
 struct AppState<A: gpu::Api> {
-    pub swapchain: A::Swapchain,
-    pub dispatcher: A::Dispatcher,
-    pub resource_manager: A::ResourceManager,
+    pub ctx: gpu::GpuContext<SponzaGpu<A>>,
+    pub config: gpu::GpuConfig,
+    pub rendering_paused: bool,
     pub material: Material,
     pub depth_texture: gpu::Handle<gpu::Texture>,
     pub camera_buffer: gpu::Handle<gpu::Buffer>,
@@ -104,46 +104,22 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
             width: WINDOW_WIDTH,
             height: WINDOW_HEIGHT,
         };
-        let ctx = gpu::initialize::<SponzaGpu<A>>(&config, extent, &window).expect("Failed to initialize GPU");
+        let mut ctx = gpu::initialize::<SponzaGpu<A>>(&config, extent, &window).expect("Failed to initialize GPU");
 
-        let mut resource_manager = ctx.resource_manager;
-        let dispatcher = ctx.state.main;
-        let swapchain = ctx.swapchain;
-
-        // Create depth texture
-        let depth_texture = resource_manager
-            .create_texture(&gpu::TextureDesc {
-                debug_name: Some("depth_buffer".to_string()),
-                dimensions: [WINDOW_WIDTH, WINDOW_HEIGHT, 1],
-                format: gpu::ImageFormat::D32Float,
-                usage: gpu::ImageUsage::DepthStencilAttachment,
-                ..Default::default()
-            })
-            .expect("Failed to create depth texture");
-
-        // Transition depth texture layout
-        let cmd = dispatcher
-            .begin_command_buffer()
-            .expect("Failed to begin command buffer");
-        cmd.insert_barriers(&[gpu::types::BarrierDesc {
-            barrier_type: gpu::types::BarrierType::Image {
-                texture: depth_texture,
-                old_layout: gpu::types::ImageLayout::Undefined,
-                new_layout: gpu::types::ImageLayout::DepthStencilAttachment,
-                queue_transfer: None,
-            },
-            src_stage: gpu::types::PipelineStage::empty(),
-            dst_stage: gpu::types::PipelineStage::FragmentTests,
-        }])
-        .expect("Failed to insert depth barrier");
-        dispatcher
-            .submit_command_buffer(cmd)
-            .expect("Failed to submit depth transition");
+        // The swapchain extent may be clamped below the requested window size;
+        // the depth buffer must match it (mirrors resize_swapchain).
+        let resolved = ctx.swapchain.extent();
+        let depth_texture = create_depth_texture::<A>(
+            &mut ctx.resource_manager,
+            &ctx.state.main,
+            resolved.width,
+            resolved.height,
+        );
 
         // Create default white texture
         let default = upload_texture_from_pixels::<A>(
-            &mut resource_manager,
-            &dispatcher,
+            &mut ctx.resource_manager,
+            &ctx.state.main,
             &[255, 255, 255, 255],
             1,
             1,
@@ -155,10 +131,12 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
         let default_texture_index = default.bindless_index;
 
         // Create sampler
-        let sampler = resource_manager
+        let sampler = ctx
+            .resource_manager
             .create_sampler(&gpu::SamplerDesc::linear_repeat())
             .expect("Failed to create sampler");
-        let sampler_index = resource_manager
+        let sampler_index = ctx
+            .resource_manager
             .sampler_bindless_index(sampler)
             .expect("Failed to get sampler bindless index");
 
@@ -169,7 +147,7 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
         // Create camera buffer (80 bytes matching GpuCamera layout)
         let (camera_buffer, camera_gpu_ptr) = fly_camera
             .camera
-            .create_buffer(&mut resource_manager)
+            .create_buffer(&mut ctx.resource_manager)
             .expect("Failed to create camera buffer");
 
         // Set up asset manager
@@ -182,28 +160,29 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
 
         // Load scene
         let asset_path = format!("{}/assets/Sponza.gltf", env!("CARGO_MANIFEST_DIR"));
-        let scene = scene::load_scene::<A>(&asset_path, &mut resource_manager, &asset_manager)
+        let scene = scene::load_scene::<A>(&asset_path, &mut ctx.resource_manager, &asset_manager)
             .expect("Failed to load Sponza scene");
 
         // Create shader
-        let shader = resource_manager
+        let shader = ctx
+            .resource_manager
             .create_shader(&gpu::ShaderDesc {
-                debug_name: Some("sponza_shader".to_string()),
+                debug_name: Some("sponza_shader"),
                 pipeline_type: gpu::PipelineType::Graphics,
                 stages: &[
                     gpu::ShaderEntry {
                         stage: gpu::ShaderStage::Vertex,
                         byte_code: include_bytes!("../shaders/bin/sponza.vert.spv"),
-                        entry_point: "main".to_string(),
+                        entry_point: "main",
                     },
                     gpu::ShaderEntry {
                         stage: gpu::ShaderStage::Fragment,
                         byte_code: include_bytes!("../shaders/bin/sponza.frag.spv"),
-                        entry_point: "main".to_string(),
+                        entry_point: "main",
                     },
                 ],
                 graphics_state: Some(gpu::GraphicsStateDesc {
-                    color_formats: &[swapchain.image_format()],
+                    color_formats: &[ctx.swapchain.image_format()],
                     depth_stencil_format: Some(gpu::ImageFormat::D32Float),
                     depth_test: Some(gpu::DepthTest {
                         compare: gpu::CompareOp::LessOrEqual,
@@ -220,9 +199,9 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
         let material = Material::from_pipeline(shader);
 
         self.state = Some(AppState {
-            swapchain,
-            dispatcher,
-            resource_manager,
+            ctx,
+            config,
+            rendering_paused: false,
             material,
             depth_texture,
             camera_buffer,
@@ -252,11 +231,8 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
             None => return,
         };
 
-        match event {
-            DeviceEvent::MouseMotion { delta } => {
-                state.input.handle_cursor_moved(delta.0, delta.1);
-            },
-            _ => {},
+        if let DeviceEvent::MouseMotion { delta } = event {
+            state.input.handle_cursor_moved(delta.0, delta.1);
         }
     }
 
@@ -303,6 +279,10 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
             },
             WindowEvent::Resized(new_size) => {
                 state.fly_camera.set_aspect_ratio(new_size.width, new_size.height);
+                let current = state.ctx.swapchain.extent();
+                if state.rendering_paused || new_size.width != current.width || new_size.height != current.height {
+                    resize_swapchain(state, new_size.width, new_size.height);
+                }
             },
             WindowEvent::RedrawRequested => {
                 // Calculate delta time
@@ -314,7 +294,7 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
                 state.fly_camera.update(&mut state.input, dt);
 
                 self.frame += 1;
-                if self.frame % 120 == 0 {
+                if self.frame.is_multiple_of(120) {
                     info!(
                         "Frame: {}, FPS: {:.1}, Camera: {:?}",
                         self.frame,
@@ -326,13 +306,95 @@ impl<A: gpu::Api + 'static> winit::application::ApplicationHandler for App<A> {
                 // Run asset pipeline
                 run_asset_pipeline(state);
 
-                // Render frame
-                render_frame(state);
+                if !state.rendering_paused {
+                    match render_frame(state) {
+                        Ok(()) => {},
+                        Err(gpu::SwapchainError::OutOfDate | gpu::SwapchainError::Suboptimal) => {
+                            let size = state.window.inner_size();
+                            resize_swapchain(state, size.width, size.height);
+                        },
+                        Err(err) => panic!("Failed to render frame: {err}"),
+                    }
+                }
 
-                state.window.request_redraw();
+                // While minimized the loop sleeps; resize_swapchain requests a
+                // redraw when rendering resumes.
+                if !state.rendering_paused {
+                    state.window.request_redraw();
+                }
             },
             _ => {},
         }
+    }
+}
+
+fn create_depth_texture<A: gpu::Api>(
+    resource_manager: &mut A::ResourceManager,
+    dispatcher: &A::Dispatcher,
+    width: u32,
+    height: u32,
+) -> gpu::Handle<gpu::Texture> {
+    let depth_texture = resource_manager
+        .create_texture(&gpu::TextureDesc {
+            debug_name: Some("depth_buffer"),
+            dimensions: [width, height, 1],
+            format: gpu::ImageFormat::D32Float,
+            usage: gpu::ImageUsage::DepthStencilAttachment,
+            ..Default::default()
+        })
+        .expect("Failed to create depth texture");
+
+    let mut cmd = dispatcher
+        .begin_command_buffer()
+        .expect("Failed to begin command buffer");
+    cmd.insert_barriers(&[gpu::types::BarrierDesc {
+        barrier_type: gpu::types::BarrierType::Image {
+            texture: depth_texture,
+            old_layout: gpu::types::ImageLayout::Undefined,
+            new_layout: gpu::types::ImageLayout::DepthStencilAttachment,
+            queue_transfer: None,
+        },
+        src_stage: gpu::types::PipelineStage::empty(),
+        dst_stage: gpu::types::PipelineStage::FragmentTests,
+    }])
+    .expect("Failed to insert depth barrier");
+    dispatcher
+        .submit_command_buffer(cmd)
+        .expect("Failed to submit depth transition");
+
+    depth_texture
+}
+
+fn resize_swapchain<A: gpu::Api>(
+    state: &mut AppState<A>,
+    width: u32,
+    height: u32,
+) {
+    let extent = gpu::Extent2D { width, height };
+    match state.ctx.recreate_swapchain(&state.config.swapchain, extent) {
+        Ok(()) => {
+            // The swapchain extent is clamped to surface capabilities and may
+            // differ from the requested size; the depth buffer must match it.
+            let resolved = state.ctx.swapchain.extent();
+            let old_depth = state.depth_texture;
+            state.depth_texture = create_depth_texture::<A>(
+                &mut state.ctx.resource_manager,
+                &state.ctx.state.main,
+                resolved.width,
+                resolved.height,
+            );
+            state
+                .ctx
+                .resource_manager
+                .destroy_texture(old_depth)
+                .expect("Failed to destroy old depth texture");
+            state.rendering_paused = false;
+            state.window.request_redraw();
+        },
+        Err(gpu::GpuInitError::ZeroExtent) => {
+            state.rendering_paused = true;
+        },
+        Err(err) => panic!("Failed to recreate swapchain: {err}"),
     }
 }
 
@@ -347,43 +409,51 @@ fn run_asset_pipeline<A: gpu::Api + 'static>(state: &mut AppState<A>) {
 
     // Run GPU upload bridge.
     let mut gpu_ctx = GpuUploadContext::<A> {
-        resource_manager: &mut state.resource_manager,
-        dispatcher: &state.dispatcher,
+        resource_manager: &mut state.ctx.resource_manager,
+        dispatcher: &state.ctx.state.main,
     };
     state.asset_manager.run_bridge::<GpuUploadBridge<A>>(&mut gpu_ctx);
 
     // Teardown destroyed GPU textures
     state
         .asset_manager
-        .run_teardown::<GpuTextureTeardown<A>>(&mut state.resource_manager);
+        .run_teardown::<GpuTextureTeardown<A>>(&mut state.ctx.resource_manager);
 
     // Reap destroyed assets
     state.asset_manager.reap_destroyed();
 }
 
-fn render_frame<A: gpu::Api>(state: &mut AppState<A>) {
+fn render_frame<A: gpu::Api>(state: &mut AppState<A>) -> Result<(), gpu::SwapchainError> {
     // Update camera buffer
     state
         .fly_camera
         .camera
-        .update_buffer(&state.resource_manager, state.camera_buffer)
+        .update_buffer(&state.ctx.resource_manager, state.camera_buffer)
         .expect("Failed to update camera buffer");
 
     let mut cmd = state
-        .dispatcher
+        .ctx
+        .state
+        .main
         .begin_command_buffer()
         .expect("Failed to begin command buffer");
 
-    let swapchain_image = cmd.bind_swapchain(&state.swapchain).expect("Failed to bind swapchain");
+    let swapchain_image = cmd.bind_swapchain(&state.ctx.swapchain)?;
 
-    let pass_renderer = cmd
+    let mut pass_renderer = cmd
         .begin_rendering(gpu::PassRendererDesc {
             draw_area: gpu::DrawArea {
                 draw_count: 1,
                 ..Default::default()
             },
-            color_attachments: &[swapchain_image],
-            depth_stencil_attachment: Some(state.depth_texture),
+            color_attachments: &[gpu::ColorTarget {
+                texture: swapchain_image,
+                ..Default::default()
+            }],
+            depth_stencil_attachment: Some(gpu::DepthTarget {
+                texture: state.depth_texture,
+                ..Default::default()
+            }),
         })
         .expect("Failed to begin rendering");
 
@@ -428,11 +498,18 @@ fn render_frame<A: gpu::Api>(state: &mut AppState<A>) {
             .expect("Failed to draw mesh");
     }
 
-    cmd.end_rendering(pass_renderer).expect("Failed to end rendering");
+    drop(pass_renderer);
     state
-        .dispatcher
+        .ctx
+        .state
+        .main
         .submit_command_buffer(cmd)
-        .expect("Failed to submit command buffer");
+        .map_err(|err| match err {
+            gpu::SubmitError::Swapchain(err) => err,
+            err => panic!("Failed to submit command buffer: {err}"),
+        })?;
+
+    Ok(())
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

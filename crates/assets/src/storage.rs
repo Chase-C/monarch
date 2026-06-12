@@ -29,6 +29,12 @@ pub struct FileData {
     pending: HashMap<AssetId, Arc<Vec<u8>>>,
 }
 
+impl Default for FileData {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl FileData {
     pub fn new() -> Self {
         Self {

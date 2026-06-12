@@ -1,7 +1,7 @@
 /*!
  * # Monarch GPU API Traits
  *
- * This module defines the core trait-based architecture for the Monarch renderer.
+ * This module defines the core trait-based architecture for the Monarch GPU API.
  * It provides a high-level abstraction over GPU hardware and rendering APIs (currently Vulkan).
  *
  * ## Architecture Overview
@@ -17,32 +17,74 @@
  *
  * ## Usage Example
  *
- * ```rust,ignore
- * use monarch_gpu::{Api, VulkanApi, RendererCreateDesc};
+ * ```rust,no_run
+ * use monarch_gpu::{
+ *     Api, ColorTarget, DeviceCreateDesc, DispatchCapabilities, DispatcherDesc,
+ *     ImageUsage, InstanceCreateDesc, LoadOp, PassRendererDesc, PresentMode,
+ *     Priority, Rgba, StoreOp, SwapchainCreateDesc, VulkanApi,
+ * };
+ * use monarch_gpu::traits::{CommandBuffer, Dispatcher, Instance};
+ * use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
  *
- * // Initialize the graphics API
- * let renderer = VulkanApi::initialize(RendererCreateDesc {
- *     application_name: "My App",
- *     application_version: 1,
- *     raw_display_handle: Some(display_handle),
- *     enable_validation: true,
- * })?;
+ * fn clear_frame(
+ *     window: &(impl HasWindowHandle + HasDisplayHandle),
+ *     extent: monarch_gpu::Extent2D<u32>,
+ * ) -> Result<(), Box<dyn std::error::Error>> {
+ *     let instance = VulkanApi::initialize(InstanceCreateDesc {
+ *         application_name: "My App",
+ *         application_version: 1,
+ *         raw_display_handle: Some(window.display_handle()?.as_raw()),
+ *         enable_validation: cfg!(debug_assertions),
+ *     })?;
  *
- * // Create surface and device
- * let surface = renderer.create_surface(&window)?;
- * let device_resources = renderer.create_device(device_id, dispatcher_descs)?;
+ *     let surface = instance.create_surface(window)?;
+ *     let devices = instance.enumerate_devices(Some(&surface))?;
+ *     let device = &devices[0];
+ *     let dispatcher_descs = [DispatcherDesc {
+ *         capabilities: DispatchCapabilities::Graphics | DispatchCapabilities::Present,
+ *         priority: Priority::High,
+ *     }];
+ *     let device_resources = instance.create_device(DeviceCreateDesc {
+ *         device_id: device.device_id,
+ *         dispatcher_descs: &dispatcher_descs,
+ *         queue_families: Some(&device.queue_families),
+ *         ..Default::default()
+ *     })?;
  *
- * // Begin frame and render
- * let command_buffer = dispatcher.begin_command_buffer(desc)?;
- * let pass_renderer = command_buffer.begin_rendering(pass_desc)?;
- * pass_renderer.draw(&draw_desc)?;
- * command_buffer.end_rendering(pass_renderer)?;
- * despatcher.submit(command_buffer)?;
+ *     let swapchain = instance.create_swapchain(SwapchainCreateDesc {
+ *         resource_manager: device_resources.resource_manager.clone(),
+ *         surface,
+ *         format: device.surface_details.as_ref().unwrap().supported_formats[0],
+ *         usage: ImageUsage::ColorAttachment,
+ *         present_mode: PresentMode::Fifo,
+ *         image_count: 2,
+ *         extent,
+ *         old_swapchain: None,
+ *     })?;
+ *
+ *     let dispatcher = &device_resources.dispatchers[0];
+ *     let mut command_buffer = dispatcher.begin_command_buffer()?;
+ *     let swapchain_image = command_buffer.bind_swapchain(&swapchain)?;
+ *     let color_targets = [ColorTarget {
+ *         load_op: LoadOp::Clear,
+ *         store_op: StoreOp::Store,
+ *         clear_color: Rgba { r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
+ *         texture: swapchain_image,
+ *     }];
+ *
+ *     let pass = command_buffer.begin_rendering(PassRendererDesc {
+ *         color_attachments: &color_targets,
+ *         ..Default::default()
+ *     })?;
+ *     drop(pass); // ends dynamic rendering via RAII
+ *
+ *     dispatcher.submit(vec![command_buffer])?;
+ *     Ok(())
+ * }
  * ```
  */
 
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-use std::error::Error;
 
 use crate::types;
 
@@ -54,12 +96,12 @@ use crate::types;
 ///
 /// # Associated Types
 ///
-/// - `Renderer`: Creates and manages graphics devices and surfaces
+/// - `Instance`: Creates surfaces, enumerates devices, and creates logical devices
 /// - `Surface`: Represents a drawable surface (e.g., window)
 /// - `ResourceManager`: Creates GPU resources like buffers and textures
-/// - `Swapchain`: Manages the presentation buffer chain
-/// - `Dispatcher`: Submits commands and manages frame synchronization
-/// - `Span`: Single span of rendering commands
+/// - `Swapchain`: Manages the presentation image chain
+/// - `Dispatcher`: Begins command buffers and submits frame batches
+/// - `CommandBuffer`: Records GPU commands for one frame epoch
 /// - `PassRenderer`: Records draw commands within a render pass
 pub trait Api {
     type Instance: Instance<A = Self>;
@@ -70,29 +112,29 @@ pub trait Api {
     type Dispatcher: Dispatcher<A = Self> + Clone;
     type CommandBuffer: CommandBuffer<A = Self>;
 
-    /// Initialize the graphics API and create a renderer instance.
+    /// Initialize the graphics API and create an API instance.
     ///
-    /// This is the entry point for creating a graphics context. The renderer
-    /// can then be used to enumerate devices, create surfaces, and manage
-    /// high-level rendering resources.
+    /// This is the entry point for creating a graphics context. The instance
+    /// can then be used to create surfaces, enumerate devices, create logical
+    /// devices, and create swapchains.
     ///
     /// # Arguments
     ///
-    /// * `create_desc` - Configuration for renderer initialization
+    /// * `create_desc` - Configuration for instance initialization
     ///
     /// # Returns
     ///
-    /// A renderer instance or an error if initialization fails
-    fn initialize(create_desc: types::InstanceCreateDesc) -> Result<Self::Instance, Box<dyn Error>>;
+    /// An API instance or a typed error if initialization fails
+    fn initialize(create_desc: types::InstanceCreateDesc) -> Result<Self::Instance, types::InstanceError>;
 }
 
 /// Manages graphics devices, surfaces, and high-level resource creation.
 ///
-/// The renderer is responsible for:
-/// - Enumerating available graphics devices
+/// The instance is responsible for:
 /// - Creating surfaces for rendering targets (windows)
-/// - Creating logical devices with specified capabilities
-/// - Managing swapchains for presentation
+/// - Enumerating available graphics devices
+/// - Creating logical devices with specified dispatchers and extensions
+/// - Creating swapchains for presentation
 ///
 /// # Typical Usage Flow
 ///
@@ -119,7 +161,7 @@ pub trait Instance {
     fn create_surface<W: HasWindowHandle + HasDisplayHandle>(
         &self,
         window_handle: &W,
-    ) -> Result<<Self::A as Api>::Surface, Box<dyn Error>>;
+    ) -> Result<<Self::A as Api>::Surface, types::InstanceError>;
 
     /// Enumerate available graphics devices.
     ///
@@ -137,7 +179,7 @@ pub trait Instance {
     fn enumerate_devices(
         &self,
         surface: Option<&<Self::A as Api>::Surface>,
-    ) -> Result<Vec<types::DeviceDetails>, Box<dyn Error>>;
+    ) -> Result<Vec<types::DeviceDetails>, types::InstanceError>;
 
     /// Create a logical graphics device with specified dispatchers.
     ///
@@ -154,7 +196,7 @@ pub trait Instance {
     fn create_device(
         &self,
         create_desc: types::DeviceCreateDesc,
-    ) -> Result<DeviceResources<Self::A>, Box<dyn Error>>;
+    ) -> Result<DeviceResources<Self::A>, types::DeviceCreationError>;
 
     /// Create a swapchain for presentation.
     ///
@@ -171,7 +213,7 @@ pub trait Instance {
     fn create_swapchain(
         &self,
         create_desc: types::SwapchainCreateDesc<Self::A>,
-    ) -> Result<<Self::A as Api>::Swapchain, Box<dyn Error>>;
+    ) -> Result<<Self::A as Api>::Swapchain, types::SwapchainError>;
 
     /// Query surface capabilities for a specific device.
     ///
@@ -181,7 +223,7 @@ pub trait Instance {
         &self,
         device_id: types::DeviceId,
         surface: &<Self::A as Api>::Surface,
-    ) -> Result<types::SurfaceDetails, Box<dyn Error>>;
+    ) -> Result<types::SurfaceDetails, types::InstanceError>;
 }
 
 /// Resources returned when creating a graphics device.
@@ -227,6 +269,17 @@ pub trait Swapchain {
     ///
     /// Usage flags indicating how swapchain images can be used
     fn image_usage(&self) -> types::ImageUsage;
+
+    /// Get the current extent of swapchain images.
+    ///
+    /// This is the resolved extent (clamped to surface capabilities), which
+    /// may differ from the window size passed at creation. Size attachments
+    /// that must match the swapchain (e.g. depth buffers) from this value.
+    ///
+    /// # Returns
+    ///
+    /// The extent of swapchain images in pixels
+    fn extent(&self) -> types::Extent2D<u32>;
 }
 
 /// Creates and manages GPU resources.
@@ -245,27 +298,27 @@ pub trait Swapchain {
 pub trait ResourceManager {
     type A: Api;
 
-    /// Create a pipeline object from vertex and fragment stages.
+    /// Create a shader pipeline object.
     ///
-    /// Shaders are compiled GPU programs that process vertices and fragments.
-    /// The shader description includes SPIR-V bytecode and graphics state.
+    /// The shader description can define graphics, compute, or mesh shader stages,
+    /// plus the pipeline state required for those stages.
     ///
     /// # Arguments
     ///
-    /// * `pipeline_desc` - Pipeline configuration including bytecode and state
+    /// * `shader_desc` - Shader pipeline configuration including stages and state
     ///
     /// # Returns
     ///
-    /// Handle to the created pipeline
+    /// Handle to the created shader pipeline
     fn create_shader(
         &mut self,
         shader_desc: &types::ShaderDesc,
-    ) -> Result<types::Handle<types::Shader>, Box<dyn Error>>;
+    ) -> Result<types::Handle<types::Shader>, types::ResourceError>;
 
     fn destroy_shader(
         &mut self,
         shader: types::Handle<types::Shader>,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::ResourceError>;
 
     /// Create a GPU sampler for texture sampling.
     ///
@@ -275,18 +328,18 @@ pub trait ResourceManager {
     fn create_sampler(
         &mut self,
         sampler_desc: &types::SamplerDesc,
-    ) -> Result<types::Handle<types::Sampler>, Box<dyn Error>>;
+    ) -> Result<types::Handle<types::Sampler>, types::ResourceError>;
 
     fn destroy_sampler(
         &mut self,
         sampler: types::Handle<types::Sampler>,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::ResourceError>;
 
     /// Get the bindless index for a sampler (for use in push constants).
     fn sampler_bindless_index(
         &self,
         sampler: types::Handle<types::Sampler>,
-    ) -> Result<u32, Box<dyn Error>>;
+    ) -> Result<u32, types::ResourceError>;
 
     /// Create a GPU buffer for storing data.
     ///
@@ -303,17 +356,26 @@ pub trait ResourceManager {
     fn create_buffer(
         &mut self,
         buffer_desc: &types::BufferDesc,
-    ) -> Result<types::Handle<types::Buffer>, Box<dyn Error>>;
+    ) -> Result<types::Handle<types::Buffer>, types::ResourceError>;
 
+    /// Destroy a buffer.
+    ///
+    /// The handle is invalidated immediately (subsequent lookups fail with
+    /// [`types::ResourceError::InvalidHandle`]), but the underlying GPU
+    /// object and its memory are released only once no in-flight frame can
+    /// still reference them. It is therefore safe to destroy a buffer right
+    /// after submitting work that uses it. Because the memory is freed after
+    /// this call returns, allocator failures at that point are logged rather
+    /// than reported through the returned `Result`.
     fn destroy_buffer(
         &mut self,
         buffer: types::Handle<types::Buffer>,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::ResourceError>;
 
     fn buffer_gpu_ptr(
-        &mut self,
+        &self,
         buffer: types::Handle<types::Buffer>,
-    ) -> Result<u64, Box<dyn Error>>;
+    ) -> Result<u64, types::ResourceError>;
 
     /// Create a texture for images or render targets.
     ///
@@ -330,12 +392,18 @@ pub trait ResourceManager {
     fn create_texture(
         &mut self,
         texture_desc: &types::TextureDesc,
-    ) -> Result<types::Handle<types::Texture>, Box<dyn Error>>;
+    ) -> Result<types::Handle<types::Texture>, types::ResourceError>;
 
+    /// Destroy a texture.
+    ///
+    /// Same deferred semantics as [`destroy_buffer`](Self::destroy_buffer):
+    /// the handle dies now, the GPU object and memory are released once all
+    /// in-flight frames that could reference them have completed, and
+    /// late allocator failures are logged rather than returned.
     fn destroy_texture(
         &mut self,
         texture: types::Handle<types::Texture>,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::ResourceError>;
 
     /// Create a semaphore for GPU synchronization.
     ///
@@ -352,12 +420,12 @@ pub trait ResourceManager {
     fn create_semaphore(
         &mut self,
         semaphore_desc: &types::SemaphoreDesc,
-    ) -> Result<types::Handle<types::Semaphore>, Box<dyn Error>>;
+    ) -> Result<types::Handle<types::Semaphore>, types::ResourceError>;
 
     fn destroy_semaphore(
         &mut self,
         semaphore: types::Handle<types::Semaphore>,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::ResourceError>;
 
     /// Copy data from a CPU slice to a GPU buffer.
     ///
@@ -366,8 +434,8 @@ pub trait ResourceManager {
     ///
     /// # Arguments
     ///
-    /// * `buffer` - Target buffer handle
-    /// * `slice` - Source data slice to copy
+    /// * `copy_desc` - Copy configuration including the source slice, target buffer,
+    ///   and destination offset
     ///
     /// # Returns
     ///
@@ -375,7 +443,7 @@ pub trait ResourceManager {
     fn copy_slice_to_buffer<'a, T: Copy>(
         &self,
         copy_desc: types::SliceToBufferCopyDesc<'a, T>,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::ResourceError>;
 
     /// Get the device capabilities indicating which optional extensions are enabled.
     ///
@@ -390,8 +458,8 @@ pub trait ResourceManager {
     /// Get the bindless index for a texture (for use in push constants).
     ///
     /// This returns the index that can be used to access the texture in shaders
-    /// via the bindless texture array. Non-depth textures are automatically
-    /// registered in the descriptor buffer during creation.
+    /// via the bindless texture array. Textures are automatically registered in
+    /// descriptor buffers when created with `Sampled` or `Storage` usage.
     ///
     /// # Arguments
     ///
@@ -403,7 +471,7 @@ pub trait ResourceManager {
     fn texture_bindless_index(
         &self,
         texture: types::Handle<types::Texture>,
-    ) -> Result<u32, Box<dyn Error>>;
+    ) -> Result<u32, types::ResourceError>;
 }
 
 /// Manages command submission and frame synchronization.
@@ -416,22 +484,34 @@ pub trait Dispatcher {
 
     /// Generate a new command buffer for issuing GPU commands.
     ///
-    /// This starts a new frame and optionally acquires the next swapchain image
-    /// for presentation. The returned frame object is used to record commands.
-    ///
-    /// # Arguments
-    ///
-    /// * `desc` - Span description, optionally including swapchain
+    /// The command buffer belongs to the dispatcher's current frame epoch.
+    /// Swapchain acquisition is explicit: call [`CommandBuffer::bind_swapchain`]
+    /// on at most one command buffer in a submitted batch when the frame presents.
     ///
     /// # Returns
     ///
-    /// A frame object for recording commands
-    fn begin_command_buffer(&self) -> Result<<Self::A as Api>::CommandBuffer, Box<dyn Error>>;
+    /// A command buffer for recording commands in the current frame epoch
+    fn begin_command_buffer(&self) -> Result<<Self::A as Api>::CommandBuffer, types::SubmitError>;
+
+    /// Submit an ordered batch of command buffers for one frame.
+    ///
+    /// All command buffers must come from this dispatcher and from the same
+    /// frame epoch. A frame epoch may be submitted only once: begin every
+    /// command buffer for a frame before calling `submit`, then submit the full
+    /// batch together. At most one command buffer in the batch may bind a
+    /// swapchain. Implementations return `SubmitError` when these invariants
+    /// are violated.
+    fn submit(
+        &self,
+        command_buffers: Vec<<Self::A as Api>::CommandBuffer>,
+    ) -> Result<(), types::SubmitError>;
 
     fn submit_command_buffer(
         &self,
         command_buffer: <Self::A as Api>::CommandBuffer,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::SubmitError> {
+        self.submit(vec![command_buffer])
+    }
 
     /// Get the unique tag identifying this dispatcher.
     ///
@@ -441,56 +521,64 @@ pub trait Dispatcher {
     fn tag(&self) -> types::DispatcherTag;
 }
 
-/// Represents a single span of GPU commands.
+/// Records GPU commands for a single frame epoch.
 ///
-/// Spans encapsulate all GPU work for a single span of rendering.
-/// They handle render pass management, resource barriers, and final
-/// command submission.
+/// Command buffers record render passes, compute dispatches, copies, and
+/// barriers. Presentation is associated explicitly with
+/// [`bind_swapchain`](Self::bind_swapchain), and submission is performed by
+/// [`Dispatcher::submit`] once the frame's command-buffer batch is complete.
 pub trait CommandBuffer {
     type A: Api;
     type PassRenderer<'a>: PassRenderer<A = Self::A>
     where
         Self: 'a;
 
+    /// Begins dynamic rendering.
+    ///
+    /// Rendering is ended by the returned pass renderer's `Drop` implementation,
+    /// so the command buffer cannot be used again until the pass goes out of scope.
     fn begin_rendering(
-        &self,
+        &mut self,
         desc: types::PassRendererDesc,
-    ) -> Result<Self::PassRenderer<'_>, Box<dyn Error>>;
-
-    fn end_rendering(
-        &self,
-        pass_renderer: Self::PassRenderer<'_>,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<Self::PassRenderer<'_>, types::RecordError>;
 
     fn bind_swapchain(
         &mut self,
         swapchain: &<Self::A as Api>::Swapchain,
-    ) -> Result<types::Handle<types::Texture>, Box<dyn Error>>;
+    ) -> Result<types::Handle<types::Texture>, types::SwapchainError>;
 
     fn dispatch_compute(
-        &self,
+        &mut self,
         desc: types::ComputeDispatchDesc,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::RecordError>;
 
     fn dispatch_compute_indirect(
-        &self,
+        &mut self,
         desc: types::ComputeIndirectDispatchDesc,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::RecordError>;
 
     fn copy_buffer(
         &mut self,
         copy_desc: &types::BufferCopyDesc,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::RecordError>;
 
+    /// Copy between a buffer and texture.
+    ///
+    /// This records only the copy command. Callers own synchronization: transition
+    /// the texture to `ImageLayout::TransferDst` before `BufferToTexture`, or to
+    /// `ImageLayout::TransferSrc` before `TextureToBuffer`, and wait for GPU
+    /// completion before host readback from a destination buffer.
+    ///
+    /// `copy_desc.regions` must contain at least one entry.
     fn copy_texture(
         &mut self,
         copy_desc: &types::TextureCopyDesc,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::RecordError>;
 
     fn insert_barriers(
-        &self,
+        &mut self,
         barrier_descs: &[types::BarrierDesc],
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::RecordError>;
 }
 
 /// Records draw commands within a render pass.
@@ -514,9 +602,9 @@ pub trait PassRenderer {
     ///
     /// Success or error if draw recording fails
     fn draw(
-        &self,
+        &mut self,
         draw_desc: &types::DrawDesc,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::RecordError>;
 
     /// Record an indirect indexed draw command with GPU-driven count.
     ///
@@ -532,9 +620,9 @@ pub trait PassRenderer {
     ///
     /// Success or error if draw recording fails
     fn draw_indirect(
-        &self,
+        &mut self,
         draw_desc: &types::IndirectDrawDesc,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::RecordError>;
 
     /// Record a draw command for a mesh pipeline.
     ///
@@ -549,12 +637,12 @@ pub trait PassRenderer {
     ///
     /// Success or error if draw recording fails
     fn draw_mesh(
-        &self,
+        &mut self,
         draw_desc: &types::MeshDrawDesc,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::RecordError>;
 
     fn draw_mesh_indirect(
-        &self,
+        &mut self,
         draw_desc: &types::MeshIndirectDrawDesc,
-    ) -> Result<(), Box<dyn Error>>;
+    ) -> Result<(), types::RecordError>;
 }

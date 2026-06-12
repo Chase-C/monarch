@@ -1,6 +1,5 @@
 use crate::{
     Api,
-    gpu::Swapchain,
     types::{
         primitives::Extent2D,
         rendering::{ImageFormat, ImageUsage},
@@ -56,7 +55,8 @@ pub struct SurfaceDetails {
 /// Configuration for creating a new swapchain.
 ///
 /// Defines all parameters needed to create a swapchain compatible with the target surface,
-/// including format, size, and presentation behavior. Used with `Renderer::create_swapchain()`.
+/// including format, size, and presentation behavior. Used with
+/// [`Instance::create_swapchain`](crate::gpu::Instance::create_swapchain).
 pub struct SwapchainCreateDesc<A: Api> {
     /// Resource manager for handling swapchain image allocation and cleanup.
     pub resource_manager: A::ResourceManager,
@@ -64,7 +64,7 @@ pub struct SwapchainCreateDesc<A: Api> {
     pub surface: A::Surface,
     /// Pixel format for swapchain images.
     pub format: ImageFormat,
-    /// How swapchain images will be used (typically `ImageUsage::Color`).
+    /// How swapchain images will be used (typically `ImageUsage::ColorAttachment`).
     pub usage: ImageUsage,
     /// Presentation mode controlling vsync and latency behavior.
     pub present_mode: PresentMode,
@@ -95,23 +95,20 @@ impl<A: Api> SwapchainCreateDesc<A> {
             old_swapchain: None,
         }
     }
-}
 
-/// Configuration for starting a new span of rendering.
-///
-/// Used with `Dispatcher::begin_span()` to acquire the next swapchain image
-/// and prepare for recording commands.
-pub struct CommandBufferDesc<T: Swapchain> {
-    /// Swapchain to acquire the next image from for rendering.
-    /// If None, the span will not be associated with presentation.
-    pub swapchain: Option<T>,
-}
+    pub fn with_extent(
+        mut self,
+        extent: Extent2D<u32>,
+    ) -> Self {
+        self.extent = extent;
+        self
+    }
 
-impl<T> Default for CommandBufferDesc<T>
-where
-    T: Swapchain,
-{
-    fn default() -> Self {
-        Self { swapchain: None }
+    pub fn with_image_count(
+        mut self,
+        image_count: u32,
+    ) -> Self {
+        self.image_count = image_count;
+        self
     }
 }

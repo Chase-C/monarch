@@ -198,6 +198,7 @@ impl AxisSource2D {
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum AxisInputKind2D {
     Source(AxisSource2D),
@@ -308,6 +309,7 @@ pub fn arrows() -> AxisInput2D {
     AxisInput2D::arrows()
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 enum AxisBindingKind2D {
     Input(AxisInput2D),
@@ -399,6 +401,7 @@ pub(crate) struct AxisBindingRuntime2D {
     satisfied: bool,
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 enum AxisRuntimeKind2D {
     Input(AxisInput2D),

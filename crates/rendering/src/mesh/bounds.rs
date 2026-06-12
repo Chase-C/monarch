@@ -73,7 +73,10 @@ impl BoundingSphere {
     ///
     /// The slice must have a length divisible by 3 (xyz triplets).
     pub fn from_positions_flat(positions: &[f32]) -> Self {
-        assert!(positions.len() % 3 == 0, "Position slice length must be divisible by 3");
+        assert!(
+            positions.len().is_multiple_of(3),
+            "Position slice length must be divisible by 3"
+        );
 
         let positions: Vec<[f32; 3]> = positions.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
 

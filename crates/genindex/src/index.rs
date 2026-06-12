@@ -30,7 +30,10 @@ impl GenIndex {
     /// # Panics
     /// Panics in debug mode if `index > MAX_INDEX`.
     #[inline]
-    pub const fn new(index: u32, generation: u8) -> Self {
+    pub const fn new(
+        index: u32,
+        generation: u8,
+    ) -> Self {
         debug_assert!(index <= INDEX_MASK, "index exceeds 24-bit limit");
         Self((index & INDEX_MASK) | ((generation as u32) << GEN_SHIFT))
     }
@@ -68,13 +71,19 @@ impl GenIndex {
 
 impl Hash for GenIndex {
     #[inline]
-    fn hash<H: Hasher>(&self, state: &mut H) {
+    fn hash<H: Hasher>(
+        &self,
+        state: &mut H,
+    ) {
         self.0.hash(state);
     }
 }
 
 impl fmt::Debug for GenIndex {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
         if self.is_valid() {
             write!(f, "GenIndex({}v{})", self.index(), self.generation())
         } else {
@@ -84,7 +93,10 @@ impl fmt::Debug for GenIndex {
 }
 
 impl fmt::Display for GenIndex {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
         if self.is_valid() {
             write!(f, "{}v{}", self.index(), self.generation())
         } else {

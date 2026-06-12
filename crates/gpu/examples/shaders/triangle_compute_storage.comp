@@ -1,0 +1,20 @@
+#version 450
+#extension GL_EXT_nonuniform_qualifier : require
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(push_constant) uniform PushConstants {
+    uint texture_index;
+} pc;
+
+layout(rgba8, set = 2, binding = 0) uniform writeonly image2D storage_images[];
+
+void main() {
+    uvec2 pos = gl_GlobalInvocationID.xy;
+    if (pos.x >= 720 || pos.y >= 480) {
+        return;
+    }
+
+    vec2 uv = (vec2(pos) + vec2(0.5)) / vec2(720.0, 480.0);
+    imageStore(storage_images[nonuniformEXT(pc.texture_index)], ivec2(pos), vec4(uv.x, uv.y, 0.35, 1.0));
+}

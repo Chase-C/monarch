@@ -46,7 +46,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let device_details = renderer
                 .enumerate_devices(Some(&surface))
                 .expect("Failed to enumerate devices");
-            let device_id = device_details.iter().next().map(|details| details.device_id);
+            let selected = device_details.first().expect("No suitable device");
 
             let monarch_gpu::DeviceResources {
                 mut resource_manager,
@@ -54,12 +54,13 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 ..
             } = renderer
                 .create_device(monarch_gpu::DeviceCreateDesc {
-                    device_id: device_id.unwrap(),
+                    device_id: selected.device_id,
                     dispatcher_descs: &[monarch_gpu::DispatcherDesc {
                         capabilities: monarch_gpu::DispatchCapabilities::Graphics
                             | monarch_gpu::DispatchCapabilities::Present,
                         ..Default::default()
                     }],
+                    queue_families: Some(&selected.queue_families),
                     ..Default::default()
                 })
                 .expect("Failed to create device");
@@ -67,31 +68,30 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let dispatcher = dispatchers.into_iter().next().unwrap();
 
             let swapchain = renderer
-                .create_swapchain({
-                    let mut desc = monarch_gpu::SwapchainCreateDesc::new(resource_manager.clone(), surface.clone());
-                    desc.image_count = 4;
-                    desc.extent = monarch_gpu::Extent2D {
-                        width: 720,
-                        height: 480,
-                    };
-                    desc
-                })
+                .create_swapchain(
+                    monarch_gpu::SwapchainCreateDesc::new(resource_manager.clone(), surface.clone())
+                        .with_image_count(4)
+                        .with_extent(monarch_gpu::Extent2D {
+                            width: 720,
+                            height: 480,
+                        }),
+                )
                 .expect("Failed to create swapchain");
 
             let shader = resource_manager
                 .create_shader(&monarch_gpu::ShaderDesc {
-                    debug_name: Some("triangle".to_string()),
+                    debug_name: Some("triangle"),
                     pipeline_type: monarch_gpu::PipelineType::Graphics,
                     stages: &[
                         monarch_gpu::ShaderEntry {
                             stage: monarch_gpu::ShaderStage::Vertex,
                             byte_code: include_bytes!("shaders/bin/triangle.vert.spv"),
-                            entry_point: "main".to_string(),
+                            entry_point: "main",
                         },
                         monarch_gpu::ShaderEntry {
                             stage: monarch_gpu::ShaderStage::Fragment,
                             byte_code: include_bytes!("shaders/bin/triangle.frag.spv"),
-                            entry_point: "main".to_string(),
+                            entry_point: "main",
                         },
                     ],
                     graphics_state: Some(monarch_gpu::GraphicsStateDesc {
@@ -137,13 +137,22 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     .bind_swapchain(&state.swapchain)
                     .expect("Failed to bind swapchain image");
 
-                let pass_renderer = command_buffer
+                let mut pass_renderer = command_buffer
                     .begin_rendering(monarch_gpu::PassRendererDesc {
                         draw_area: monarch_gpu::DrawArea {
                             draw_count: 1,
                             ..Default::default()
                         },
-                        color_attachments: &[swapchain_image],
+                        color_attachments: &[monarch_gpu::ColorTarget {
+                            texture: swapchain_image,
+                            clear_color: monarch_gpu::Rgba {
+                                r: 0.05,
+                                g: 0.08,
+                                b: 0.18,
+                                a: 1.0,
+                            },
+                            ..Default::default()
+                        }],
                         ..Default::default()
                     })
                     .expect("Failed to begin rendering");
@@ -156,9 +165,43 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     })
                     .expect("Failed to draw");
 
+                drop(pass_renderer);
+
+                // This is not a layout transition: both sides use ColorAttachment.
+                // It is a write-after-write execution dependency between the two
+                // passes so the second pass's LoadOp::Load observes the first
+                // pass's color writes before attaching the same image again.
                 command_buffer
-                    .end_rendering(pass_renderer)
-                    .expect("Failed to end rendering");
+                    .insert_barriers(&[monarch_gpu::types::BarrierDesc {
+                        barrier_type: monarch_gpu::types::BarrierType::Image {
+                            texture: swapchain_image,
+                            old_layout: monarch_gpu::types::ImageLayout::ColorAttachment,
+                            new_layout: monarch_gpu::types::ImageLayout::ColorAttachment,
+                            queue_transfer: None,
+                        },
+                        src_stage: monarch_gpu::types::PipelineStage::ColorOut,
+                        dst_stage: monarch_gpu::types::PipelineStage::ColorOut,
+                    }])
+                    .expect("Failed to insert load-pass barrier");
+
+                // Second pass loads the first pass's output instead of clearing it; no draw is needed —
+                // if LoadOp were Clear, the triangle would disappear.
+                // The pass renderer temporary drops at the end of this statement,
+                // which ends the (empty, LoadOp::Load) pass via RAII.
+                command_buffer
+                    .begin_rendering(monarch_gpu::PassRendererDesc {
+                        draw_area: monarch_gpu::DrawArea {
+                            draw_count: 1,
+                            ..Default::default()
+                        },
+                        color_attachments: &[monarch_gpu::ColorTarget {
+                            texture: swapchain_image,
+                            load_op: monarch_gpu::LoadOp::Load,
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    })
+                    .expect("Failed to begin load pass");
 
                 state
                     .dispatcher

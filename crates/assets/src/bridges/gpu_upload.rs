@@ -154,7 +154,7 @@ pub fn upload_texture_from_pixels<A: Api>(
 ) -> Result<GpuTexture, Box<dyn Error + Send + Sync>> {
     let texture = rm
         .create_texture(&TextureDesc {
-            debug_name: debug_name.map(|s| s.to_string()),
+            debug_name,
             dimensions: [width, height, 1],
             format,
             usage: ImageUsage::Sampled | ImageUsage::Storage | ImageUsage::TransferDst,
@@ -242,19 +242,14 @@ pub fn stage_and_upload<A: Api>(
 
     dispatcher.submit_command_buffer(cmd).map_err(boxed_send_sync)?;
 
-    // Wait for upload completion by cycling the 2-frame ring buffer.
-    for _ in 0..2 {
-        let empty = dispatcher.begin_command_buffer().map_err(boxed_send_sync)?;
-        dispatcher.submit_command_buffer(empty).map_err(boxed_send_sync)?;
-    }
-
     rm.destroy_buffer(staging).map_err(boxed_send_sync)?;
 
     Ok(())
 }
 
-/// Convert a `Box<dyn Error>` to `Box<dyn Error + Send + Sync>`.
-fn boxed_send_sync(e: Box<dyn Error>) -> Box<dyn Error + Send + Sync> {
-    // Box<dyn Error> may not be Send+Sync; wrap the message.
-    e.to_string().into()
+fn boxed_send_sync<E>(e: E) -> Box<dyn Error + Send + Sync>
+where
+    E: Error + Send + Sync + 'static,
+{
+    Box::new(e)
 }

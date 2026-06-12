@@ -7,13 +7,13 @@ use monarch_gpu::{self as gpu, Buffer, Handle, traits::ResourceManager};
 #[derive(Debug, thiserror::Error)]
 pub enum CameraError {
     #[error("Camera buffer creation failed: {0}")]
-    BufferCreation(String),
+    BufferCreation(#[source] gpu::ResourceError),
 
     #[error("Camera buffer upload failed: {0}")]
-    Upload(String),
+    Upload(#[source] gpu::ResourceError),
 
     #[error("Camera GPU address retrieval failed: {0}")]
-    GpuAddress(String),
+    GpuAddress(#[source] gpu::ResourceError),
 }
 
 /// GPU representation of camera data for storage buffers.
@@ -337,22 +337,20 @@ impl Camera {
         let gpu_camera = GpuCamera::from_camera(self);
         let buffer = rm
             .create_buffer(&gpu::BufferDesc {
-                debug_name: Some("camera".to_string()),
+                debug_name: Some("camera"),
                 size: std::mem::size_of::<GpuCamera>(),
                 usage: gpu::BufferUsage::Storage,
                 location: gpu::MemoryLocation::CpuToGpu,
                 ..Default::default()
             })
-            .map_err(|e| CameraError::BufferCreation(e.to_string()))?;
+            .map_err(CameraError::BufferCreation)?;
         rm.copy_slice_to_buffer(gpu::SliceToBufferCopyDesc {
             slice: std::slice::from_ref(&gpu_camera),
             buffer,
             offset: 0,
         })
-        .map_err(|e| CameraError::Upload(e.to_string()))?;
-        let gpu_ptr = rm
-            .buffer_gpu_ptr(buffer)
-            .map_err(|e| CameraError::GpuAddress(e.to_string()))?;
+        .map_err(CameraError::Upload)?;
+        let gpu_ptr = rm.buffer_gpu_ptr(buffer).map_err(CameraError::GpuAddress)?;
         Ok((buffer, gpu_ptr))
     }
 
@@ -368,7 +366,7 @@ impl Camera {
             buffer,
             offset: 0,
         })
-        .map_err(|e| CameraError::Upload(e.to_string()))
+        .map_err(CameraError::Upload)
     }
 }
 

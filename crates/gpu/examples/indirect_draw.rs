@@ -5,7 +5,6 @@ use monarch_gpu::types::{IndirectDrawIndexedCommand, PushData};
 
 use glam::{Mat4, Quat, Vec3};
 use raw_window_handle::HasDisplayHandle;
-use smallvec::SmallVec;
 use winit::{
     event::WindowEvent,
     event_loop::{ControlFlow, EventLoop},
@@ -166,6 +165,7 @@ struct AppState<A: monarch_gpu::Api> {
     pub resource_manager: A::ResourceManager,
     pub shader: monarch_gpu::Handle<monarch_gpu::Shader>,
     pub depth_texture: monarch_gpu::Handle<monarch_gpu::Texture>,
+    pub aspect_ratio: f32,
     pub index_buffer: monarch_gpu::Handle<monarch_gpu::Buffer>,
     pub draw_buffer: monarch_gpu::Handle<monarch_gpu::Buffer>,
     pub count_buffer: monarch_gpu::Handle<monarch_gpu::Buffer>,
@@ -206,7 +206,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let device_details = instance
                 .enumerate_devices(Some(&surface))
                 .expect("Failed to enumerate devices");
-            let device_id = device_details.iter().next().map(|details| details.device_id);
+            let selected = device_details.first().expect("No suitable device");
 
             let monarch_gpu::DeviceResources {
                 mut resource_manager,
@@ -214,37 +214,37 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 ..
             } = instance
                 .create_device(monarch_gpu::DeviceCreateDesc {
-                    device_id: device_id.unwrap(),
+                    device_id: selected.device_id,
                     dispatcher_descs: &[monarch_gpu::DispatcherDesc {
                         capabilities: monarch_gpu::DispatchCapabilities::Graphics
                             | monarch_gpu::DispatchCapabilities::Present
                             | monarch_gpu::DispatchCapabilities::Transfer,
                         priority: monarch_gpu::Priority::Medium,
                     }],
+                    queue_families: Some(&selected.queue_families),
                     extensions: monarch_gpu::DeviceExtensions::default(),
-                    ..Default::default()
                 })
                 .expect("Failed to create device");
 
             let dispatcher = dispatchers.into_iter().next().unwrap();
 
             let swapchain = instance
-                .create_swapchain({
-                    let mut desc = monarch_gpu::SwapchainCreateDesc::new(resource_manager.clone(), surface.clone());
-                    desc.image_count = 4;
-                    desc.extent = monarch_gpu::Extent2D {
-                        width: 1280,
-                        height: 720,
-                    };
-                    desc
-                })
+                .create_swapchain(
+                    monarch_gpu::SwapchainCreateDesc::new(resource_manager.clone(), surface.clone())
+                        .with_image_count(4)
+                        .with_extent(monarch_gpu::Extent2D {
+                            width: 1280,
+                            height: 720,
+                        }),
+                )
                 .expect("Failed to create swapchain");
+            let extent = swapchain.extent();
 
             // Create depth texture
             let depth_texture = resource_manager
                 .create_texture(&monarch_gpu::TextureDesc {
-                    debug_name: Some("depth_buffer".to_string()),
-                    dimensions: [1280, 720, 1],
+                    debug_name: Some("depth_buffer"),
+                    dimensions: [extent.width, extent.height, 1],
                     format: monarch_gpu::ImageFormat::D32Float,
                     usage: monarch_gpu::ImageUsage::DepthStencilAttachment,
                     ..Default::default()
@@ -255,7 +255,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let vertices = make_cube_vertices(1.0);
             let vertex_buffer = resource_manager
                 .create_buffer(&monarch_gpu::BufferDesc {
-                    debug_name: Some("cube_vertices".to_string()),
+                    debug_name: Some("cube_vertices"),
                     size: vertices.len() * std::mem::size_of::<Vertex>(),
                     usage: monarch_gpu::BufferUsage::Storage,
                     location: monarch_gpu::MemoryLocation::CpuToGpu,
@@ -279,7 +279,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let indices = make_cube_indices();
             let index_buffer = resource_manager
                 .create_buffer(&monarch_gpu::BufferDesc {
-                    debug_name: Some("cube_indices".to_string()),
+                    debug_name: Some("cube_indices"),
                     size: indices.len() * std::mem::size_of::<u32>(),
                     usage: monarch_gpu::BufferUsage::Index,
                     location: monarch_gpu::MemoryLocation::CpuToGpu,
@@ -299,7 +299,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let instances = generate_instances(INSTANCE_COUNT);
             let instance_buffer = resource_manager
                 .create_buffer(&monarch_gpu::BufferDesc {
-                    debug_name: Some("instance_data".to_string()),
+                    debug_name: Some("instance_data"),
                     size: instances.len() * std::mem::size_of::<InstanceData>(),
                     usage: monarch_gpu::BufferUsage::Storage,
                     location: monarch_gpu::MemoryLocation::CpuToGpu,
@@ -323,7 +323,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let draw_commands = generate_draw_commands(INSTANCE_COUNT);
             let draw_buffer = resource_manager
                 .create_buffer(&monarch_gpu::BufferDesc {
-                    debug_name: Some("draw_commands".to_string()),
+                    debug_name: Some("draw_commands"),
                     size: draw_commands.len() * std::mem::size_of::<IndirectDrawIndexedCommand>(),
                     usage: monarch_gpu::BufferUsage::Storage | monarch_gpu::BufferUsage::Indirect,
                     location: monarch_gpu::MemoryLocation::CpuToGpu,
@@ -343,7 +343,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             let draw_count: u32 = INSTANCE_COUNT;
             let count_buffer = resource_manager
                 .create_buffer(&monarch_gpu::BufferDesc {
-                    debug_name: Some("draw_count".to_string()),
+                    debug_name: Some("draw_count"),
                     size: std::mem::size_of::<u32>(),
                     usage: monarch_gpu::BufferUsage::Storage | monarch_gpu::BufferUsage::Indirect,
                     location: monarch_gpu::MemoryLocation::CpuToGpu,
@@ -362,7 +362,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             // Create view-projection buffer
             let view_proj_buffer = resource_manager
                 .create_buffer(&monarch_gpu::BufferDesc {
-                    debug_name: Some("view_proj".to_string()),
+                    debug_name: Some("view_proj"),
                     size: std::mem::size_of::<ViewProjBuffer>(),
                     usage: monarch_gpu::BufferUsage::Storage,
                     location: monarch_gpu::MemoryLocation::CpuToGpu,
@@ -375,7 +375,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 .expect("Failed to get view-proj buffer GPU pointer");
 
             // Transition depth buffer to proper layout
-            let command_buffer = dispatcher
+            let mut command_buffer = dispatcher
                 .begin_command_buffer()
                 .expect("Failed to begin command buffer");
 
@@ -399,18 +399,18 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
             // Create graphics shader
             let shader = resource_manager
                 .create_shader(&monarch_gpu::ShaderDesc {
-                    debug_name: Some("indirect_draw_shader".to_string()),
+                    debug_name: Some("indirect_draw_shader"),
                     pipeline_type: monarch_gpu::PipelineType::Graphics,
                     stages: &[
                         monarch_gpu::ShaderEntry {
                             stage: monarch_gpu::ShaderStage::Vertex,
                             byte_code: include_bytes!("shaders/bin/indirect_draw.vert.spv"),
-                            entry_point: "main".to_string(),
+                            entry_point: "main",
                         },
                         monarch_gpu::ShaderEntry {
                             stage: monarch_gpu::ShaderStage::Fragment,
                             byte_code: include_bytes!("shaders/bin/indirect_draw.frag.spv"),
-                            entry_point: "main".to_string(),
+                            entry_point: "main",
                         },
                     ],
                     graphics_state: Some(monarch_gpu::GraphicsStateDesc {
@@ -434,6 +434,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                 swapchain,
                 shader,
                 depth_texture,
+                aspect_ratio: extent.width as f32 / extent.height as f32,
                 index_buffer,
                 draw_buffer,
                 count_buffer,
@@ -469,7 +470,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
 
                 // Calculate view-projection matrix (static camera looking at origin)
                 let view = Mat4::look_at_rh(Vec3::new(0.0, 15.0, 30.0), Vec3::ZERO, Vec3::Y);
-                let proj = Mat4::perspective_rh(45.0_f32.to_radians(), 1280.0 / 720.0, 0.1, 100.0);
+                let proj = Mat4::perspective_rh(45.0_f32.to_radians(), state.aspect_ratio, 0.1, 100.0);
                 let view_proj = proj * view;
 
                 // Update view-projection buffer
@@ -505,23 +506,22 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     _pad0: 0.0,
                 };
 
-                let push_data = PushData {
-                    bytes: SmallVec::from_slice(unsafe {
-                        std::slice::from_raw_parts(
-                            &push_constants as *const _ as *const u8,
-                            std::mem::size_of::<PushConstants>(),
-                        )
-                    }),
-                };
+                let push_data = PushData::from(&push_constants);
 
-                let pass_renderer = command_buffer
+                let mut pass_renderer = command_buffer
                     .begin_rendering(monarch_gpu::PassRendererDesc {
                         draw_area: monarch_gpu::DrawArea {
                             draw_count: INSTANCE_COUNT,
                             ..Default::default()
                         },
-                        color_attachments: &[swapchain_image],
-                        depth_stencil_attachment: Some(state.depth_texture),
+                        color_attachments: &[monarch_gpu::ColorTarget {
+                            texture: swapchain_image,
+                            ..Default::default()
+                        }],
+                        depth_stencil_attachment: Some(monarch_gpu::DepthTarget {
+                            texture: state.depth_texture,
+                            ..Default::default()
+                        }),
                     })
                     .expect("Failed to begin rendering");
 
@@ -540,9 +540,7 @@ impl<A: monarch_gpu::Api> winit::application::ApplicationHandler for App<A> {
                     })
                     .expect("Failed to draw indirect");
 
-                command_buffer
-                    .end_rendering(pass_renderer)
-                    .expect("Failed to end rendering");
+                drop(pass_renderer);
                 state
                     .dispatcher
                     .submit_command_buffer(command_buffer)

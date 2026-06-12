@@ -1,14 +1,13 @@
 //! GPU initialization: trait, pure functions, and the `initialize` entry point.
 
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-use std::error::Error;
 
 use crate::gpu::{Api, Instance};
 use crate::types::{
     DeviceCapabilities, DeviceDetails, DeviceExtensions, DeviceId, DeviceRejection, DeviceRejectionReason, DeviceType,
-    DispatchCapabilities, DispatcherConfig, DispatcherDesc, ExtensionPreference, Extent2D, GpuConfig, GpuInitError,
-    ImageFormat, ImageUsage, InstanceCreateDesc, PresentMode, QueueFamilyInfo, RejectionReason,
-    ResolvedSwapchainConfig, SurfaceDetails, SwapchainConfig, SwapchainCreateDesc, VariantRejection,
+    DispatchCapabilities, DispatcherConfig, ExtensionPreference, Extent2D, GpuConfig, GpuInitError, InstanceCreateDesc,
+    PresentMode, QueueFamilyInfo, ResolvedSwapchainConfig, SurfaceDetails, SwapchainConfig, SwapchainCreateDesc,
+    VariantRejection,
 };
 
 // ---------------------------------------------------------------------------
@@ -73,7 +72,7 @@ impl<G: GpuState> GpuContext<G> {
         let surface_details = self
             .instance
             .query_surface_details(self.device_id, &self.surface)
-            .map_err(GpuInitError::SwapchainCreation)?;
+            .map_err(GpuInitError::SurfaceQuery)?;
         let resolved = resolve_swapchain_config(config, &surface_details, extent)?;
         let old_swapchain = Some(self.swapchain.clone());
         let new_swapchain = self
@@ -111,7 +110,13 @@ pub fn initialize<G: GpuState>(
     let instance = <G::Api as Api>::initialize(InstanceCreateDesc {
         application_name: &config.application_name,
         application_version: config.application_version,
-        raw_display_handle: Some(window.display_handle().unwrap().as_raw()),
+        raw_display_handle: Some(
+            window
+                .display_handle()
+                .map_err(crate::types::InstanceError::WindowHandle)
+                .map_err(GpuInitError::InstanceCreation)?
+                .as_raw(),
+        ),
         enable_validation: config.enable_validation,
     })
     .map_err(GpuInitError::InstanceCreation)?;
@@ -122,7 +127,7 @@ pub fn initialize<G: GpuState>(
     // 3. Enumerate devices and select the best one
     let devices = instance
         .enumerate_devices(Some(&surface))
-        .map_err(GpuInitError::DeviceCreation)?;
+        .map_err(GpuInitError::DeviceEnumeration)?;
     let device_idx = select_device(&devices, &config.extensions).map_err(GpuInitError::NoSuitableDevice)?;
     let selected = &devices[device_idx];
 
@@ -139,6 +144,7 @@ pub fn initialize<G: GpuState>(
         .create_device(crate::types::DeviceCreateDesc {
             device_id: selected.device_id,
             dispatcher_descs: &descs[variant].dispatchers,
+            queue_families: Some(&selected.queue_families),
             extensions: config.extensions.clone(),
         })
         .map_err(GpuInitError::DeviceCreation)?;
@@ -187,6 +193,22 @@ pub fn initialize<G: GpuState>(
 // Pure functions
 // ---------------------------------------------------------------------------
 
+pub(crate) fn resolve_extent(
+    requested: Extent2D<u32>,
+    min: Extent2D<u32>,
+    max: Extent2D<u32>,
+    current: Extent2D<u32>,
+) -> Extent2D<u32> {
+    if current.width != u32::MAX {
+        current
+    } else {
+        Extent2D {
+            width: requested.width.max(min.width).min(max.width),
+            height: requested.height.max(min.height).min(max.height),
+        }
+    }
+}
+
 /// Resolve user swapchain preferences against surface capabilities.
 ///
 /// Pure function, unit-testable without a live GPU.
@@ -228,22 +250,21 @@ pub fn resolve_swapchain_config(
             .min(surface.max_image_count)
     };
 
-    // Extent: clamp to surface min/max
-    let clamped_extent = Extent2D {
-        width: extent.width.max(surface.min_extent.width).min(surface.max_extent.width),
-        height: extent
-            .height
-            .max(surface.min_extent.height)
-            .min(surface.max_extent.height),
-    };
+    let resolved_extent = resolve_extent(extent, surface.min_extent, surface.max_extent, surface.current_extent);
 
     Ok(ResolvedSwapchainConfig {
         format: config.format,
         present_mode,
         image_count,
-        extent: clamped_extent,
+        extent: resolved_extent,
         usage: config.usage,
     })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct QueueSlot {
+    pub(crate) family: u32,
+    pub(crate) queue_index: u32,
 }
 
 /// Check whether a device's queue families can satisfy a set of dispatcher
@@ -254,8 +275,27 @@ pub fn can_satisfy_dispatchers(
     queue_families: &[QueueFamilyInfo],
     requirements: &[DispatchCapabilities],
 ) -> bool {
+    assign_dispatcher_queues(queue_families, requirements).is_some()
+}
+
+/// Assign each dispatcher requirement a concrete queue, or `None` if the
+/// queue families cannot satisfy every requirement at once.
+///
+/// The returned vector is index-aligned with `requirements`. Queue indices
+/// are allocated densely per family (0, 1, ...) in requirements order, so
+/// every `(family, queue_index)` pair is unique and below the family's
+/// `queue_count`.
+/// Requirements containing `Present` only match families with
+/// `supports_present`.
+///
+/// Uses backtracking search. Pure function, unit-testable without a live GPU.
+pub(crate) fn assign_dispatcher_queues(
+    queue_families: &[QueueFamilyInfo],
+    requirements: &[DispatchCapabilities],
+) -> Option<Vec<QueueSlot>> {
     let mut usage = vec![0u32; queue_families.len()];
-    backtrack_assign(queue_families, requirements, 0, &mut usage)
+    let mut assignment = Vec::with_capacity(requirements.len());
+    backtrack_assign(queue_families, requirements, 0, &mut usage, &mut assignment).then_some(assignment)
 }
 
 fn backtrack_assign(
@@ -263,6 +303,7 @@ fn backtrack_assign(
     requirements: &[DispatchCapabilities],
     dispatcher_idx: usize,
     usage: &mut [u32],
+    assignment: &mut Vec<QueueSlot>,
 ) -> bool {
     if dispatcher_idx >= requirements.len() {
         return true;
@@ -286,10 +327,16 @@ fn backtrack_assign(
             continue;
         }
 
+        let queue_index = usage[fi];
         usage[fi] += 1;
-        if backtrack_assign(families, requirements, dispatcher_idx + 1, usage) {
+        assignment.push(QueueSlot {
+            family: fi as u32,
+            queue_index,
+        });
+        if backtrack_assign(families, requirements, dispatcher_idx + 1, usage, assignment) {
             return true;
         }
+        assignment.pop();
         usage[fi] -= 1;
     }
 
@@ -342,7 +389,7 @@ pub fn select_device(
 
         // Rank by device type
         let rank = device_type_rank(device.device_type);
-        if best.map_or(true, |(_, best_rank)| rank > best_rank) {
+        if best.is_none_or(|(_, best_rank)| rank > best_rank) {
             best = Some((i, rank));
         }
     }
@@ -384,6 +431,7 @@ fn device_type_rank(device_type: DeviceType) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::{ImageFormat, ImageUsage};
 
     // -- resolve_swapchain_config tests --
 
@@ -401,8 +449,8 @@ mod tests {
                 height: 4096,
             },
             current_extent: Extent2D {
-                width: 800,
-                height: 600,
+                width: u32::MAX,
+                height: u32::MAX,
             },
         }
     }
@@ -545,6 +593,27 @@ mod tests {
     }
 
     #[test]
+    fn resolve_fixed_current_extent_overrides_requested_extent() {
+        let mut surface = test_surface();
+        surface.current_extent = Extent2D {
+            width: 1024,
+            height: 768,
+        };
+
+        let result = resolve_swapchain_config(
+            &default_sc_config(),
+            &surface,
+            Extent2D {
+                width: 8000,
+                height: 8000,
+            },
+        );
+        let resolved = result.unwrap();
+        assert_eq!(resolved.extent.width, 1024);
+        assert_eq!(resolved.extent.height, 768);
+    }
+
+    #[test]
     fn resolve_zero_extent_errors() {
         let result = resolve_swapchain_config(
             &default_sc_config(),
@@ -584,6 +653,54 @@ mod tests {
     }
 
     #[test]
+    fn assigns_single_dispatcher_to_first_matching_queue() {
+        let families = [QueueFamilyInfo {
+            capabilities: DispatchCapabilities::Graphics | DispatchCapabilities::Compute,
+            queue_count: 1,
+            supports_present: true,
+        }];
+
+        let assignment = assign_dispatcher_queues(&families, &[DispatchCapabilities::Graphics]).unwrap();
+
+        assert_eq!(
+            assignment,
+            vec![QueueSlot {
+                family: 0,
+                queue_index: 0
+            }]
+        );
+    }
+
+    // Regression: the old greedy assigner could land two dispatchers on the
+    // same (family, queue_index) — the same vk::Queue, a data race under
+    // unsynchronized submit.
+    #[test]
+    fn identical_dispatchers_get_distinct_queues() {
+        let families = [QueueFamilyInfo {
+            capabilities: DispatchCapabilities::Graphics | DispatchCapabilities::Compute,
+            queue_count: 2,
+            supports_present: true,
+        }];
+        let requirements = [DispatchCapabilities::Graphics, DispatchCapabilities::Graphics];
+
+        let assignment = assign_dispatcher_queues(&families, &requirements).unwrap();
+
+        assert_eq!(
+            assignment,
+            vec![
+                QueueSlot {
+                    family: 0,
+                    queue_index: 0
+                },
+                QueueSlot {
+                    family: 0,
+                    queue_index: 1
+                }
+            ]
+        );
+    }
+
+    #[test]
     fn two_dispatchers_two_families() {
         let families = [
             QueueFamilyInfo {
@@ -597,13 +714,27 @@ mod tests {
                 supports_present: false,
             },
         ];
-        assert!(can_satisfy_dispatchers(
-            &families,
-            &[
-                DispatchCapabilities::Graphics | DispatchCapabilities::Present,
-                DispatchCapabilities::Transfer,
-            ],
-        ));
+        let requirements = [
+            DispatchCapabilities::Graphics | DispatchCapabilities::Present,
+            DispatchCapabilities::Transfer,
+        ];
+
+        let assignment = assign_dispatcher_queues(&families, &requirements).unwrap();
+
+        assert!(can_satisfy_dispatchers(&families, &requirements));
+        assert_eq!(
+            assignment,
+            vec![
+                QueueSlot {
+                    family: 0,
+                    queue_index: 0
+                },
+                QueueSlot {
+                    family: 1,
+                    queue_index: 0
+                }
+            ]
+        );
     }
 
     #[test]
@@ -615,13 +746,27 @@ mod tests {
             queue_count: 2,
             supports_present: true,
         }];
-        assert!(can_satisfy_dispatchers(
-            &families,
-            &[
-                DispatchCapabilities::Graphics | DispatchCapabilities::Present,
-                DispatchCapabilities::Transfer,
-            ],
-        ));
+        let requirements = [
+            DispatchCapabilities::Graphics | DispatchCapabilities::Present,
+            DispatchCapabilities::Transfer,
+        ];
+
+        let assignment = assign_dispatcher_queues(&families, &requirements).unwrap();
+
+        assert!(can_satisfy_dispatchers(&families, &requirements));
+        assert_eq!(
+            assignment,
+            vec![
+                QueueSlot {
+                    family: 0,
+                    queue_index: 0
+                },
+                QueueSlot {
+                    family: 0,
+                    queue_index: 1
+                }
+            ]
+        );
     }
 
     #[test]
@@ -646,10 +791,10 @@ mod tests {
             queue_count: 1,
             supports_present: true,
         }];
-        assert!(!can_satisfy_dispatchers(
-            &families,
-            &[DispatchCapabilities::Graphics, DispatchCapabilities::Compute,],
-        ));
+        let requirements = [DispatchCapabilities::Graphics, DispatchCapabilities::Compute];
+
+        assert_eq!(assign_dispatcher_queues(&families, &requirements), None);
+        assert!(!can_satisfy_dispatchers(&families, &requirements));
     }
 
     #[test]
@@ -681,13 +826,27 @@ mod tests {
                 supports_present: false,
             },
         ];
-        assert!(can_satisfy_dispatchers(
-            &families,
-            &[
-                DispatchCapabilities::Transfer,
-                DispatchCapabilities::Graphics | DispatchCapabilities::Present,
-            ],
-        ));
+        let requirements = [
+            DispatchCapabilities::Transfer,
+            DispatchCapabilities::Graphics | DispatchCapabilities::Present,
+        ];
+
+        let assignment = assign_dispatcher_queues(&families, &requirements).unwrap();
+
+        assert!(can_satisfy_dispatchers(&families, &requirements));
+        assert_eq!(
+            assignment,
+            vec![
+                QueueSlot {
+                    family: 1,
+                    queue_index: 0
+                },
+                QueueSlot {
+                    family: 0,
+                    queue_index: 0
+                }
+            ]
+        );
     }
 
     // -- predict_capabilities tests --
@@ -697,6 +856,7 @@ mod tests {
             device_name: "Test GPU".into(),
             device_type: DeviceType::Discrete,
             device_id: 0,
+            hardware_device_id: 0,
             vendor_id: 0,
             supports_graphics: true,
             supports_compute: true,

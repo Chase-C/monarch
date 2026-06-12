@@ -1,6 +1,6 @@
 use ash::{util::read_spv, vk};
-use slotmap::Key;
-use std::{error::Error, ffi::CString, io::Cursor, sync::Arc};
+use slotmap::{DefaultKey, Key};
+use std::{ffi::CString, io::Cursor, sync::Arc};
 
 use log::debug;
 
@@ -8,7 +8,7 @@ use crate::{allocate, gpu::ResourceManager, types};
 
 use super::{
     VulkanApi,
-    instance::DeviceShared,
+    instance::{DeferredResource, DeviceContext},
     metadata::{BufferMetadata, SamplerMetadata, SemaphoreMetadata, ShaderMetadata, TextureMetadata},
 };
 
@@ -16,7 +16,62 @@ use super::{
 /// Accesses allocator and descriptors through the DeviceContext.
 #[derive(Clone)]
 pub struct VulkanResourceManager {
-    pub(crate) device: Arc<DeviceShared>,
+    pub(crate) device: Arc<DeviceContext>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TextureBindlessRegistration {
+    sampled_layout: Option<vk::ImageLayout>,
+    storage_layout: Option<vk::ImageLayout>,
+}
+
+/// Returns the descriptor-buffer index for a slotmap resource key.
+///
+/// `slotmap::KeyData::as_ffi()` packs keys as `(version << 32) | idx`.
+/// Bindless descriptor tables are indexed by the stable slot index only, so
+/// this intentionally discards the generation. Deferred destruction prevents
+/// in-flight slot reuse; any app-side stale cross-frame index is an app bug.
+pub(crate) fn bindless_index(key: DefaultKey) -> u32 {
+    key.data().as_ffi() as u32
+}
+
+fn texture_bindless_registration(usage: types::ImageUsage) -> TextureBindlessRegistration {
+    let has_sampled = usage.contains(types::ImageUsage::Sampled);
+    let has_storage = usage.contains(types::ImageUsage::Storage);
+
+    TextureBindlessRegistration {
+        sampled_layout: has_sampled.then_some(if has_storage {
+            vk::ImageLayout::GENERAL
+        } else {
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
+        }),
+        storage_layout: has_storage.then_some(vk::ImageLayout::GENERAL),
+    }
+}
+
+fn texture_image_types(texture_desc: &types::TextureDesc) -> (vk::ImageType, vk::ImageViewType) {
+    assert!(
+        texture_desc.dimensions.iter().all(|extent| *extent >= 1),
+        "TextureDesc dimensions must be at least 1 in every axis"
+    );
+
+    match texture_desc.dimension {
+        types::TextureDimension::D1 => {
+            assert!(
+                texture_desc.dimensions[1] == 1 && texture_desc.dimensions[2] == 1,
+                "TextureDimension::D1 requires height == 1 and depth == 1"
+            );
+            (vk::ImageType::TYPE_1D, vk::ImageViewType::TYPE_1D)
+        },
+        types::TextureDimension::D2 => {
+            assert!(
+                texture_desc.dimensions[2] == 1,
+                "TextureDimension::D2 requires depth == 1"
+            );
+            (vk::ImageType::TYPE_2D, vk::ImageViewType::TYPE_2D)
+        },
+        types::TextureDimension::D3 => (vk::ImageType::TYPE_3D, vk::ImageViewType::TYPE_3D),
+    }
 }
 
 impl ResourceManager for VulkanResourceManager {
@@ -25,7 +80,9 @@ impl ResourceManager for VulkanResourceManager {
     fn create_shader(
         &mut self,
         shader_desc: &types::ShaderDesc,
-    ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
+    ) -> Result<types::Handle<types::Shader>, types::ResourceError> {
+        shader_desc.validate()?;
+
         if shader_desc.pipeline_type == types::PipelineType::Compute {
             return self.create_compute_pipeline(shader_desc);
         }
@@ -33,7 +90,7 @@ impl ResourceManager for VulkanResourceManager {
         let graphics_state = shader_desc
             .graphics_state
             .as_ref()
-            .ok_or("Graphics pipeline missing graphics state")?;
+            .ok_or(types::ResourceError::MissingGraphicsState)?;
 
         let mut shader_modules = Vec::new();
         let mut entry_point_names = Vec::new();
@@ -44,7 +101,7 @@ impl ResourceManager for VulkanResourceManager {
                 let mut spv = Cursor::new(&entry.byte_code);
                 let code = read_spv(&mut spv)?;
                 let shader_info = vk::ShaderModuleCreateInfo::default().code(&code);
-                let entry_point_name = CString::new(entry.entry_point.clone())?;
+                let entry_point_name = CString::new(entry.entry_point)?;
                 let name_pointer = entry_point_name.as_ptr();
                 let shader_module = unsafe { self.device.handles.device.create_shader_module(&shader_info, None)? };
 
@@ -57,7 +114,7 @@ impl ResourceManager for VulkanResourceManager {
                     ..Default::default()
                 })
             })
-            .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+            .collect::<Result<Vec<_>, types::ResourceError>>()?;
 
         let vertex_input_state_info = vk::PipelineVertexInputStateCreateInfo::default();
         let vertex_input_assembly_state_info = vk::PipelineInputAssemblyStateCreateInfo::default()
@@ -229,16 +286,16 @@ impl ResourceManager for VulkanResourceManager {
                 .handles
                 .device
                 .create_graphics_pipelines(vk::PipelineCache::null(), &[graphic_pipeline_info], None)
-                .expect("Unable to create graphics pipeline")
+                .map_err(|(_, source)| types::ResourceError::ShaderCreation { source })?
         };
 
         let graphics_pipeline = graphics_pipelines[0];
         let mut resources = self.device.resources.write().unwrap();
-        let key = resources.shaders.insert(ShaderMetadata {
+        let key = resources.shaders.insert(Some(ShaderMetadata {
             pipeline: graphics_pipeline,
             shader_modules,
-            _debug_name: Some("Pipeline".into()),
-        });
+            _debug_name: shader_desc.debug_name.map(str::to_owned),
+        }));
 
         Ok(types::Handle::new(key))
     }
@@ -246,22 +303,17 @@ impl ResourceManager for VulkanResourceManager {
     fn destroy_shader(
         &mut self,
         shader: types::Handle<types::Shader>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::ResourceError> {
         let mut resources = self.device.resources.write().unwrap();
-        let shader_metadata = resources
-            .shaders
-            .remove(shader.data())
-            .ok_or("Unable to find shader for destruction")?;
+        let shader_metadata = resources.shaders.get_mut(shader.data()).and_then(Option::take).ok_or(
+            types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Shader,
+            },
+        )?;
+        drop(resources);
 
-        unsafe {
-            self.device
-                .handles
-                .device
-                .destroy_pipeline(shader_metadata.pipeline, None);
-            for module in shader_metadata.shader_modules {
-                self.device.handles.device.destroy_shader_module(module, None);
-            }
-        }
+        self.device
+            .enqueue_destruction(Some(shader.data()), DeferredResource::Shader(shader_metadata));
 
         Ok(())
     }
@@ -269,7 +321,7 @@ impl ResourceManager for VulkanResourceManager {
     fn create_sampler(
         &mut self,
         sampler_desc: &types::SamplerDesc,
-    ) -> Result<types::Handle<types::Sampler>, Box<dyn Error>> {
+    ) -> Result<types::Handle<types::Sampler>, types::ResourceError> {
         let create_info = vk::SamplerCreateInfo::default()
             .mag_filter(sampler_desc.mag_filter.into())
             .min_filter(sampler_desc.min_filter.into())
@@ -290,18 +342,18 @@ impl ResourceManager for VulkanResourceManager {
         let sampler = unsafe { self.device.handles.device.create_sampler(&create_info, None)? };
 
         let mut resources = self.device.resources.write().unwrap();
-        let key = resources.samplers.insert(SamplerMetadata {
+        let key = resources.samplers.insert(Some(SamplerMetadata {
             sampler,
-            _debug_name: sampler_desc.debug_name.clone(),
-        });
+            _debug_name: sampler_desc.debug_name.map(str::to_owned),
+        }));
         drop(resources);
 
-        let index = key.data().as_ffi() as u32;
+        let index = bindless_index(key);
         let mut descriptors = self
             .device
             .descriptors
             .write()
-            .map_err(|_| "Failed to lock descriptors for writing")?;
+            .expect("descriptor lock poisoned while creating sampler");
         descriptors.write_sampler(&self.device.handles.descriptor_buffer_ext, index, sampler);
 
         Ok(types::Handle::new(key))
@@ -310,19 +362,19 @@ impl ResourceManager for VulkanResourceManager {
     fn destroy_sampler(
         &mut self,
         sampler: types::Handle<types::Sampler>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::ResourceError> {
         let mut resources = self.device.resources.write().unwrap();
         let sampler_metadata = resources
             .samplers
-            .remove(sampler.data())
-            .ok_or("Unable to find sampler for destruction")?;
+            .get_mut(sampler.data())
+            .and_then(Option::take)
+            .ok_or(types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Sampler,
+            })?;
+        drop(resources);
 
-        unsafe {
-            self.device
-                .handles
-                .device
-                .destroy_sampler(sampler_metadata.sampler, None);
-        }
+        self.device
+            .enqueue_destruction(Some(sampler.data()), DeferredResource::Sampler(sampler_metadata));
 
         Ok(())
     }
@@ -330,14 +382,23 @@ impl ResourceManager for VulkanResourceManager {
     fn sampler_bindless_index(
         &self,
         sampler: types::Handle<types::Sampler>,
-    ) -> Result<u32, Box<dyn Error>> {
-        Ok(sampler.data().data().as_ffi() as u32)
+    ) -> Result<u32, types::ResourceError> {
+        let resources = self.device.resources.read().unwrap();
+        resources
+            .samplers
+            .get(sampler.data())
+            .and_then(Option::as_ref)
+            .ok_or(types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Sampler,
+            })?;
+
+        Ok(bindless_index(sampler.data()))
     }
 
     fn create_buffer(
         &mut self,
         buffer_desc: &types::BufferDesc,
-    ) -> Result<types::Handle<types::Buffer>, Box<dyn Error>> {
+    ) -> Result<types::Handle<types::Buffer>, types::ResourceError> {
         let buffer_create_info = vk::BufferCreateInfo::default()
             .size(buffer_desc.size as u64)
             .usage(buffer_desc.usage.into())
@@ -347,7 +408,7 @@ impl ResourceManager for VulkanResourceManager {
 
         let mut allocator = self.device.allocator.write().unwrap();
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
-            name: &buffer_desc.debug_name.clone().unwrap_or("Unnamed Buffer".into()),
+            name: buffer_desc.debug_name.unwrap_or("Unnamed Buffer"),
             location: buffer_desc.location,
             layout: allocate::MemoryLayout::Linear,
             scheme: match buffer_desc.scheme {
@@ -373,12 +434,12 @@ impl ResourceManager for VulkanResourceManager {
         };
 
         let mut resources = self.device.resources.write().unwrap();
-        let key = resources.buffers.insert(BufferMetadata {
+        let key = resources.buffers.insert(Some(BufferMetadata {
             buffer,
             allocation,
             device_address,
-            _debug_name: buffer_desc.debug_name.clone(),
-        });
+            _debug_name: buffer_desc.debug_name.map(str::to_owned),
+        }));
 
         Ok(types::Handle::new(key))
     }
@@ -386,33 +447,31 @@ impl ResourceManager for VulkanResourceManager {
     fn destroy_buffer(
         &mut self,
         buffer: types::Handle<types::Buffer>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::ResourceError> {
         let mut resources = self.device.resources.write().unwrap();
-        let buffer_metadata = resources
-            .buffers
-            .remove(buffer.data())
-            .ok_or("Unable to find buffer for destruction")?;
+        let buffer_metadata = resources.buffers.get_mut(buffer.data()).and_then(Option::take).ok_or(
+            types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Buffer,
+            },
+        )?;
+        drop(resources);
 
-        unsafe {
-            self.device.handles.device.destroy_buffer(buffer_metadata.buffer, None);
-        }
-
-        // Free memory allocation
-        let mut allocator = self.device.allocator.write().unwrap();
-        allocator.free(buffer_metadata.allocation)?;
+        self.device
+            .enqueue_destruction(Some(buffer.data()), DeferredResource::Buffer(buffer_metadata));
 
         Ok(())
     }
 
     fn buffer_gpu_ptr(
-        &mut self,
+        &self,
         buffer: types::Handle<types::Buffer>,
-    ) -> Result<u64, Box<dyn Error>> {
+    ) -> Result<u64, types::ResourceError> {
         let resource = self.device.resources.read().unwrap();
-        let buffer_metadata = resource
-            .buffers
-            .get(buffer.data())
-            .ok_or("Unable to find buffer for GPU pointer retrieval")?;
+        let buffer_metadata = resource.buffers.get(buffer.data()).and_then(Option::as_ref).ok_or(
+            types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Buffer,
+            },
+        )?;
 
         Ok(buffer_metadata.device_address)
     }
@@ -420,14 +479,8 @@ impl ResourceManager for VulkanResourceManager {
     fn create_texture(
         &mut self,
         texture_desc: &types::TextureDesc,
-    ) -> Result<types::Handle<types::Texture>, Box<dyn Error>> {
-        let (image_type, view_type) = if texture_desc.dimensions[2] > 1 {
-            (vk::ImageType::TYPE_3D, vk::ImageViewType::TYPE_3D)
-        } else if texture_desc.dimensions[1] > 1 {
-            (vk::ImageType::TYPE_2D, vk::ImageViewType::TYPE_2D)
-        } else {
-            (vk::ImageType::TYPE_1D, vk::ImageViewType::TYPE_1D)
-        };
+    ) -> Result<types::Handle<types::Texture>, types::ResourceError> {
+        let (image_type, view_type) = texture_image_types(texture_desc);
 
         let image_create_info = vk::ImageCreateInfo::default()
             .image_type(image_type)
@@ -438,21 +491,21 @@ impl ResourceManager for VulkanResourceManager {
                 depth:  texture_desc.dimensions[2],
             })
             .mip_levels(texture_desc.mip_levels)
-            .array_layers(1)  // Standard for 2D textures
+            .array_layers(1)  // Single array layer (no texture arrays/cubemaps)
             .samples(vk::SampleCountFlags::TYPE_1)
             .tiling(vk::ImageTiling::OPTIMAL)
             .usage(texture_desc.usage.into())
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .initial_layout(vk::ImageLayout::UNDEFINED);
 
-        let debug_name = texture_desc.debug_name.as_deref().unwrap_or("Unnamed Texture");
+        let debug_name = texture_desc.debug_name.unwrap_or("Unnamed Texture");
 
         let image = unsafe { self.device.handles.device.create_image(&image_create_info, None)? };
         debug!("create_texture '{}': vkCreateImage ok", debug_name);
 
         let mut allocator = self.device.allocator.write().unwrap();
         let allocation = allocator.allocate(allocate::AllocationCreateDesc {
-            name: &texture_desc.debug_name.clone().unwrap_or("Unnamed Texture".into()),
+            name: texture_desc.debug_name.unwrap_or("Unnamed Texture"),
             location: allocate::MemoryLocation::GpuOnly,
             layout: allocate::MemoryLayout::Tiled,
             scheme: allocate::AllocationScheme::ManagedImage(image),
@@ -489,42 +542,43 @@ impl ResourceManager for VulkanResourceManager {
         };
         debug!("create_texture '{}': created image view", debug_name);
 
+        let registration = texture_bindless_registration(texture_desc.usage);
+        let bindless_registered = registration.sampled_layout.is_some() || registration.storage_layout.is_some();
+
         // Allocate in registry, returning generational handle
         let mut resources = self.device.resources.write().unwrap();
-        let key = resources.textures.insert(TextureMetadata {
+        let key = resources.textures.insert(Some(TextureMetadata {
             image,
             image_view,
             allocation: Some(allocation),
             format: texture_desc.format.into(),
             aspect_mask: texture_desc.format.aspects().into(),
-            _debug_name: texture_desc.debug_name.clone(),
+            bindless_registered,
+            _debug_name: texture_desc.debug_name.map(str::to_owned),
             swapchain_image: false,
-        });
+        }));
         debug!(
             "create_texture '{}': inserted into slotmap (index {})",
             debug_name,
-            key.data().as_ffi() as u32
+            bindless_index(key)
         );
         drop(resources);
 
-        // Auto-register non-depth textures in the bindless descriptor buffer
-        // Depth textures are not registered as they're typically used as attachments, not sampled
-        if !texture_desc.format.has_depth() {
-            // Get the index from the slotmap key (lower 32 bits of as_ffi())
-            let index = key.data().as_ffi() as u32;
+        if bindless_registered {
+            let index = bindless_index(key);
             let mut descriptors = self
                 .device
                 .descriptors
                 .write()
-                .map_err(|_| "Failed to lock descriptors for writing")?;
-            descriptors.write_image(
-                &self.device.handles.descriptor_buffer_ext,
-                index,
-                image_view,
-                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-            );
+                .expect("descriptor lock poisoned while creating texture");
+            if let Some(layout) = registration.sampled_layout {
+                descriptors.write_sampled_image(&self.device.handles.descriptor_buffer_ext, index, image_view, layout);
+            }
+            if let Some(layout) = registration.storage_layout {
+                descriptors.write_storage_image(&self.device.handles.descriptor_buffer_ext, index, image_view, layout);
+            }
             debug!(
-                "create_texture '{}': wrote bindless descriptor at index {}",
+                "create_texture '{}': wrote bindless descriptor(s) at index {}",
                 debug_name, index
             );
         }
@@ -535,26 +589,19 @@ impl ResourceManager for VulkanResourceManager {
     fn destroy_texture(
         &mut self,
         texture: types::Handle<types::Texture>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::ResourceError> {
         let mut resources = self.device.resources.write().unwrap();
         let texture_metadata = resources
             .textures
-            .remove(texture.data())
-            .ok_or("Unable to find texture for destruction")?;
+            .get_mut(texture.data())
+            .and_then(Option::take)
+            .ok_or(types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Texture,
+            })?;
+        drop(resources);
 
-        unsafe {
-            self.device
-                .handles
-                .device
-                .destroy_image_view(texture_metadata.image_view, None);
-            self.device.handles.device.destroy_image(texture_metadata.image, None);
-        }
-
-        // Free memory allocation
-        if let Some(allocation) = texture_metadata.allocation {
-            let mut allocator = self.device.allocator.write().unwrap();
-            allocator.free(allocation)?;
-        }
+        self.device
+            .enqueue_destruction(Some(texture.data()), DeferredResource::Texture(texture_metadata));
 
         Ok(())
     }
@@ -562,7 +609,7 @@ impl ResourceManager for VulkanResourceManager {
     fn create_semaphore(
         &mut self,
         semaphore_desc: &types::SemaphoreDesc,
-    ) -> Result<types::Handle<types::Semaphore>, Box<dyn Error>> {
+    ) -> Result<types::Handle<types::Semaphore>, types::ResourceError> {
         let mut timeline_info = vk::SemaphoreTypeCreateInfo::default()
             .semaphore_type(vk::SemaphoreType::TIMELINE)
             .initial_value(semaphore_desc.initial_value);
@@ -571,10 +618,10 @@ impl ResourceManager for VulkanResourceManager {
         let semaphore = unsafe { self.device.handles.device.create_semaphore(&semaphore_info, None)? };
 
         let mut resources = self.device.resources.write().unwrap();
-        let key = resources.semaphores.insert(SemaphoreMetadata {
+        let key = resources.semaphores.insert(Some(SemaphoreMetadata {
             semaphore,
-            _debug_name: semaphore_desc.debug_name.clone(),
-        });
+            _debug_name: semaphore_desc.debug_name.map(str::to_owned),
+        }));
 
         Ok(types::Handle::new(key))
     }
@@ -582,19 +629,19 @@ impl ResourceManager for VulkanResourceManager {
     fn destroy_semaphore(
         &mut self,
         semaphore: types::Handle<types::Semaphore>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::ResourceError> {
         let mut resources = self.device.resources.write().unwrap();
         let semaphore_metadata = resources
             .semaphores
-            .remove(semaphore.data())
-            .ok_or("Unable to find semaphore for destruction")?;
+            .get_mut(semaphore.data())
+            .and_then(Option::take)
+            .ok_or(types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Semaphore,
+            })?;
+        drop(resources);
 
-        unsafe {
-            self.device
-                .handles
-                .device
-                .destroy_semaphore(semaphore_metadata.semaphore, None);
-        }
+        self.device
+            .enqueue_destruction(Some(semaphore.data()), DeferredResource::Semaphore(semaphore_metadata));
 
         Ok(())
     }
@@ -602,9 +649,9 @@ impl ResourceManager for VulkanResourceManager {
     fn copy_slice_to_buffer<'a, T: Copy>(
         &self,
         copy_desc: types::SliceToBufferCopyDesc<'a, T>,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), types::ResourceError> {
         let resources = self.device.resources.read().unwrap();
-        if let Some(buffer_metadata) = resources.buffers.get(copy_desc.buffer.data()) {
+        if let Some(buffer_metadata) = resources.buffers.get(copy_desc.buffer.data()).and_then(Option::as_ref) {
             let result = buffer_metadata
                 .allocation
                 .mapped_slab()
@@ -612,11 +659,13 @@ impl ResourceManager for VulkanResourceManager {
 
             match result {
                 Some(Ok(_)) => Ok(()),
-                Some(Err(_)) => Err("Buffer copy failed".into()),
-                None => Err("Buffer is not mappable".into()),
+                Some(Err(_)) => Err(types::ResourceError::BufferCopyFailed),
+                None => Err(types::ResourceError::BufferNotMappable),
             }
         } else {
-            Err("Unable to find buffer for upload".into())
+            Err(types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Buffer,
+            })
         }
     }
 
@@ -627,11 +676,94 @@ impl ResourceManager for VulkanResourceManager {
     fn texture_bindless_index(
         &self,
         texture: types::Handle<types::Texture>,
-    ) -> Result<u32, Box<dyn Error>> {
-        // The bindless index is the slotmap key's index, which corresponds to
-        // where the texture descriptor was written in the descriptor buffer.
-        // KeyData::as_ffi() returns (version << 32) | idx, so we mask to get just the idx.
-        Ok(texture.data().data().as_ffi() as u32)
+    ) -> Result<u32, types::ResourceError> {
+        let resources = self.device.resources.read().unwrap();
+        let texture_metadata = resources.textures.get(texture.data()).and_then(Option::as_ref).ok_or(
+            types::ResourceError::InvalidHandle {
+                kind: types::ResourceKind::Texture,
+            },
+        )?;
+
+        if !texture_metadata.bindless_registered {
+            return Err(types::ResourceError::UnregisteredBindlessResource {
+                kind: types::ResourceKind::Texture,
+            });
+        }
+
+        Ok(bindless_index(texture.data()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn d2_texture_dimension_uses_2d_image_and_view_for_single_row_texture() {
+        let desc = types::TextureDesc {
+            dimension: types::TextureDimension::D2,
+            dimensions: [256, 1, 1],
+            ..Default::default()
+        };
+
+        let (image_type, view_type) = texture_image_types(&desc);
+
+        assert_eq!(image_type, vk::ImageType::TYPE_2D);
+        assert_eq!(view_type, vk::ImageViewType::TYPE_2D);
+    }
+
+    #[test]
+    #[should_panic(expected = "TextureDimension::D1 requires height == 1 and depth == 1")]
+    fn d1_texture_dimension_rejects_non_1d_dimensions() {
+        let desc = types::TextureDesc {
+            dimension: types::TextureDimension::D1,
+            dimensions: [16, 16, 1],
+            ..Default::default()
+        };
+
+        let _ = texture_image_types(&desc);
+    }
+
+    #[test]
+    #[should_panic(expected = "TextureDimension::D2 requires depth == 1")]
+    fn d2_texture_dimension_rejects_depth_greater_than_one() {
+        let desc = types::TextureDesc {
+            dimension: types::TextureDimension::D2,
+            dimensions: [16, 16, 4],
+            ..Default::default()
+        };
+
+        let _ = texture_image_types(&desc);
+    }
+
+    #[test]
+    fn sampled_only_textures_register_sampled_descriptor_with_read_only_layout() {
+        let registration = texture_bindless_registration(types::ImageUsage::Sampled);
+
+        assert_eq!(
+            registration.sampled_layout,
+            Some(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+        );
+        assert_eq!(registration.storage_layout, None);
+    }
+
+    #[test]
+    fn storage_textures_register_storage_descriptor_and_sampled_general_when_needed() {
+        let storage_only = texture_bindless_registration(types::ImageUsage::Storage);
+        let sampled_storage = texture_bindless_registration(types::ImageUsage::Sampled | types::ImageUsage::Storage);
+
+        assert_eq!(storage_only.sampled_layout, None);
+        assert_eq!(storage_only.storage_layout, Some(vk::ImageLayout::GENERAL));
+        assert_eq!(sampled_storage.sampled_layout, Some(vk::ImageLayout::GENERAL));
+        assert_eq!(sampled_storage.storage_layout, Some(vk::ImageLayout::GENERAL));
+    }
+
+    #[test]
+    fn attachment_only_textures_are_not_bindless_registered() {
+        let registration = texture_bindless_registration(types::ImageUsage::ColorAttachment);
+
+        assert_eq!(registration.sampled_layout, None);
+        assert_eq!(registration.storage_layout, None);
     }
 }
 
@@ -639,17 +771,17 @@ impl VulkanResourceManager {
     fn create_compute_pipeline(
         &mut self,
         pipeline_desc: &types::ShaderDesc,
-    ) -> Result<types::Handle<types::Shader>, Box<dyn Error>> {
+    ) -> Result<types::Handle<types::Shader>, types::ResourceError> {
         let compute_entry = pipeline_desc
             .stages
             .iter()
             .find(|stage| stage.stage == types::ShaderStage::Compute)
-            .ok_or("Compute pipeline missing compute shader")?;
+            .ok_or(types::ResourceError::MissingComputeShader)?;
 
         let mut spv = Cursor::new(&compute_entry.byte_code);
         let code = read_spv(&mut spv)?;
         let shader_info = vk::ShaderModuleCreateInfo::default().code(&code);
-        let entry_point_name = CString::new(compute_entry.entry_point.clone())?;
+        let entry_point_name = CString::new(compute_entry.entry_point)?;
         let shader_module = unsafe { self.device.handles.device.create_shader_module(&shader_info, None)? };
 
         let shader_stage_create_info = vk::PipelineShaderStageCreateInfo {
@@ -669,144 +801,19 @@ impl VulkanResourceManager {
                 .handles
                 .device
                 .create_compute_pipelines(vk::PipelineCache::null(), &[compute_pipeline_create_info], None)
-                .map_err(|e| format!("Unable to create compute pipeline: {:?}", e))?
+                .map_err(|(_, source)| types::ResourceError::ShaderCreation { source })?
         };
 
         let compute_pipeline = compute_pipelines[0];
 
         // Create handle with pipeline as primary, pipeline_layout as secondary
         let mut resources = self.device.resources.write().unwrap();
-        let key = resources.shaders.insert(ShaderMetadata {
+        let key = resources.shaders.insert(Some(ShaderMetadata {
             pipeline: compute_pipeline,
             shader_modules: vec![shader_module],
-            _debug_name: None, // TODO: Add debug name parameter to compute pipeline
-        });
+            _debug_name: pipeline_desc.debug_name.map(str::to_owned),
+        }));
 
         Ok(types::Handle::new(key))
     }
 }
-
-/*
-impl ResourceManagerShared {
-    #[allow(dead_code)]
-    fn _create_temp_buffer(
-        &mut self,
-        _bytes: u32,
-    ) -> Result<temp_allocator::TempBuffer, Box<dyn Error>> {
-        todo!()
-        let block_size = self.temp_allocators[1].block_size as u64;
-        self.temp_allocators[1].allocate(
-            bytes,
-            256,
-            || {
-                let buffer_create_info = vk::BufferCreateInfo::builder()
-                    .size(block_size)
-                    .usage(types::BufferUsage::TransferSrc.into())
-                    .sharing_mode(vk::SharingMode::EXCLUSIVE);
-
-                let buffer = unsafe {
-                    self.device.create_buffer(&buffer_create_info, None)?
-                };
-
-                let allocation = self.device.allocator.allocate(allocate::AllocationCreateDesc {
-                    name:     &"Monarch Temp Buffer",
-                    location: types::MemoryLocation::CpuToGpu.into(),
-                    layout:   allocate::MemoryLayout::Linear,
-                    scheme:   allocate::AllocationScheme::ManagedBuffer(buffer),
-                })?;
-
-                unsafe {
-                    self.device.bind_buffer_memory(
-                        buffer,
-                        allocation.memory().device_memory,
-                        allocation.offset() as _,
-                    )?
-                };
-
-                let size      = allocation.size() as u64;
-                let vk_buffer = VkBuffer { buffer, allocation: Some(allocation), size };
-                let data      = vk_buffer.allocation.as_ref().unwrap().mapped_slab().ok_or("Buffer is not mappable")?;
-                let key       = self.resources.write().unwrap().buffers.insert(vk_buffer);
-
-                Ok(temp_allocator::MemoryBlock {
-                    buffer: types::Handle::new(key),
-                    data,
-                })
-            },
-        )
-    }
-        */
-
-/*
-    fn upload_texture(
-        &mut self,
-        upload_desc: &types::TextureUploadDesc,
-    ) -> Result<(), Box<dyn Error>> {
-        // Access texture metadata for any operations needed
-        let _texture_metadata = self.dispatcher.device.resources.textures
-            .get(&(upload_desc.texture.data() as [u64; 2])[0])
-            .ok_or("Unable to find texture for upload")?;
-
-        /*
-        let staging_buffer = self.create_buffer(&types::BufferDesc {
-            _debug_name: Some("Staging Buffer".into()),
-            size:       upload_desc.data.len() as _,
-            usage:      types::BufferUsage::TransferSrc,
-            location:   types::MemoryLocation::CpuToGpu,
-        })?;
-
-        let staging_buffer = resources.buffers.get(staging_buffer.key).unwrap();
-
-        if let Some(staging_ptr) = staging_buffer.allocation.as_ref().and_then(|alloc| alloc.mapped_ptr()) {
-            unsafe {
-                std::ptr::copy_nonoverlapping(
-                    data.as_ptr(),
-                    staging_ptr.as_ptr(),
-                    data.len(),
-                );
-            }
-        } else {
-            return Err("Buffer is not mappable".into());
-        }
-        */
-
-        //let mut command_buffer = self.begin_single_time_commands()?;
-
-        let mut barrier = vk::ImageMemoryBarrier::default()
-            .image(texture.image)
-            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-            .subresource_range(vk::ImageSubresourceRange {
-                aspect_mask: vk::ImageAspectFlags::COLOR,
-                base_mip_level: 0,
-                level_count: 1,
-                base_array_layer: 0,
-                layer_count: 1,
-            });
-
-        barrier = barrier
-            .src_access_mask(vk::AccessFlags::empty())
-            .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)
-            .old_layout(vk::ImageLayout::UNDEFINED)
-            .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL);
-
-        unsafe {
-            self.dispatcher.device.device.cmd_pipeline_barrier(
-                command_buffer,
-                vk::PipelineStageFlags::TOP_OF_PIPE,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[barrier.build()],
-            );
-        }
-
-        let mut region = vk::BufferImageCopy::default()
-            .buffer_offset(0)
-            .buffer_row_length(0)
-            .buffer_image_height(0)
-            .image_subresource(vk::ImageSub);
-    }
-}
-    */

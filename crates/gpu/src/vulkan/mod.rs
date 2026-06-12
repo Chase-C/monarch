@@ -1,17 +1,16 @@
-use std::error::Error;
-
-use crate::{Api, types::InstanceCreateDesc};
+use crate::{
+    Api,
+    types::{InstanceCreateDesc, InstanceError},
+};
 
 pub mod allocate;
 pub mod command_buffer;
 pub mod conversion;
 pub mod descriptor_buffer;
-//pub mod device;
 pub mod dispatcher;
 pub mod instance;
 pub mod metadata;
 pub mod pass_renderer;
-//pub mod registry;
 pub mod resource_manager;
 pub mod surface;
 pub mod swapchain;
@@ -27,7 +26,7 @@ impl Api for VulkanApi {
     type Dispatcher = dispatcher::VulkanDispatcher;
     type CommandBuffer = command_buffer::VulkanCommandBuffer;
 
-    fn initialize(create_desc: InstanceCreateDesc) -> Result<Self::Instance, Box<dyn Error>> {
+    fn initialize(create_desc: InstanceCreateDesc) -> Result<Self::Instance, InstanceError> {
         instance::VulkanInstance::initialize(create_desc)
     }
 }

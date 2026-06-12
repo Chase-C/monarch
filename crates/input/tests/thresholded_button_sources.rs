@@ -1,9 +1,9 @@
 use std::time::Duration;
 
 use monarch_input::{
-    Axis, AxisSource1D, AxisSource2D, GamepadAxisKind, GamepadId, GamepadStick, GamepadTrigger,
-    Hysteresis, InputActions, InputEvent, InputEventKind, InputMap, InputState, KeyCode, Phase,
-    SustainedButtonInput, key as key_input, trigger as trigger_input,
+    Axis, AxisSource1D, AxisSource2D, GamepadAxisKind, GamepadId, GamepadStick, GamepadTrigger, Hysteresis,
+    InputActions, InputEvent, InputEventKind, InputMap, InputState, KeyCode, Phase, SustainedButtonInput,
+    key as key_input, trigger as trigger_input,
 };
 
 #[derive(Copy, Clone, InputActions)]
@@ -244,10 +244,12 @@ fn hysteresis_constructor_exposes_valid_thresholds_and_rejects_invalid_values() 
 fn thresholded_button_binding_updates_even_when_earlier_binding_keeps_action_active() {
     let mut raw = InputState::new();
     let mut map = InputMap::<Action>::new(|m| {
-        m.fire().bind(key_input(KeyCode::Space)).bind(SustainedButtonInput::threshold(
-            GamepadTrigger::Right,
-            Hysteresis::new(0.5, 0.4),
-        ));
+        m.fire()
+            .bind(key_input(KeyCode::Space))
+            .bind(SustainedButtonInput::threshold(
+                GamepadTrigger::Right,
+                Hysteresis::new(0.5, 0.4),
+            ));
     });
 
     handle(&mut raw, &mut map, key(KeyCode::Space, true));
