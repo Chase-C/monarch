@@ -1,0 +1,12 @@
+[package]
+name = "foliage-prototype"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+monarch-gpu = { workspace = true }
+winit = "0.30.5"
+glam = "0.27.0"
+env_logger = "0.10.0"
+log = "0.4.17"
+raw-window-handle = "0.6.2"

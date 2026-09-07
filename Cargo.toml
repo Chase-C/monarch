@@ -29,11 +29,13 @@ members = [
   "crates/rendering/macros",
   "crates/assets",
   "crates/genindex",
-  "sandbox/sponza",
   "crates/app",
   "crates/input",
   "crates/input/macros",
   "crates/audio",
+  "sandbox/sponza",
+  "sandbox/foliage",
+  "sandbox/terrain",
 ]
 
 [profile.dev.package."*"]

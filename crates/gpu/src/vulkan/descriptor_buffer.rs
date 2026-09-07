@@ -10,7 +10,7 @@
 //! - Set 2: Storage images (binding 0, PARTIALLY_BOUND)
 //! - Set 3 (optional): Acceleration structures (binding 0, PARTIALLY_BOUND)
 
-use ash::vk;
+use ash::vk::{self, TaggedStructure as _};
 use presser::Slab;
 use std::sync::{Arc, RwLock};
 
@@ -374,7 +374,7 @@ impl DescriptorBufferProperties {
         enable_acceleration_structures: bool,
     ) -> Result<Self, ResourceError> {
         let mut props = vk::PhysicalDeviceDescriptorBufferPropertiesEXT::default();
-        let mut props2 = vk::PhysicalDeviceProperties2::default().push_next(&mut props);
+        let mut props2 = vk::PhysicalDeviceProperties2::default().push(&mut props);
         unsafe { instance.get_physical_device_properties2(physical_device, &mut props2) };
 
         const MAX_SAMPLERS: u32 = 2048;
@@ -401,7 +401,7 @@ impl DescriptorBufferProperties {
             let layout_info = vk::DescriptorSetLayoutCreateInfo::default()
                 .bindings(&bindings)
                 .flags(vk::DescriptorSetLayoutCreateFlags::DESCRIPTOR_BUFFER_EXT)
-                .push_next(&mut flags_info);
+                .push(&mut flags_info);
 
             unsafe { device.create_descriptor_set_layout(&layout_info, None)? }
         };
@@ -420,7 +420,7 @@ impl DescriptorBufferProperties {
             let layout_info = vk::DescriptorSetLayoutCreateInfo::default()
                 .bindings(&bindings)
                 .flags(vk::DescriptorSetLayoutCreateFlags::DESCRIPTOR_BUFFER_EXT)
-                .push_next(&mut flags_info);
+                .push(&mut flags_info);
 
             unsafe { device.create_descriptor_set_layout(&layout_info, None)? }
         };
@@ -439,7 +439,7 @@ impl DescriptorBufferProperties {
             let layout_info = vk::DescriptorSetLayoutCreateInfo::default()
                 .bindings(&bindings)
                 .flags(vk::DescriptorSetLayoutCreateFlags::DESCRIPTOR_BUFFER_EXT)
-                .push_next(&mut flags_info);
+                .push(&mut flags_info);
 
             unsafe { device.create_descriptor_set_layout(&layout_info, None)? }
         };
@@ -458,7 +458,7 @@ impl DescriptorBufferProperties {
             let layout_info = vk::DescriptorSetLayoutCreateInfo::default()
                 .bindings(&bindings)
                 .flags(vk::DescriptorSetLayoutCreateFlags::DESCRIPTOR_BUFFER_EXT)
-                .push_next(&mut flags_info);
+                .push(&mut flags_info);
 
             Some(unsafe { device.create_descriptor_set_layout(&layout_info, None)? })
         } else {

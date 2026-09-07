@@ -1,0 +1,77 @@
+#version 460
+#extension GL_EXT_mesh_shader : require
+#extension GL_GOOGLE_include_directive : require
+
+#include "foliage_common.glsl"
+
+layout(local_size_x = 32) in;
+
+layout(push_constant, scalar) uniform Scene {
+    mat4 view_projection;
+    vec4 eye_time;
+    vec4 forward_aspect;
+    vec4 right_kind;
+    layout(offset = 112) WorkBuffer work;
+    layout(offset = 120) CatalogueHeader catalogue;
+} scene;
+
+taskPayloadSharedEXT TaskPayload payload;
+shared uint accepted[MAX_CANDIDATES];
+
+void main() {
+    uint lane = gl_LocalInvocationIndex;
+    uint work_index = gl_WorkGroupID.x;
+    WorkRecord work = scene.work.items[work_index];
+    uint count = min(work.control.x, MAX_CANDIDATES);
+    uint candidate = work.meta.z + lane;
+
+    bool keep = lane < count && candidate_accepted(work, candidate);
+    if (keep && (uint(scene.right_kind.w) & 8u) == 0u) {
+        SpeciesBuffer species_records = scene.catalogue.species;
+        SpeciesRecord species = species_records.items[work.meta.w];
+        PlantParameters plant = reconstruct_plant(work, species, candidate);
+        keep = !plant_outside_fine_cull(scene.view_projection, scene.eye_time.xyz, species, plant);
+    }
+    accepted[lane] = keep ? 1u : 0u;
+    barrier();
+
+    if (lane == 0u) {
+        payload.work_index = work_index;
+        payload.plant_count = 0u;
+        payload.group_count = 0u;
+
+        SpeciesBuffer species_records = scene.catalogue.species;
+        TemplateBuffer template_records = scene.catalogue.templates;
+        SpeciesRecord species = species_records.items[work.meta.w];
+        uint tier = min(work.control.y, 2u);
+        TemplateRecord geometry = template_records.items[species.templates[tier]];
+        uint vertex_count = geometry.range.y;
+        uint triangle_count = geometry.range.w;
+
+        // Stable lane-order compaction and inspectable greedy output packing.
+        // CPU catalogue tests guarantee an individual template fits a meshlet.
+        if (vertex_count <= MAX_VERTICES && triangle_count <= MAX_TRIANGLES) {
+            for (uint source = 0u; source < count; ++source) {
+                if (accepted[source] == 0u) continue;
+                uint contribution = payload.plant_count++;
+                payload.candidate[contribution] = work.meta.z + source;
+
+                uint group_index = payload.group_count;
+                if (group_index == 0u
+                    || payload.groups[group_index - 1u].z + vertex_count > MAX_VERTICES
+                    || payload.groups[group_index - 1u].w + triangle_count > MAX_TRIANGLES) {
+                    payload.groups[group_index] = uvec4(contribution, 0u, 0u, 0u);
+                    payload.group_count = ++group_index;
+                }
+                group_index--;
+                payload.vertex_offset[contribution] = payload.groups[group_index].z;
+                payload.primitive_offset[contribution] = payload.groups[group_index].w;
+                payload.groups[group_index].y++;
+                payload.groups[group_index].z += vertex_count;
+                payload.groups[group_index].w += triangle_count;
+            }
+        }
+    }
+    barrier();
+    EmitMeshTasksEXT(payload.group_count, 1u, 1u);
+}

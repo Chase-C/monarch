@@ -62,6 +62,8 @@ pub enum ResourceError {
 
 #[derive(Debug, Error)]
 pub enum RecordError {
+    #[error("this queue does not support GPU timestamps")]
+    TimestampsUnsupported,
     #[error("invalid or stale {kind} handle")]
     InvalidHandle { kind: ResourceKind },
     #[error("mesh shader drawing requires VK_EXT_mesh_shader")]

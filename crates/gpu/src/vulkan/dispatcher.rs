@@ -17,6 +17,17 @@ use super::{
     metadata::SemaphoreMetadata,
 };
 
+fn timestamp_duration(
+    ticks: [u64; 2],
+    valid_bits: u32,
+    period: f32,
+) -> std::time::Duration {
+    assert!((1..=64).contains(&valid_bits));
+    let mask = u64::MAX >> (64 - valid_bits);
+    let elapsed = ticks[1].wrapping_sub(ticks[0]) & mask;
+    std::time::Duration::from_secs_f64(elapsed as f64 * f64::from(period) * 1e-9)
+}
+
 #[derive(Clone)]
 pub struct VulkanDispatcher {
     pub(crate) shared: Arc<DispatcherShared>,
@@ -33,6 +44,8 @@ pub(crate) const FRAMES_IN_FLIGHT: usize = 2;
 pub(crate) struct CommandPoolEntry {
     pub(crate) command_pool: vk::CommandPool,
     pub(crate) command_buffer: vk::CommandBuffer,
+    pub(crate) timestamps: Option<vk::QueryPool>,
+    pub(crate) timed_frame: Option<u64>,
 }
 
 pub(crate) struct FrameSlot {
@@ -80,6 +93,9 @@ pub(crate) struct DispatcherShared {
     pub(crate) family_index: u32,
     pub(crate) _queue_index: u32,
     pub(crate) frame_slots: [FrameSlot; FRAMES_IN_FLIGHT],
+    pub(crate) timestamp_valid_bits: u32,
+    pub(crate) timestamp_period: f32,
+    pub(crate) latest_timing: Mutex<Option<types::GpuTiming>>,
 }
 
 impl DispatcherShared {
@@ -122,7 +138,37 @@ impl DispatcherShared {
         Ok(CommandPoolEntry {
             command_pool,
             command_buffer,
+            timestamps: None,
+            timed_frame: None,
         })
+    }
+
+    // The caller has observed completion on the dispatcher timeline before reading.
+    fn collect_timing(
+        &self,
+        pool: &mut CommandPoolEntry,
+    ) -> Result<(), vk::Result> {
+        if let Some(frame) = pool.timed_frame {
+            let mut ticks = [0u64; 2];
+            unsafe {
+                self.device.handles.device.get_query_pool_results(
+                    pool.timestamps.expect("timed recording has a query pool"),
+                    0,
+                    &mut ticks,
+                    vk::QueryResultFlags::TYPE_64,
+                )?;
+            }
+            let sample = types::GpuTiming {
+                frame,
+                duration: timestamp_duration(ticks, self.timestamp_valid_bits, self.timestamp_period),
+            };
+            let mut latest = self.latest_timing.lock().expect("GPU timing lock poisoned");
+            if latest.as_ref().is_none_or(|previous| previous.frame <= frame) {
+                *latest = Some(sample);
+            }
+            pool.timed_frame = None;
+        }
+        Ok(())
     }
 
     pub(crate) fn present_abandoned_swapchain(
@@ -272,13 +318,17 @@ impl Dispatcher for VulkanDispatcher {
                 }
             }
 
-            let pool = self.shared.frame_slots[frame_slot]
+            let mut pool = self.shared.frame_slots[frame_slot]
                 .free_pools
                 .lock()
                 .expect("command pool freelist poisoned")
                 .pop()
                 .map(Ok)
                 .unwrap_or_else(|| self.shared.create_pool())?;
+            if let Err(error) = self.shared.collect_timing(&mut pool) {
+                self.shared.return_pool(frame_slot, pool);
+                return Err(error.into());
+            }
             (frame_number, frame_slot, pool)
         };
 
@@ -352,6 +402,7 @@ impl Dispatcher for VulkanDispatcher {
             swapchain_opt: None,
             pending_timeline: Some((self.shared.timeline, frame_number)),
             swapchain_bound: false,
+            timing_enabled: false,
         })
     }
 
@@ -454,6 +505,14 @@ impl Dispatcher for VulkanDispatcher {
             let submit_result = (|| -> Result<(), vk::Result> {
                 unsafe {
                     for command_buffer in command_buffers.iter() {
+                        if command_buffer.timing_enabled {
+                            self.shared.device.handles.device.cmd_write_timestamp2(
+                                command_buffer.command_buffer(),
+                                vk::PipelineStageFlags2::ALL_COMMANDS,
+                                command_buffer.pool.as_ref().unwrap().timestamps.unwrap(),
+                                1,
+                            );
+                        }
                         self.shared
                             .device
                             .handles
@@ -470,6 +529,12 @@ impl Dispatcher for VulkanDispatcher {
             })();
             if let Err(err) = submit_result {
                 return Err(types::SubmitError::Vulkan(err));
+            }
+
+            for command_buffer in &mut command_buffers {
+                if command_buffer.timing_enabled {
+                    command_buffer.pool.as_mut().expect("live command pool").timed_frame = Some(frame_number);
+                }
             }
 
             let swapchain_index = command_buffers.iter().position(|cmd| cmd.swapchain_opt.is_some());
@@ -521,6 +586,31 @@ impl Dispatcher for VulkanDispatcher {
 
             swapchain_result.map_err(types::SubmitError::Swapchain)
         }
+    }
+
+    fn take_gpu_timing(&self) -> Result<Option<types::GpuTiming>, types::SubmitError> {
+        let _queue_guard = self.shared.queue_lock.lock().expect("queue lock poisoned");
+        let completed = unsafe {
+            self.shared
+                .device
+                .handles
+                .device
+                .get_semaphore_counter_value(self.shared.timeline)?
+        };
+        for slot in &self.shared.frame_slots {
+            let mut pools = slot.free_pools.lock().expect("command pool freelist poisoned");
+            for pool in pools.iter_mut() {
+                if pool.timed_frame.is_some_and(|frame| frame <= completed) {
+                    self.shared.collect_timing(pool)?;
+                }
+            }
+        }
+        Ok(self
+            .shared
+            .latest_timing
+            .lock()
+            .expect("GPU timing lock poisoned")
+            .take())
     }
 
     fn tag(&self) -> types::DispatcherTag {
@@ -598,6 +688,9 @@ impl Drop for DispatcherShared {
                 .drain(..)
             {
                 unsafe {
+                    if let Some(queries) = pool.timestamps {
+                        self.device.handles.device.destroy_query_pool(queries, None);
+                    }
                     self.device.handles.device.destroy_command_pool(pool.command_pool, None);
                 }
             }
@@ -623,6 +716,103 @@ mod tests {
     };
     use crate::vulkan::VulkanApi;
     use crate::{Api, CommandBuffer, Dispatcher, Instance, ResourceManager};
+
+    #[test]
+    fn gpu_timestamp_duration_handles_period_and_wrap() {
+        use std::time::Duration;
+        assert_eq!(
+            super::timestamp_duration([100, 300], 64, 2.5),
+            Duration::from_nanos(500)
+        );
+        assert_eq!(super::timestamp_duration([250, 5], 8, 1.0), Duration::from_nanos(11));
+        assert_eq!(
+            super::timestamp_duration([u64::MAX - 2, 3], 64, 1.0),
+            Duration::from_nanos(6)
+        );
+        assert_eq!(
+            super::timestamp_duration([0xff00, 0xaa0a], 8, 1.0),
+            Duration::from_nanos(10)
+        );
+    }
+
+    #[test]
+    #[ignore = "requires a Vulkan device"]
+    fn gpu_timing_reuses_queries_and_ignores_abandoned_recordings() {
+        let instance = VulkanApi::initialize(InstanceCreateDesc {
+            application_name: "gpu_timing_test",
+            enable_validation: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let devices = instance.enumerate_devices(None).unwrap();
+        let selected = devices.first().expect("No suitable GPU");
+        let resources = instance
+            .create_device(DeviceCreateDesc {
+                device_id: selected.device_id,
+                dispatcher_descs: &[DispatcherDesc {
+                    capabilities: DispatchCapabilities::Graphics,
+                    ..Default::default()
+                }],
+                queue_families: Some(&selected.queue_families),
+                ..Default::default()
+            })
+            .unwrap();
+        let dispatcher = &resources.dispatchers[0];
+        assert!(dispatcher.take_gpu_timing().unwrap().is_none());
+        let mut first_queries = None;
+        for frame in 1..=5 {
+            let mut commands = dispatcher.begin_command_buffer().unwrap();
+            commands.begin_gpu_timing().unwrap();
+            let queries = commands.pool.as_ref().unwrap().timestamps.unwrap();
+            if frame == 1 {
+                first_queries = Some(queries);
+            }
+            if frame == 3 {
+                assert_eq!(first_queries, Some(queries));
+            }
+            // Unsubmitted queries must not be read, even when their pool already
+            // contains available results from an earlier recording.
+            assert!(dispatcher.take_gpu_timing().unwrap().is_none());
+            if frame == 4 {
+                drop(commands);
+                assert!(dispatcher.take_gpu_timing().unwrap().is_none());
+                continue;
+            }
+            dispatcher.submit_command_buffer(commands).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            let sample = loop {
+                if let Some(sample) = dispatcher.take_gpu_timing().unwrap() {
+                    break sample;
+                }
+                assert!(std::time::Instant::now() < deadline, "GPU timing never completed");
+                std::thread::yield_now();
+            };
+            assert_eq!(sample.frame, frame);
+            assert!(dispatcher.take_gpu_timing().unwrap().is_none());
+        }
+        let commands = dispatcher.begin_command_buffer().unwrap();
+        dispatcher.submit_command_buffer(commands).unwrap();
+        assert!(dispatcher.take_gpu_timing().unwrap().is_none());
+
+        // Let pool recycling collect results without explicit polling. Storage
+        // stays bounded and the eventual poll returns only the newest frame.
+        for _ in 0..5 {
+            let mut commands = dispatcher.begin_command_buffer().unwrap();
+            commands.begin_gpu_timing().unwrap();
+            dispatcher.submit_command_buffer(commands).unwrap();
+        }
+        unsafe {
+            dispatcher
+                .shared
+                .device
+                .handles
+                .device
+                .queue_wait_idle(dispatcher.shared.queue)
+                .unwrap();
+        }
+        assert_eq!(dispatcher.take_gpu_timing().unwrap().unwrap().frame, 11);
+        assert!(dispatcher.take_gpu_timing().unwrap().is_none());
+    }
 
     /// GPU-gated: requires a Vulkan device. Run with
     /// `cargo test -p monarch-gpu parallel_primary_command_buffers_submit_as_one_batch -- --ignored`.

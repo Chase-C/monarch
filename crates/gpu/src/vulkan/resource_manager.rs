@@ -1,4 +1,7 @@
-use ash::{util::read_spv, vk};
+use ash::{
+    util::read_spv,
+    vk::{self, TaggedStructure as _},
+};
 use slotmap::{DefaultKey, Key};
 use std::{ffi::CString, io::Cursor, sync::Arc};
 
@@ -279,7 +282,7 @@ impl ResourceManager for VulkanResourceManager {
             .color_blend_state(&color_blend_state)
             .dynamic_state(&dynamic_state_info)
             .layout(self.device.handles.pipeline_layout)
-            .push_next(&mut rendering_create_info);
+            .push(&mut rendering_create_info);
 
         let graphics_pipelines = unsafe {
             self.device
@@ -614,7 +617,7 @@ impl ResourceManager for VulkanResourceManager {
             .semaphore_type(vk::SemaphoreType::TIMELINE)
             .initial_value(semaphore_desc.initial_value);
 
-        let semaphore_info = vk::SemaphoreCreateInfo::default().push_next(&mut timeline_info);
+        let semaphore_info = vk::SemaphoreCreateInfo::default().push(&mut timeline_info);
         let semaphore = unsafe { self.device.handles.device.create_semaphore(&semaphore_info, None)? };
 
         let mut resources = self.device.resources.write().unwrap();

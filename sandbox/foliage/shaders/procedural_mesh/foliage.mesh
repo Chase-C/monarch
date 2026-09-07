@@ -1,0 +1,139 @@
+#version 460
+#extension GL_EXT_mesh_shader : require
+#extension GL_GOOGLE_include_directive : require
+
+#include "foliage_common.glsl"
+
+layout(local_size_x = 32) in;
+// The declared 256/256 limits trade mesh workgroup resources for denser
+// multi-plant batches; they are the Vulkan EXT guaranteed minima, not tuned optima.
+layout(triangles, max_vertices = 256, max_primitives = 256) out;
+
+layout(push_constant, scalar) uniform Scene {
+    mat4 view_projection;
+    vec4 eye_time;
+    vec4 forward_aspect;
+    vec4 right_kind;
+    layout(offset = 112) WorkBuffer work;
+    layout(offset = 120) CatalogueHeader catalogue;
+} scene;
+
+#ifdef DIRECT_MESH
+shared TaskPayload payload;
+shared uint direct_accepted[MAX_CANDIDATES];
+#else
+taskPayloadSharedEXT TaskPayload payload;
+#endif
+
+layout(location = 0) out vec3 world[];
+layout(location = 1) out vec3 normal[];
+layout(location = 2) out vec3 tint[];
+layout(location = 3) out float blade_height[];
+
+#ifdef DIRECT_MESH
+void prepare_direct_payload() {
+    uint lane = gl_LocalInvocationIndex;
+    uint work_index = gl_WorkGroupID.x;
+    WorkRecord work = scene.work.items[work_index];
+    uint count = min(work.control.x, MAX_CANDIDATES);
+    uint candidate = work.meta.z + lane;
+    bool keep = lane < count && candidate_accepted(work, candidate);
+    if (keep && (uint(scene.right_kind.w) & 8u) == 0u) {
+        SpeciesBuffer species_records = scene.catalogue.species;
+        SpeciesRecord species = species_records.items[work.meta.w];
+        PlantParameters plant = reconstruct_plant(work, species, candidate);
+        keep = !plant_outside_fine_cull(scene.view_projection, scene.eye_time.xyz, species, plant);
+    }
+    direct_accepted[lane] = keep ? 1u : 0u;
+    barrier();
+
+    if (lane == 0u) {
+        SpeciesBuffer species_records = scene.catalogue.species;
+        TemplateBuffer template_records = scene.catalogue.templates;
+        SpeciesRecord species = species_records.items[work.meta.w];
+        TemplateRecord geometry = template_records.items[species.templates[min(work.control.y, 2u)]];
+        payload.work_index = work_index;
+        payload.plant_count = 0u;
+        payload.group_count = 0u;
+        payload.groups[0] = uvec4(0u);
+        for (uint source = 0u; source < count; ++source) {
+            if (direct_accepted[source] == 0u) continue;
+            uvec2 next = payload.groups[0].zw + geometry.range.yw;
+            // Direct comparison dispatches are CPU-split so this should not
+            // truncate. The guard makes malformed work safe in release shaders.
+            if (next.x > MAX_VERTICES || next.y > MAX_TRIANGLES) break;
+            uint contribution = payload.plant_count++;
+            payload.candidate[contribution] = work.meta.z + source;
+            payload.vertex_offset[contribution] = payload.groups[0].z;
+            payload.primitive_offset[contribution] = payload.groups[0].w;
+            payload.groups[0].y++;
+            payload.groups[0].zw = next;
+        }
+        payload.group_count = payload.groups[0].y == 0u ? 0u : 1u;
+    }
+    barrier();
+}
+#endif
+
+void main() {
+#ifdef DIRECT_MESH
+    prepare_direct_payload();
+    uvec4 group = payload.groups[0];
+#else
+    uvec4 group = payload.groups[gl_WorkGroupID.x];
+#endif
+    SetMeshOutputsEXT(group.z, group.w);
+
+    WorkRecord work = scene.work.items[payload.work_index];
+    SpeciesBuffer species_records = scene.catalogue.species;
+    TemplateBuffer template_records = scene.catalogue.templates;
+    VertexBuffer template_vertices = scene.catalogue.vertices;
+    TriangleBuffer template_triangles = scene.catalogue.triangles;
+    SpeciesRecord species = species_records.items[work.meta.w];
+    uint tier = min(work.control.y, 2u);
+    TemplateRecord geometry = template_records.items[species.templates[tier]];
+    uint lane = gl_LocalInvocationIndex;
+
+    // Lanes cooperate over the complete packed vertex range. Contributions are
+    // located from task-produced offsets; no lane owns a persistent plant.
+    for (uint output_vertex = lane; output_vertex < group.z; output_vertex += 32u) {
+        uint owner = group.x;
+        for (uint contribution = group.x; contribution < group.x + group.y; ++contribution) {
+            uint first = payload.vertex_offset[contribution];
+            if (output_vertex >= first && output_vertex < first + geometry.range.y) {
+                owner = contribution;
+                break;
+            }
+        }
+        uint local_vertex = output_vertex - payload.vertex_offset[owner];
+        TemplateVertex vertex = template_vertices.items[geometry.range.x + local_vertex];
+        PlantParameters plant = reconstruct_plant(work, species, payload.candidate[owner]);
+        vec3 position;
+        vec3 normal_value;
+        deform_template_vertex(vertex, plant, species, scene.eye_time.w, position, normal_value);
+        vec3 color_value = natural_tint(species, vertex, plant);
+        if ((uint(scene.right_kind.w) & 1u) != 0u) color_value = debug_color(tier);
+
+        world[output_vertex] = position;
+        normal[output_vertex] = normal_value;
+        tint[output_vertex] = color_value;
+        blade_height[output_vertex] = clamp(vertex.deformation.w, 0.0, 1.0);
+        gl_MeshVerticesEXT[output_vertex].gl_Position = scene.view_projection * vec4(position, 1.0);
+    }
+
+    // Primitive work is independently striped across the same 32 lanes.
+    for (uint output_primitive = lane; output_primitive < group.w; output_primitive += 32u) {
+        uint owner = group.x;
+        for (uint contribution = group.x; contribution < group.x + group.y; ++contribution) {
+            uint first = payload.primitive_offset[contribution];
+            if (output_primitive >= first && output_primitive < first + geometry.range.w) {
+                owner = contribution;
+                break;
+            }
+        }
+        uint local_primitive = output_primitive - payload.primitive_offset[owner];
+        TriangleRecord triangle = template_triangles.items[geometry.range.z + local_primitive];
+        gl_PrimitiveTriangleIndicesEXT[output_primitive] =
+            triangle.indices.xyz + uvec3(payload.vertex_offset[owner]);
+    }
+}

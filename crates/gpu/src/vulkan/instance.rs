@@ -5,7 +5,7 @@ use ash::khr::{
     acceleration_structure, buffer_device_address, deferred_host_operations, dynamic_rendering, surface, swapchain,
     synchronization2, timeline_semaphore,
 };
-use ash::vk;
+use ash::vk::{self, TaggedStructure as _};
 
 use log::{debug, error, trace, warn};
 
@@ -239,7 +239,7 @@ impl VulkanInstance {
                 )
                 .pfn_user_callback(Some(vulkan_debug_callback));
 
-            let loader = debug_utils::Instance::new(&entry, &instance);
+            let loader = debug_utils::Instance::load(&entry, &instance);
             let callback = unsafe { loader.create_debug_utils_messenger(&debug_info, None)? };
             (Some(loader), Some(callback))
         } else {
@@ -326,10 +326,10 @@ impl VulkanInstance {
         let mut synchronization2_features = vk::PhysicalDeviceSynchronization2Features::default();
 
         let mut features2 = vk::PhysicalDeviceFeatures2::default()
-            .push_next(&mut mesh_shader_features)
-            .push_next(&mut buffer_device_address_features)
-            .push_next(&mut dynamic_rendering_features)
-            .push_next(&mut synchronization2_features);
+            .push(&mut mesh_shader_features)
+            .push(&mut buffer_device_address_features)
+            .push(&mut dynamic_rendering_features)
+            .push(&mut synchronization2_features);
 
         unsafe {
             instance.get_physical_device_features2(physical_device, &mut features2);
@@ -381,14 +381,16 @@ impl Instance for VulkanInstance {
         &self,
         window_handle: &W,
     ) -> Result<VulkanSurface, InstanceError> {
+        let surface_factory = ash_window::SurfaceFactory::new(
+            &self.renderer.entry,
+            &self.renderer.instance,
+            window_handle
+                .display_handle()
+                .map_err(InstanceError::WindowHandle)?
+                .as_raw(),
+        )?;
         let surface = unsafe {
-            ash_window::create_surface(
-                &self.renderer.entry,
-                &self.renderer.instance,
-                window_handle
-                    .display_handle()
-                    .map_err(InstanceError::WindowHandle)?
-                    .as_raw(),
+            surface_factory.create_surface(
                 window_handle
                     .window_handle()
                     .map_err(InstanceError::WindowHandle)?
@@ -400,7 +402,7 @@ impl Instance for VulkanInstance {
         Ok(VulkanSurface {
             shared: Arc::new(SurfaceShared {
                 _renderer: Arc::clone(&self.renderer),
-                surface_loader: surface::Instance::new(&self.renderer.entry, &self.renderer.instance),
+                surface_loader: surface::Instance::load(&self.renderer.entry, &self.renderer.instance),
                 surface,
             }),
         })
@@ -425,7 +427,7 @@ impl Instance for VulkanInstance {
 
                 // Check mesh shader support
                 let mut mesh_shader_features = vk::PhysicalDeviceMeshShaderFeaturesEXT::default();
-                let mut features2 = vk::PhysicalDeviceFeatures2::default().push_next(&mut mesh_shader_features);
+                let mut features2 = vk::PhysicalDeviceFeatures2::default().push(&mut mesh_shader_features);
 
                 self.renderer
                     .instance
@@ -765,19 +767,19 @@ impl Instance for VulkanInstance {
             .queue_create_infos(&queue_create_infos)
             .enabled_extension_names(&device_extension_names_raw)
             .enabled_features(&features)
-            .push_next(&mut descriptor_buffer_feature)
-            .push_next(&mut vulkan_11_features)
-            .push_next(&mut vulkan_12_features)
-            .push_next(&mut vulkan_13_features);
+            .push(&mut descriptor_buffer_feature)
+            .push(&mut vulkan_11_features)
+            .push(&mut vulkan_12_features)
+            .push(&mut vulkan_13_features);
 
         // Only add mesh shader features if the extension is enabled
         if enable_mesh_shaders {
-            device_create_info = device_create_info.push_next(&mut mesh_shader_features);
+            device_create_info = device_create_info.push(&mut mesh_shader_features);
         }
 
         // Only add acceleration structure features if the extension is enabled
         if enable_acceleration_structures {
-            device_create_info = device_create_info.push_next(&mut acceleration_structure_feature);
+            device_create_info = device_create_info.push(&mut acceleration_structure_feature);
         }
 
         let device = unsafe {
@@ -795,13 +797,13 @@ impl Instance for VulkanInstance {
 
         // Load mesh shader extension only if it was enabled
         let mesh_shader_ext = if enable_mesh_shaders {
-            Some(mesh_shader::Device::new(&self.renderer.instance, &device))
+            Some(mesh_shader::Device::load(&self.renderer.instance, &device))
         } else {
             None
         };
 
         // Load descriptor buffer extension and query properties
-        let descriptor_buffer_ext = descriptor_buffer::Device::new(&self.renderer.instance, &device);
+        let descriptor_buffer_ext = descriptor_buffer::Device::load(&self.renderer.instance, &device);
         let descriptor_buffer_props = DescriptorBufferProperties::build(
             &self.renderer.instance,
             &device,
@@ -961,7 +963,7 @@ impl Instance for VulkanInstance {
                         .semaphore_type(vk::SemaphoreType::TIMELINE)
                         .initial_value(0);
 
-                    let create_info = vk::SemaphoreCreateInfo::default().push_next(&mut type_info);
+                    let create_info = vk::SemaphoreCreateInfo::default().push(&mut type_info);
                     unsafe { device.create_semaphore(&create_info, None)? }
                 };
 
@@ -991,6 +993,15 @@ impl Instance for VulkanInstance {
                         family_index: slot.queue_family,
                         _queue_index: slot.queue_index,
                         frame_slots: frame_slots.map(|res| res.unwrap()),
+                        timestamp_valid_bits: queue_family_properties[slot.queue_family as usize].timestamp_valid_bits,
+                        timestamp_period: unsafe {
+                            self.renderer
+                                .instance
+                                .get_physical_device_properties(*physical_device)
+                                .limits
+                                .timestamp_period
+                        },
+                        latest_timing: Mutex::new(None),
                     }),
                 })
             })
@@ -1058,7 +1069,8 @@ impl Instance for VulkanInstance {
         )
         .into();
 
-        let swapchain_loader = swapchain::Device::new(&self.renderer.instance, &resource_manager.device.handles.device);
+        let swapchain_loader =
+            swapchain::Device::load(&self.renderer.instance, &resource_manager.device.handles.device);
         let swapchain_builder = vk::SwapchainCreateInfoKHR::default()
             .surface(surface.shared.surface)
             .min_image_count(image_count)

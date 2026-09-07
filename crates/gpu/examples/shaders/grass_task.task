@@ -1,0 +1,71 @@
+#version 450
+#extension GL_EXT_mesh_shader : require
+
+layout(local_size_x = 32) in;
+layout(push_constant) uniform Scene {
+    mat4 view_projection;
+    vec4 eye_time;
+    vec4 forward_aspect;
+    vec4 right_kind;
+    vec4 lod;
+} scene;
+
+struct Patch {
+    uint id;
+    uint segments;
+    uint blades;
+    float density;
+    float morph;
+    float width_scale;
+};
+taskPayloadSharedEXT Patch payload;
+shared uint groups;
+
+bool outside_frustum(vec3 center, vec3 extent) {
+    mat4 rows = transpose(scene.view_projection);
+    vec4 planes[6] = vec4[](rows[3] + rows[0], rows[3] - rows[0],
+                            rows[3] + rows[1], rows[3] - rows[1],
+                            rows[2], rows[3] - rows[2]);
+    for (int i = 0; i < 6; ++i) {
+        if (dot(planes[i], vec4(center, 1)) + dot(abs(planes[i].xyz), extent) < 0.0)
+            return true;
+    }
+    return false;
+}
+
+void main() {
+    if (gl_LocalInvocationIndex == 0u) {
+        payload.id = gl_WorkGroupID.x;
+        vec2 origin = vec2(payload.id % 20u, payload.id / 20u) * 5.0 - 50.0;
+        // Two meters of horizontal padding cover wind and up to 3x ribbon width.
+        vec3 center = vec3(origin.x + 2.5, 1.125, origin.y + 2.5);
+        vec3 extent = vec3(4.5, 2.875, 4.5);
+        vec3 nearest = max(abs(scene.eye_time.xyz - center) - extent, vec3(0));
+        float distance_to_patch = length(nearest);
+        // Lower bound on view depth across the AABB, conservative even off-axis.
+        float depth = dot(center - scene.eye_time.xyz, scene.forward_aspect.xyz)
+                    - dot(abs(scene.forward_aspect.xyz), extent);
+        float pixels = scene.lod.x * 1.55 / max(depth, 0.05);
+        uint tier = pixels >= 32.0 ? 0u : (pixels >= 12.0 ? 1u : 2u);
+        payload.density = mix(0.125, 1.0, smoothstep(8.0, 40.0, pixels));
+        if (scene.lod.y >= 0.0) {
+            tier = uint(scene.lod.y);
+            payload.density = tier == 0u ? 1.0 : (tier == 1u ? 0.5 : 0.125);
+        }
+        // Partial coverage compensation avoids excessively broad distant ribbons.
+        // Compute before distance fading so disappearing grass does not widen.
+        payload.width_scale = min(3.0, inversesqrt(payload.density));
+        if (scene.lod.y < 0.0 && scene.lod.z > 0.5) {
+            payload.density *= 1.0 - smoothstep(100.0, 140.0, distance_to_patch);
+        }
+        payload.morph = tier == 0u ? smoothstep(32.0, 44.0, pixels)
+                      : (tier == 1u ? smoothstep(12.0, 18.0, pixels) : 1.0);
+        if (scene.lod.y >= 0.0) payload.morph = 1.0;
+        payload.segments = tier == 0u ? 7u : (tier == 1u ? 3u : 1u);
+        payload.blades = uint(ceil(256.0 * payload.density));
+        groups = (payload.blades + 7u) / 8u;
+        if (scene.lod.z > 0.5 && outside_frustum(center, extent)) groups = 0u;
+    }
+    barrier();
+    EmitMeshTasksEXT(groups, 1, 1);
+}
