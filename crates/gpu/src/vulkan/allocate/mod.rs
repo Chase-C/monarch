@@ -1,4 +1,4 @@
-use ash::vk;
+use ash::vk::{self, TaggedStructure as _};
 use std::sync::Arc;
 
 use crate::allocate::{
@@ -142,18 +142,18 @@ impl DeviceAllocator for VulkanAllocator {
             let alloc_info = vk::MemoryAllocateInfo::default()
                 .allocation_size(size.into())
                 .memory_type_index(memory_type)
-                .push_next(&mut flags_info);
+                .push(&mut flags_info);
 
             // Flag the memory as dedicated if required.
             let mut dedicated_memory_info = vk::MemoryDedicatedAllocateInfo::default();
             let (dedicated_allocation, alloc_info) = match scheme {
                 AllocationScheme::DedicatedBuffer(buffer) => {
                     dedicated_memory_info = dedicated_memory_info.buffer(*buffer);
-                    (true, alloc_info.push_next(&mut dedicated_memory_info))
+                    (true, alloc_info.push(&mut dedicated_memory_info))
                 },
                 AllocationScheme::DedicatedImage(image) => {
                     dedicated_memory_info = dedicated_memory_info.image(*image);
-                    (true, alloc_info.push_next(&mut dedicated_memory_info))
+                    (true, alloc_info.push(&mut dedicated_memory_info))
                 },
                 _ => (false, alloc_info),
             };

@@ -174,7 +174,7 @@ mod tests {
     fn test_spot_precompute() {
         let desc = SpotLightDesc {
             inner_angle: 0.2618, // ~15 degrees
-            outer_angle: 0.5236, // ~30 degrees
+            outer_angle: std::f32::consts::FRAC_PI_6, // 30 degrees
             ..Default::default()
         };
 

@@ -27,6 +27,7 @@ pub struct VulkanCommandBuffer {
     /// waits keyed on the timeline are not stuck forever.
     pub(crate) pending_timeline: Option<(vk::Semaphore, u64)>,
     pub(crate) swapchain_bound: bool,
+    pub(crate) timing_enabled: bool,
 }
 
 pub(crate) struct SemaphoreData {
@@ -133,6 +134,36 @@ impl CommandBuffer for VulkanCommandBuffer {
         = VulkanPassRenderer<'a>
     where
         Self: 'a;
+
+    fn begin_gpu_timing(&mut self) -> Result<(), types::RecordError> {
+        assert!(!self.timing_enabled, "GPU timing may only begin once per recording");
+        if self.dispatcher.timestamp_valid_bits == 0 {
+            return Err(types::RecordError::TimestampsUnsupported);
+        }
+        let device = &self.dispatcher.device.handles.device;
+        let pool = self.pool.as_mut().expect("live command pool");
+        let queries = match pool.timestamps {
+            Some(queries) => queries,
+            None => {
+                let queries = unsafe {
+                    device.create_query_pool(
+                        &vk::QueryPoolCreateInfo::default()
+                            .query_type(vk::QueryType::TIMESTAMP)
+                            .query_count(2),
+                        None,
+                    )?
+                };
+                pool.timestamps = Some(queries);
+                queries
+            },
+        };
+        unsafe {
+            device.cmd_reset_query_pool(pool.command_buffer, queries, 0, 2);
+            device.cmd_write_timestamp2(pool.command_buffer, vk::PipelineStageFlags2::ALL_COMMANDS, queries, 0);
+        }
+        self.timing_enabled = true;
+        Ok(())
+    }
 
     fn begin_rendering(
         &mut self,

@@ -5,6 +5,13 @@ use crate::types::{
     resources::{Buffer, Handle, Semaphore, Shader, Texture},
 };
 
+/// Completed GPU interval for one command buffer. Frame numbers are dispatcher-local.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GpuTiming {
+    pub frame: u64,
+    pub duration: std::time::Duration,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct PushData {
     pub bytes: smallvec::SmallVec<[u8; 128]>,

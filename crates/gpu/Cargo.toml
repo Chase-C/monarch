@@ -4,8 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-ash = { version = "0.38.0", features = [ "linked" ] }
-ash-window = "0.13.0"
+ash = { git = "https://github.com/ash-rs/ash.git", rev = "f4c2ca3e4f6b998d5254ad101a32f024d87cdec2", features = [ "linked" ] }
+ash-window = { git = "https://github.com/ash-rs/ash.git", rev = "f4c2ca3e4f6b998d5254ad101a32f024d87cdec2" }
 bitflags = "2.2.1"
 log = "0.4.17"
 presser = "0.3.1"

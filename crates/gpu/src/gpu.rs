@@ -513,6 +513,14 @@ pub trait Dispatcher {
         self.submit(vec![command_buffer])
     }
 
+    /// Poll the latest completed timed command buffer without waiting for the GPU.
+    ///
+    /// Returns each sample at most once. If multiple samples finish between polls,
+    /// only the newest frame is retained. Untimed and abandoned recordings produce
+    /// no sample. For multiple timed buffers in the same frame, which one is
+    /// returned is unspecified. Timing includes GPU stalls, not just active shader execution.
+    fn take_gpu_timing(&self) -> Result<Option<types::GpuTiming>, types::SubmitError>;
+
     /// Get the unique tag identifying this dispatcher.
     ///
     /// # Returns
@@ -532,6 +540,16 @@ pub trait CommandBuffer {
     type PassRenderer<'a>: PassRenderer<A = Self::A>
     where
         Self: 'a;
+
+    /// Start an opt-in GPU measurement ending at command-buffer submission's final
+    /// timestamp (including automatic presentation transitions, but not presentation).
+    /// Call at most once per recording, outside rendering. Timestamp pools are reused.
+    /// Returns `TimestampsUnsupported` when this queue cannot write timestamps.
+    /// Intervals must be shorter than the queue's timestamp counter wrap period.
+    ///
+    /// # Panics
+    /// Panics if timing has already begun on this recording.
+    fn begin_gpu_timing(&mut self) -> Result<(), types::RecordError>;
 
     /// Begins dynamic rendering.
     ///
