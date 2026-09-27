@@ -509,7 +509,12 @@ impl Dispatcher for VulkanDispatcher {
                             self.shared.device.handles.device.cmd_write_timestamp2(
                                 command_buffer.command_buffer(),
                                 vk::PipelineStageFlags2::ALL_COMMANDS,
-                                command_buffer.pool.as_ref().unwrap().timestamps.unwrap(),
+                                command_buffer
+                                    .pool
+                                    .as_ref()
+                                    .expect("live command pool")
+                                    .timestamps
+                                    .expect("timed recording has a query pool"),
                                 1,
                             );
                         }
@@ -589,7 +594,8 @@ impl Dispatcher for VulkanDispatcher {
     }
 
     fn take_gpu_timing(&self) -> Result<Option<types::GpuTiming>, types::SubmitError> {
-        let _queue_guard = self.shared.queue_lock.lock().expect("queue lock poisoned");
+        // No queue lock: only pools on the freelists are inspected, and recording
+        // pools are never there. A pool's timed frame is set before it is returned.
         let completed = unsafe {
             self.shared
                 .device
@@ -790,11 +796,12 @@ mod tests {
             assert_eq!(sample.frame, frame);
             assert!(dispatcher.take_gpu_timing().unwrap().is_none());
         }
+        // Frame 6: untimed submission produces no sample.
         let commands = dispatcher.begin_command_buffer().unwrap();
         dispatcher.submit_command_buffer(commands).unwrap();
         assert!(dispatcher.take_gpu_timing().unwrap().is_none());
 
-        // Let pool recycling collect results without explicit polling. Storage
+        // Frames 7..=11: let pool recycling collect results without explicit polling. Storage
         // stays bounded and the eventual poll returns only the newest frame.
         for _ in 0..5 {
             let mut commands = dispatcher.begin_command_buffer().unwrap();

@@ -37,6 +37,22 @@ members = [
   "sandbox/foliage",
   "sandbox/terrain",
 ]
+# Sandbox prototypes need shader tooling (glslc) and generated SPIR-V, so they are
+# excluded from plain `cargo build`/`cargo test`. Build them with `-p <name>`.
+default-members = [
+  ".",
+  "crates/tasks",
+  "crates/gpu",
+  "crates/gpu/macros",
+  "crates/rendering",
+  "crates/rendering/macros",
+  "crates/assets",
+  "crates/genindex",
+  "crates/app",
+  "crates/input",
+  "crates/input/macros",
+  "crates/audio",
+]
 
 [profile.dev.package."*"]
 opt-level = 2

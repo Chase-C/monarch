@@ -944,6 +944,13 @@ impl Instance for VulkanInstance {
             .expect("default index buffer set once");
 
         let device = &device_shared.handles.device;
+        let timestamp_period = unsafe {
+            self.renderer
+                .instance
+                .get_physical_device_properties(*physical_device)
+                .limits
+                .timestamp_period
+        };
         let dispatchers = dispatch_queues
             .iter()
             .map(|slot| {
@@ -994,13 +1001,7 @@ impl Instance for VulkanInstance {
                         _queue_index: slot.queue_index,
                         frame_slots: frame_slots.map(|res| res.unwrap()),
                         timestamp_valid_bits: queue_family_properties[slot.queue_family as usize].timestamp_valid_bits,
-                        timestamp_period: unsafe {
-                            self.renderer
-                                .instance
-                                .get_physical_device_properties(*physical_device)
-                                .limits
-                                .timestamp_period
-                        },
+                        timestamp_period,
                         latest_timing: Mutex::new(None),
                     }),
                 })

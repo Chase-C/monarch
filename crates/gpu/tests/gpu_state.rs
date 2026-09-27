@@ -185,6 +185,9 @@ impl gpu::Dispatcher for MockDispatcher {
     ) -> Result<(), gpu::SubmitError> {
         Ok(())
     }
+    fn take_gpu_timing(&self) -> Result<Option<gpu::GpuTiming>, gpu::SubmitError> {
+        unimplemented!()
+    }
     fn tag(&self) -> gpu::DispatcherTag {
         unimplemented!()
     }
@@ -193,6 +196,9 @@ impl gpu::Dispatcher for MockDispatcher {
 impl gpu::CommandBuffer for MockCommandBuffer {
     type A = MockApi;
     type PassRenderer<'a> = MockPassRenderer;
+    fn begin_gpu_timing(&mut self) -> Result<(), gpu::RecordError> {
+        unimplemented!()
+    }
     fn begin_rendering(
         &mut self,
         _: gpu::PassRendererDesc,
